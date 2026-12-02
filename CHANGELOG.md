@@ -1,3 +1,7 @@
+# v7.12.2 — Readable workout inputs across phone widths
+
+See [7.12.2](docs/releases-v7.12.2.md) for behavior and validation.
+
 # v7.12.1 — Readable narrow workout inputs
 
 See [7.12.1](docs/releases-v7.12.1.md) for behavior and validation.

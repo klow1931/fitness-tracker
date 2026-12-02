@@ -1,9 +1,9 @@
 const {test,expect}=require('playwright/test');
-for (const width of [320,375,390,430]) {
+for (const width of [320,375,390,430,600,601,768]) {
 for (const unit of ['kg', 'lb']) {
  for (const gymMode of [false, true]) {
   test(`enlarged ${width}px ${unit} entry stays legible and saves exact work with gym mode ${gymMode}`, async ({page}, info) => {
-   await page.setViewportSize({width,height:844});
+   await page.setViewportSize({width,height:width===320?568:844});
    await page.goto('/');
    await expect(page.locator('#coach-companion-launcher')).toBeVisible();
    await page.evaluate(({unit,gymMode}) => {
