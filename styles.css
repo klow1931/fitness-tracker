@@ -1446,7 +1446,7 @@ body.dark #mobile-nav .workout-draft-active::after{box-shadow:0 0 0 2px #0f172a}
 body.gym-mode #workout-log-card .logger-set [data-workout-action="remove-set"]{min-width:44px}
 
 /* Give each numeric field room for a full decimal load at enlarged text sizes. */
-@media(max-width:360px){
+@media(max-width:600px){
  #workout-log-card .logger-set,
  #workout-log-card .logger-set:not(:has(.set-done-check)){
    grid-template-columns:22px minmax(0,1fr) minmax(0,1fr) 44px;
