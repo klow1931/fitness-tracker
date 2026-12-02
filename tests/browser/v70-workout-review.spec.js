@@ -1,8 +1,9 @@
 const {test,expect}=require('playwright/test');
+for (const width of [320,375,390,430]) {
 for (const unit of ['kg', 'lb']) {
  for (const gymMode of [false, true]) {
-  test(`enlarged narrow ${unit} entry stays legible and saves exact work with gym mode ${gymMode}`, async ({page}, info) => {
-   await page.setViewportSize({width:320,height:568});
+  test(`enlarged ${width}px ${unit} entry stays legible and saves exact work with gym mode ${gymMode}`, async ({page}, info) => {
+   await page.setViewportSize({width,height:844});
    await page.goto('/');
    await expect(page.locator('#coach-companion-launcher')).toBeVisible();
    await page.evaluate(({unit,gymMode}) => {
@@ -51,6 +52,7 @@ for (const unit of ['kg', 'lb']) {
    }
   });
  }
+}
 }
 async function boot(page){await page.goto('/');await expect(page.locator('#coach-companion-launcher')).toBeVisible();await page.evaluate(()=>{fillWorkoutForm([{name:'Competition Bench',type:'strength',sets:[{weight:100,reps:5,rpe:8},{weight:100,reps:4,rpe:''}]},{name:'Competition Squat',type:'strength',sets:[{weight:120,reps:3,rpe:9}]}],'Synthetic review',false);openFastStartLogger({compact:true});document.querySelectorAll('.set-rpe')[0].value='8';document.querySelectorAll('.set-rpe')[2].value='9';});}
 test('review lists actual sets, missing effort and returns to the exact existing exercise without saving',async({page})=>{
