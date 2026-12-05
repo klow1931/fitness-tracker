@@ -174,9 +174,27 @@
      if(!Array.from(el.options).some(option=>option.value===value)){const unknown=new Option(value?'Check imported value: '+value:'Choose day',value);el.add(unknown);}
      el.value=value;
    });
-   d.querySelector('#custom-count').textContent=rows.length+' exercise rows';d.querySelector('#custom-editor-state').textContent='Unsaved draft · '+rows.length+' exercises · '+selectedRows.size+' selected.';d.querySelector('#custom-pages').innerHTML='<button type="button" class="btn-secondary" id="custom-prev-page" '+(!page?'disabled':'')+'>Previous</button><span>Page '+(page+1)+' of '+(max+1)+'</span><button type="button" class="btn-secondary" id="custom-next-page" '+(page===max?'disabled':'')+'>Next</button>';
-   const jump=d.querySelector('#custom-jump-week');const weeks=[...new Set(rows.map(r=>Number(r.week)).filter(n=>Number.isInteger(n)&&n>=1&&n<=52))].sort((a,b)=>a-b);const current=Number(rows[from]?.week)||weeks[0];jump.innerHTML='<option value="">Select a week</option>'+weeks.map(w=>'<option value="'+w+'" '+(w===current?'selected':'')+'>Week '+w+'</option>').join('');
-   d.querySelector('#custom-prev-page').onclick=()=>{readRows(d);page--;renderRows(d);changed(d);};d.querySelector('#custom-next-page').onclick=()=>{readRows(d);page++;renderRows(d);changed(d);};
+   d.querySelector('#custom-count').textContent=rows.length+' exercise rows';
+   d.querySelector('#custom-editor-state').textContent='Unsaved draft · '+rows.length+' exercises · '+selectedRows.size+' selected.';
+   // Pagination and options are controls, not HTML assembled from editor state.
+   function pageControl(id,label,disabled,step){
+     const button=document.createElement('button');
+     button.type='button';button.className='btn-secondary';button.id=id;
+     button.textContent=label;button.disabled=disabled;
+     button.onclick=()=>{readRows(d);page+=step;renderRows(d);changed(d);};
+     return button;
+   }
+   const counter=document.createElement('span');
+   counter.textContent='Page '+(page+1)+' of '+(max+1);
+   d.querySelector('#custom-pages').replaceChildren(
+     pageControl('custom-prev-page','Previous',page===0,-1),
+     counter,pageControl('custom-next-page','Next',page===max,1)
+   );
+   const jump=d.querySelector('#custom-jump-week');
+   const weeks=[...new Set(rows.map(r=>Number(r.week)).filter(n=>Number.isInteger(n)&&n>=1&&n<=52))].sort((a,b)=>a-b);
+   const current=Number(rows[from]?.week)||weeks[0];
+   jump.replaceChildren(new Option('Select a week',''),...weeks.map(w=>new Option('Week '+w,String(w),false,w===current)));
+   jump.onchange=()=>{const week=Number(jump.value);readRows(d);const i=rows.findIndex(r=>Number(r.week)===week);if(i<0){error(d,'No exercises are assigned to week '+week+'.');return;}page=Math.floor(i/PAGE);renderRows(d);};
    d.querySelectorAll('[data-remove]').forEach(b=>b.onclick=()=>{readRows(d);rows.splice(Number(b.dataset.remove),1);selectedRows.clear();bulkPreview=null;renderRows(d);changed(d,true);});
    d.querySelectorAll('[data-duplicate]').forEach(b=>b.onclick=()=>{readRows(d);if(rows.length>=1500){error(d,'The program editor supports at most 1500 exercise rows.');return;}const i=Number(b.dataset.duplicate);rows.splice(i+1,0,clone(rows[i]));selectedRows.clear();bulkPreview=null;page=Math.floor((i+1)/PAGE);renderRows(d);changed(d,true);});
    d.querySelectorAll('[data-select-row]').forEach(el=>el.onchange=()=>{const i=Number(el.dataset.selectRow);if(el.checked)selectedRows.add(i);else selectedRows.delete(i);bulkPreview=null;d.querySelector('#custom-bulk-apply').disabled=true;d.querySelector('#custom-bulk-preview').textContent=selectedRows.size+' selected. Preview again before applying.';d.querySelector('#custom-editor-state').textContent='Unsaved draft · '+rows.length+' exercises · '+selectedRows.size+' selected.';});

@@ -118,7 +118,7 @@
     "./src/product/companion-intelligence.js": "c9fe4fc203ed059ec29cebbaa679c5cbf9d7c3362efab4c9c5dbf36b69609b75",
     "./src/product/custom-program-coach.js": "48a818c1c431473900e4e0ba7caf9bb7b5112f39e17d532d7bed9a5808b6a581",
     "./src/product/custom-program-import.js": "d35eb7c9bbf587ccc6e4c33db9e969eeafa6cba0d8cd8572b5d507f222c2bd04",
-    "./src/product/custom-program-ui.js": "364dd945bc384c5a00c268c21a69c270746cffb2269269feac60bcad085acffb",
+    "./src/product/custom-program-ui.js": "7cdcb984ba925a62c02154bae8ccebf320bd19119c4a05090256bf3cd75559ef",
     "./src/product/custom-program-weekly-review.js": "80532bf9f47b69d611cbb314ebc0970c61b3f742ec5930fdaaadf02832cc5461",
     "./src/product/custom-program.js": "8e9a426ecac0b51f9dc640094bc6e60b6c5d113e4b0104102a10339c5d1e6c9d",
     "./src/product/cycle-adaptive-controller.js": "f51add17b727bfbd6e997c73b5e5071ada373e2c0e6bd3e53d727ca32aea8603",

@@ -74,3 +74,30 @@ test('after starting a workout, Home still offers the local program shortcut and
  await page.getByRole('button',{name:'Bring my program',exact:true}).click();
  await expect(d).toBeVisible();
 });
+
+test('import pagination preserves literal exercise text across page and week controls',async({page})=>{
+ await page.getByRole('button',{name:/Bring my program/}).click();
+ const d=page.locator('#custom-program-dialog');
+ const name='Bench <review> & notes';
+ const rows=['Week,Day,Exercise,Sets,Reps,Weight,Unit'];
+ for(let week=1;week<=16;week++) rows.push(week+',Monday,'+(week===16?name:'Squat')+',3,5,100,kg');
+ await d.locator('#custom-paste').fill(rows.join('\n'));
+ await d.getByRole('button',{name:'Read pasted plan'}).click();
+ const editor=d.locator('#custom-quick-editor');
+ await editor.locator('summary').first().click();
+ const pages=d.locator('#custom-pages');
+ const jump=d.locator('#custom-jump-week');
+ await expect(pages).toContainText('Page 1 of 2');
+ await expect(pages.getByRole('button',{name:'Previous'})).toBeDisabled();
+ await pages.getByRole('button',{name:'Next'}).click();
+ await expect(pages).toContainText('Page 2 of 2');
+ await expect(pages.getByRole('button',{name:'Next'})).toBeDisabled();
+ await expect(d.locator('[data-custom-row="15"] [data-field="exercise"]')).toHaveValue(name);
+ await expect(d.locator('[data-custom-row="15"] .custom-program-row-head')).toContainText(name);
+ await expect(d.locator('[data-custom-row="15"] review')).toHaveCount(0);
+ await jump.selectOption('1');
+ await expect(pages).toContainText('Page 1 of 2');
+ await jump.selectOption('16');
+ await expect(d.locator('[data-custom-row="15"] [data-field="exercise"]')).toHaveValue(name);
+ expect(await page.evaluate(()=>[data.customPrograms.length,data.scheduledSessions.length])).toEqual([0,0]);
+});
