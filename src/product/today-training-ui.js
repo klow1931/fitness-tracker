@@ -29,7 +29,7 @@
   const target=evidence.target,prior=evidence.previous;
   const convention={'per-hand':' per hand',stack:' on stack',added:' added'}[evidence.loadConvention]||'';
   const dose=(s,rpe)=>weight(s.weightKg)+convention+' × '+(s.minReps!=null&&s.maxReps!=null?s.minReps+'–'+s.maxReps:s.reps)+(rpe!=null?' @'+rpe:'');
-  const last=prior?'Last logged set ('+esc(prior.date)+'): '+esc(dose(prior,prior.rpe)):'No earlier exact-identity logged set';
+  const last=prior?(evidence.previousMatchesTarget?'Last logged comparable set (':'Last logged set (')+esc(prior.date)+'): '+esc(dose(prior,prior.rpe)):'No earlier exact-identity logged set';
   const recommendation=evidence.recommendation;
   const label={keep:'Keep the planned load',review:'Review the planned load',insufficient:'Not enough data to adjust'}[recommendation.kind];
   return '<section class="next-session-card" data-next-session-recommendation="'+esc(recommendation.kind)+'" aria-label="Next-session recommendation">'+

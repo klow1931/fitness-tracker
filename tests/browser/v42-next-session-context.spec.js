@@ -118,3 +118,22 @@ test('a rest day shows one dated future recommendation without starting the next
  expect(await train.evaluate(el=>el.getBoundingClientRect().right<=innerWidth+1)).toBe(true);
  expect(await page.evaluate(()=>JSON.stringify(data.scheduledSessions))).toBe(before);
 });
+
+test('a back-off set cannot hide the comparable top set on Home or Train',async({page})=>{
+ await seed(page);
+ await page.evaluate(()=>{
+  data.scheduledSessions[0].revisions[0].context.prescription.plannedExercises[0].sets[0].reps=3;
+  data.workouts[0].exercises[0].sets=[{weight:100,reps:3,rpe:9},{weight:90,reps:5,rpe:7}];
+  renderDashboard();
+ });
+ const home=page.locator('#today-training [data-next-session-recommendation]');
+ const before=await page.evaluate(()=>JSON.stringify(data));
+ await expect(home).toHaveAttribute('data-next-session-recommendation','review');
+ await expect(home).toContainText('Last logged comparable set');
+ await expect(home).toContainText('100 kg × 3 @9');
+ await expect(home).not.toContainText('90 kg × 5');
+ await page.evaluate(()=>{showTab('workouts');requestTrainLauncher();});
+ const train=page.locator('#train-launcher [data-next-session-recommendation]');
+ await expect(train).toHaveText(await home.textContent());
+ expect(await page.evaluate(()=>JSON.stringify(data))).toBe(before);
+});

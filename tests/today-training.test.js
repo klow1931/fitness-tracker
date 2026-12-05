@@ -143,3 +143,19 @@ assert.equal(upcoming.upcoming.performanceContext.previous.date,'2026-10-24');
 assert.equal(upcoming.upcoming.performanceContext.recommendation.kind,'keep','Future records cannot influence the upcoming comparison');
 assert.equal(Today.inspect(rest,{day:'2026-10-24',draft:{rows:[{name:'Unfinished workout',sets:[]}]}}).upcoming,null);
 console.log('a rest-day preview labels only the next known session and never uses future records or supersedes a draft');
+
+const topAndBackoff=history([{weight:100,reps:3,rpe:9},{weight:90,reps:5,rpe:7}]);
+const triple=planned([{weight:100,reps:3,targetRpe:8}]);
+let selected=card(topAndBackoff,triple);
+assert.equal(selected.recommendation.kind,'review','A later back-off cannot hide the comparable above-target working set');
+assert.deepEqual(selected.previous,{date:'2026-10-22',weightKg:100,reps:3,rpe:9});
+topAndBackoff.workouts[0].exercises[0].sets.splice(1,0,{weight:100,reps:3});
+selected=card(topAndBackoff,triple);
+assert.equal(selected.previous.rpe,null,'Do not skip a newer comparable set just because effort is missing');
+assert.match(selected.recommendation.reason,/Effort was not recorded/);
+topAndBackoff.workouts.unshift({id:'more-recent-volume',date:'2026-10-23',exercises:[
+ {...topAndBackoff.workouts[0].exercises[0],sets:[{weight:90,reps:5,rpe:7}]}
+]});
+selected=card(topAndBackoff,triple);
+assert.deepEqual(selected.previous,{date:'2026-10-23',weightKg:90,reps:5,rpe:7},'Do not reach past the latest eligible exposure for a match');
+assert.equal(selected.recommendation.kind,'insufficient');

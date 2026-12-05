@@ -18,7 +18,7 @@
   if(planned.exerciseId)return logged.exerciseId===planned.exerciseId;
   return !logged.exerciseId&&cleanName(logged.name)===cleanName(planned.name);
  }
- function previousStrength(state,planned,day,{includeToday=false}={}){
+ function previousStrength(state,planned,day,{includeToday=false,target=null}={}){
   const cutoff=day+'T23:59:59.999Z';
   // If a historical result was corrected AFTER this view's date, skip it
   // instead of leaking the future correction into an earlier preview.
@@ -33,10 +33,23 @@
    if(!workout.id||duplicates.has(String(workout.id))||revisedLater.has(String(workout.id)))continue;
    const matched=(workout.exercises||[]).filter(e=>sameExercise(planned,e));
    if(matched.length!==1)continue;
-   const set=(matched[0].sets||[]).filter(s=>validLoad(s?.weight)&&validReps(s?.reps)&&!s.warmup&&!s.isWarmup&&s.type!=='warmup'&&!s.skipped&&!s.failed&&!['skipped','failed','warmup','incomplete'].includes(s.status)&&s.done!==false&&s.completed!==false).at(-1);
+   const working=(matched[0].sets||[]).filter(s=>validLoad(s?.weight)&&validReps(s?.reps)&&!s.warmup&&!s.isWarmup&&s.type!=='warmup'&&!s.skipped&&!s.failed&&!['skipped','failed','warmup','incomplete'].includes(s.status)&&s.done!==false&&s.completed!==false);
+   // A back-off does not erase a matching top set in this exposure. Do not
+   // search older outings or prefer a set merely because its RPE was recorded.
+   let set=working.at(-1);
+   if(target)for(let i=working.length-1;i>=0;i--){
+    const candidate=working[i];
+    if(matchesDose(target,Number(candidate.weight),Number(candidate.reps))){set=candidate;break;}
+   }
    if(set)return {date:workout.date,weightKg:Number(set.weight),reps:Number(set.reps),rpe:validRpe(set.rpe)?Number(set.rpe):null};
   }
   return null;
+ }
+ function matchesDose(target,weight,reps){
+  return Intent.sameSet({
+   weight:target.weightKg,reps:target.reps,
+   ...(target.minReps!=null&&target.maxReps!=null?{minReps:target.minReps,maxReps:target.maxReps}:{})
+  },{weight,reps},'reps');
  }
  // A same-dose prior set is a check against the current plan, not an
  // adaptive proposal. A single set never justifies a new load or a plan write.
@@ -53,11 +66,7 @@
   }catch{return noData('Your training restrictions could not be checked. Review the plan before changing the load.');}
   if(!prior)return noData('No saved working set matches this exercise and load setup. Log a comparable set before adjusting.');
   if(Date.parse(day)-Date.parse(prior.date)>28*86400000)return noData('The last recorded set is more than four weeks old. Log a recent comparable set before adjusting.');
-  const sameDose=Intent.sameSet({
-   weight:target.weightKg,reps:target.reps,
-   ...(target.minReps!=null&&target.maxReps!=null?{minReps:target.minReps,maxReps:target.maxReps}:{})
-  },{weight:prior.weightKg,reps:prior.reps},'reps');
-  if(!sameDose)return noData('The last set used different weight or reps. It does not support changing this target.');
+  if(!matchesDose(target,prior.weightKg,prior.reps))return noData('The last set used different weight or reps. It does not support changing this target.');
   if(target.targetRpe==null)return noData('This planned set has no effort target, so there is no effort comparison to make.');
   if(prior.rpe==null)return noData('Effort was not recorded for that set. Log how hard a comparable set feels before adjusting.');
   if(prior.rpe>target.targetRpe)return {kind:'review',reason:'The last comparable set felt harder than the planned effort. Review the target before training.'};
@@ -70,8 +79,9 @@
    const first=(planned.sets||[]).find(s=>validLoad(s?.weight)&&validReps(s?.reps));
    if(!first)continue;
    const target={weightKg:Number(first.weight),reps:Number(first.reps),...(validReps(first.minReps)&&validReps(first.maxReps)?{minReps:Number(first.minReps),maxReps:Number(first.maxReps)}:{}),targetRpe:validRpe(first.targetRpe)?Number(first.targetRpe):null};
-   const previous=previousStrength(state,planned,day,{includeToday});
+   const previous=previousStrength(state,planned,day,{includeToday,target});
    return {name:planned.name,exerciseId:planned.exerciseId||null,loadConvention:planned.loadConvention||'total',target,previous,
+    previousMatchesTarget:!!previous&&matchesDose(target,previous.weightKg,previous.reps),
     recommendation:recommendation(state,planned,target,previous,day),
     notice:'The target is the current scheduled prescription; last performance is a prior recorded set, not an automatic progression recommendation.'};
   }
