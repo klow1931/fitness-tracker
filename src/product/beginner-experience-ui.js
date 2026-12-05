@@ -19,6 +19,10 @@
    const button=document.querySelector('[data-beginner-entry="log"]'),oldUnits=document.getElementById('onboarding-unit-choice');
    const label=document.getElementById('first-workout-entry-label');
    if(label)label.textContent='Log your first workout';
+   const program=document.querySelector('[data-beginner-entry="program"]');
+   if(program?.querySelector('b'))program.querySelector('b').textContent='Bring my program';
+   if(program?.querySelector('.beginner-entry-desc'))program.querySelector('.beginner-entry-desc').textContent='Paste or upload your plan';
+
    if(button){button.setAttribute('aria-labelledby','first-workout-entry-label');button.setAttribute('aria-describedby','first-workout-entry-description');if(oldUnits)oldUnits.before(button);}
   }
   loaded=true;apply();
@@ -38,6 +42,18 @@
   }
   return guided;
  }
+ function refreshHomeImport(){
+  if(typeof data==='undefined'||window.Capacitor?.isNativePlatform?.())return;
+  const host=document.getElementById('simple-view-banner');if(!host)return;
+  let action=document.getElementById('home-bring-program');
+  const returning=!model.isNewAthlete(data)||!!load().entry;
+  if(!action&&returning){
+   action=document.createElement('button');action.type='button';action.id='home-bring-program';action.className='btn-secondary';
+   action.textContent='Bring my program';action.onclick=()=>window.LoadnoteCustomProgramUI?.openQuick?.();
+   host.prepend(action);
+  }
+  if(action)action.hidden=!returning;
+ }
  function apply(){
   const p=load();
   document.body.classList.toggle('loadnote-simple-view',p.view==='simple');
@@ -49,7 +65,7 @@
   const choice=document.getElementById('beginner-simple-choice');if(choice)choice.checked=p.view==='simple';
   const toggle=document.getElementById('profile-simple-view');if(toggle){toggle.setAttribute('aria-pressed',String(p.view==='simple'));toggle.textContent=p.view==='simple'?'On':'Off';}
   const card=document.getElementById('onboarding-card');if(card&&p.entry)card.classList.add('hidden');
-  refreshPresentation();renderGuide();
+  refreshPresentation();renderGuide();refreshHomeImport();
   if(typeof invalidateViews==='function')invalidateViews();
   window.renderBeginnerCoach?.();
   window.LoadnoteHistoryClarityUI?.layout?.();
@@ -59,6 +75,8 @@
  function enter(entry,{preserveView=false}={}){
   const startFirst=entry==='log'&&firstWorkoutEntry();
   const simple=document.getElementById('beginner-simple-choice')?.checked;
+  // Opening a preview is not a choice to replace Home or change training.
+  if(entry==='program'&&freshWeb){window.LoadnoteCustomProgramUI?.openQuick?.();return;}
   if(!change({entry,view:preserveView?load().view:simple?'simple':'full'}))return;
   if(entry==='log'){
    if(startFirst)firstWorkoutSession=true;
@@ -131,7 +149,7 @@
    }
   });
  }
- function saved({editing=false}={}){if(!editing){firstWorkoutSession=false;if(load().guide==='active')change({guide:'complete'});else renderGuide();}}
+ function saved({editing=false}={}){if(!editing){firstWorkoutSession=false;if(load().guide==='active')change({guide:'complete'});else {renderGuide();refreshHomeImport();}}}
  window.LoadnoteBeginnerUI={start:entry=>enter(entry,{preserveView:true}),apply,initialize,renderGuide,preferencesHTML,bindPreferences,saved,early,refreshPresentation,firstWorkoutEntry,selected:()=>!!load().entry,entry:()=>load().entry};
  document.addEventListener('DOMContentLoaded',()=>{
   apply();

@@ -53,6 +53,68 @@ test('v4.2 converts only the display to pounds and never places preview ahead of
  await expect(page.locator('#today-training')).toContainText('Workout in progress');
  await expect(page.locator('#today-training [data-today-performance]')).toHaveCount(0);
  await expect(page.locator('#today-training [data-today-train]')).toHaveCount(0);
+ await page.evaluate(()=>{showTab('workouts');requestTrainLauncher();});
+ await expect(page.locator('#train-launcher [data-train-primary]')).toHaveText('Resume workout');
+ await expect(page.locator('#train-launcher [data-next-session-recommendation]')).toHaveCount(0);
  expect(await page.evaluate(()=>readLoggerDraft()?.rows?.[0]?.name)).toBe('Unfinished Squat');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+});
+
+test('Home and Train share read-only evidence, plain advice and explicit plan status',async({page})=>{
+ await seed(page);
+ await page.evaluate(()=>{data.workouts[0].exercises[0].sets[0]={weight:100,reps:5,rpe:8};renderDashboard();});
+ const before=await page.evaluate(()=>JSON.stringify(data));
+ const home=page.locator('#today-training [data-next-session-recommendation]');
+ await expect(home).toHaveAttribute('data-next-session-recommendation','keep');
+ await expect(home).toContainText('Keep the planned load');
+ await expect(home).toContainText('100 kg × 5 @8');
+ await expect(home).toContainText('Your plan has not changed');
+ await page.evaluate(()=>{showTab('workouts');requestTrainLauncher();});
+ const train=page.locator('#train-launcher [data-next-session-recommendation]');
+ await expect(train).toHaveText(await home.textContent());
+ expect(await page.evaluate(()=>JSON.stringify(data))).toBe(before);
+ await page.evaluate(()=>{
+  let set=data.workouts[0].exercises[0].sets[0];set.rpe=9;
+  showTab('dashboard');renderDashboard();
+ });
+ await expect(home).toHaveAttribute('data-next-session-recommendation','review');
+ await expect(home).toContainText('felt harder than the planned effort');
+ await page.evaluate(()=>{delete data.workouts[0].exercises[0].sets[0].rpe;renderDashboard();});
+ await expect(home).toHaveAttribute('data-next-session-recommendation','insufficient');
+ await expect(home).toContainText('Effort was not recorded');
+ await page.evaluate(()=>{data.workouts[0].exercises[0].exerciseId='different-bench-variant';renderDashboard();});
+ await expect(home).toContainText('No earlier exact-identity logged set');
+ await expect(home).toContainText('Log a comparable set');
+ await page.evaluate(()=>{
+  const actual=data.workouts[0].exercises[0];
+  actual.exerciseId='bench';actual.loadConvention='per-hand';actual.sets[0].rpe=8;
+  data.scheduledSessions[0].revisions[0].context.prescription.plannedExercises[0].loadConvention='per-hand';
+  renderDashboard();
+ });
+ await expect(home).toContainText('100 kg per hand × 5 @8');
+ await expect(home).toHaveAttribute('data-next-session-recommendation','keep');
+});
+
+test('a rest day shows one dated future recommendation without starting the next workout',async({page})=>{
+ await seed(page);
+ await page.evaluate(()=>{
+  const row=data.scheduledSessions[0].revisions[0];
+  const later='2026-10-27';
+  row.context.date=later;
+  data.workouts[0].exercises[0].sets[0]={weight:100,reps:5,rpe:8};
+  renderDashboard();
+ });
+ const home=page.locator('#today-training [data-next-session-recommendation]');
+ await expect(home).toHaveCount(1);
+ await expect(home).toContainText('Next scheduled: Bench day · 2026-10-27');
+ await expect(page.locator('#today-training [data-today-train]')).toHaveCount(0);
+ const before=await page.evaluate(()=>JSON.stringify(data.scheduledSessions));
+ await page.evaluate(()=>{showTab('workouts');requestTrainLauncher();});
+ const train=page.locator('#train-launcher [data-next-session-recommendation]');
+ await expect(train).toHaveText(await home.textContent());
+ await expect(page.locator('#train-launcher [data-train-primary]')).toHaveAttribute('data-train-primary','empty');
+ await page.setViewportSize({width:320,height:700});
+ await page.evaluate(()=>{document.documentElement.style.fontSize='20px';});
+ expect(await train.evaluate(el=>el.getBoundingClientRect().right<=innerWidth+1)).toBe(true);
+ expect(await page.evaluate(()=>JSON.stringify(data.scheduledSessions))).toBe(before);
 });

@@ -15,7 +15,7 @@
  function syncRows(d){d.querySelectorAll('[data-custom-row]').forEach(card=>{const i=Number(card.dataset.customRow);if(!rows[i])return;card.querySelectorAll('[data-field]').forEach(el=>rows[i][el.dataset.field]=el.value);});}
  function snapshot(d){syncRows(d);readReason(d);return {rows:clone(rows),source:clone(source),copiedId:copiedFrom?.id||null,page,config:{name:d.querySelector('#custom-name').value,weeks:d.querySelector('#custom-weeks').value,start:d.querySelector('#custom-start').value,unit:d.querySelector('#custom-unit').value},reason:clone(reasonState)};}
  function autosave(d){clearTimeout(draftTimer);draftTimer=setTimeout(()=>{if(!d.open||saveSucceeded)return;try{const state={version:1,savedAt:Date.now(),snapshot:snapshot(d)},json=JSON.stringify(state);if(json.length>1024*1024)throw Error('Draft exceeds the 1 MB local limit');localStorage.setItem(DRAFT_KEY,json);d.querySelector('#custom-draft-status').textContent='Draft saved on this browser (not synced until you save the program).';}catch(e){d.querySelector('#custom-draft-status').textContent='Draft not stored: '+e.message;}},350);}
- function changed(d,structural=false){const before=lastSnapshot;if(before&&(structural||Date.now()-lastEditAt>800)){undoStack.push(clone(before));if(undoStack.length>20)undoStack.shift();}lastEditAt=Date.now();lastSnapshot=snapshot(d);d.querySelector('#custom-undo').disabled=!undoStack.length;autosave(d);}
+ function changed(d,structural=false){if(d.dataset.quickImport)d.dataset.quickTouched='true';const before=lastSnapshot;if(before&&(structural||Date.now()-lastEditAt>800)){undoStack.push(clone(before));if(undoStack.length>20)undoStack.shift();}lastEditAt=Date.now();lastSnapshot=snapshot(d);d.querySelector('#custom-undo').disabled=!undoStack.length;autosave(d);}
  function restore(d,state){selectedRows.clear();bulkPreview=null;rows=clone(state.rows);source=clone(state.source);page=state.page||0;reasonState=clone(state.reason||{});copiedFrom=(data.customPrograms||[]).find(p=>p.id===state.copiedId)||null;d.querySelector('#custom-name').value=state.config.name;d.querySelector('#custom-weeks').value=state.config.weeks;d.querySelector('#custom-range-end').value=state.config.weeks;d.querySelector('#custom-start').value=state.config.start;d.querySelector('#custom-unit').value=state.config.unit;renderRows(d);invalidate(d);lastSnapshot=snapshot(d);}
  function undo(d){if(!undoStack.length)return;const previous=undoStack.pop();restore(d,previous);lastEditAt=0;d.querySelector('#custom-undo').disabled=!undoStack.length;autosave(d);}
  function render(){
@@ -39,25 +39,32 @@
    return '<div class="custom-program-preview"><p><b>Edited copy of '+esc(parent?.config.name||'an earlier program')+'</b> · '+v.changeCount+' recorded change(s)</p><details class="more-details"><summary>Review changes and your reason</summary>'+v.changes.map((x,i)=>'<p>'+esc(x)+(v.exerciseReasons||[]).filter(r=>r.changeIndex===i).map(r=>' <span class="more-hint">Reason: '+esc(M().REASONS[r.kind])+(r.detail?' · '+esc(r.detail):'')+'</span>').join('')+'</p>').join('')+(v.changeCount>v.changes.length?'<p class="more-hint">'+(v.changeCount-v.changes.length)+' additional changes not listed here.</p>':'')+'<p><b>Your overall reason:</b> '+esc(reason)+(v.reason.detail?' · '+esc(v.reason.detail):'')+'</p><p class="more-hint">'+(v.reason.coachVisible?'You allowed Coach to discuss these reasons.':'Reasons saved privately in the program; Coach can see what changed, but not why.')+'</p></details></div>';
  }
  function dialog(){let d=document.getElementById('custom-program-dialog');if(!d){d=document.createElement('dialog');d.id='custom-program-dialog';d.className='card schedule-dialog custom-program-dialog';document.body.append(d);}return d;}
- function open(record,recovered=null){
-   if(busy)return;if(!recovered&&storedDraft()&&!confirm('An unfinished draft is saved here. Start something new and replace that draft?'))return;
+ function openQuick(){
+   const recovered=storedDraft();
+   open(recovered?(data.customPrograms||[]).find(p=>p.id===recovered.copiedId):null,recovered,{quick:!recovered?.copiedId});
+ }
+ function open(record,recovered=null,{quick=false}={}){
+   if(busy||dialog().open)return;if(!recovered&&storedDraft()&&!confirm('An unfinished draft is saved here. Start something new and replace that draft?'))return;
    preview=null;diffChanges=null;page=0;copiedFrom=record||null;source={kind:'manual',name:''};reasonState={};undoStack=[];saveSucceeded=false;lastEditAt=0;selectedRows.clear();bulkPreview=null;
    rows=record?record.entries.map(r=>({week:r.week,day:M().dayNames[r.weekday],exercise:r.name,type:r.type,sets:r.sets??'',reps:r.minReps!=null?r.minReps+'-'+r.maxReps:r.reps??'',weight:r.percent!=null?'':r.weightKg??'',unit:r.percent!=null?r.referenceUnit:'kg',rpe:r.rpe??'',rest:r.rest??'',minutes:r.minutes??'',percent:r.percent??'',percentBasis:r.percentBasis||'',reference:r.reference??'',referenceUnit:r.referenceUnit||'',roundTo:r.roundTo??'',notes:r.notes||''})):[blank()];
    const d=dialog();d.innerHTML='<div class="custom-program-heading"><p class="eyebrow">PERSONAL PROGRAM STUDIO</p><h2>'+(record?'Edit a copy of '+esc(record.config.name):'Write or import your training program')+'</h2><p>Your file is read locally. The original file is not uploaded, retained or sent to Coach. Only prescriptions you explicitly approve are saved.'+(record?' Editing this copy never changes its original or already scheduled workouts.':'')+'</p></div><form id="custom-program-form"><div class="custom-program-config"><label>Program name<input class="input" id="custom-name" maxlength="120" required value="'+esc(record?.config.name||'')+'" placeholder="My 12-week powerlifting program"></label><label>Program weeks<input class="input" id="custom-weeks" type="number" min="1" max="52" value="'+(record?.config.weeks||12)+'" required></label><label>Week 1 starts Monday<input class="input" id="custom-start" type="date" required value="'+esc(record?.config.startDate||nextMonday())+'"></label><label>Default weight unit for blank file rows<select id="custom-unit" class="input"><option value="lb">Pounds (lb)</option><option value="kg">Kilograms (kg)</option></select></label></div><details class="more-details" open><summary>Upload a file or paste a program</summary><p class="more-hint">CSV/TSV and Excel need Week, Day, Exercise, Sets and Reps columns (or Type and Minutes for cardio). Text/PDF works best with Week 1, Monday and lines such as Squat 4x5 @ 225 lb RPE 7. Text-based PDFs only; scanned pages need OCR elsewhere.</p><input type="file" class="input" id="custom-upload" accept=".csv,.tsv,.txt,.xlsx,.pdf,.json,text/csv,application/pdf"><div class="programming-workspace-actions"><button type="button" class="btn-secondary" id="custom-template">Download CSV example</button></div><label>Or paste week/day/exercise lines<textarea id="custom-paste" class="input" rows="4" placeholder="Week 1&#10;Monday&#10;Squat 4x5 @ 225 lb RPE 7"></textarea></label><button type="button" class="btn-secondary" id="custom-parse-text">Parse pasted text</button><p id="custom-import-info" role="status"></p></details><div class="programming-workspace-actions"><button type="button" class="btn-secondary" id="custom-add-row">Add exercise</button><button type="button" class="btn-secondary" id="custom-copy-week">Copy latest week into next week</button><span id="custom-count" class="more-hint"></span></div><details class="more-details" id="custom-bulk-tools"><summary>Edit selected exercises</summary><p class="more-hint">Select exercise rows below. Preview all affected targets before applying changes to the draft.</p><div class="custom-program-quick-grid"><label>Target<select class="input" id="custom-bulk-field"><option value="sets">Sets</option><option value="reps">Reps</option><option value="rpe">RPE cap</option><option value="rest">Rest (seconds)</option><option value="minutes">Cardio minutes</option></select></label><label>New value<input class="input" id="custom-bulk-value" type="number" min="1" step="1"></label><button type="button" class="btn-secondary" id="custom-bulk-preview-button">Preview selected edits</button><button type="button" class="btn-primary" id="custom-bulk-apply" disabled>Apply reviewed edits</button></div><p id="custom-bulk-preview" class="more-hint" role="status"></p></details><p id="custom-editor-state" class="more-hint" role="status">Unsaved draft · review before saving</p><div id="custom-editor-rows"></div><div class="programming-workspace-actions" id="custom-pages"></div><button type="button" class="btn-primary" id="custom-preview">Preview program and conflicts</button><div id="custom-preview-result" aria-live="polite"></div><p id="custom-error" role="alert"></p><button type="button" class="btn-secondary" id="custom-close">Close</button></form>';
+   delete d.dataset.quickTouched;
+   if(quick)setupQuick(d);
+   else delete d.dataset.quickImport;
    d.querySelector('#custom-copy-week').insertAdjacentHTML('afterend','<label class="custom-program-jump">Jump to week<select id="custom-jump-week" class="input" aria-label="Jump to first exercise in week"></select></label><button type="button" class="btn-secondary" id="custom-undo" disabled>Undo last edit</button>');
    d.querySelector('#custom-pages').insertAdjacentHTML('afterend','<details id="custom-quick-tools" class="more-details"><summary>Quick edit across weeks</summary><p class="more-hint">These controls change only this editable draft. Undo reverses the last bulk edit. Review the full plan before saving or scheduling.</p><div class="custom-program-quick-grid"><label>Copy from week<input id="custom-copy-from" class="input" type="number" min="1" max="52" value="1"></label><label>Into empty week<input id="custom-copy-to" class="input" type="number" min="1" max="52" value="2"></label><button type="button" class="btn-secondary" id="custom-copy-chosen">Copy selected week</button></div><div class="custom-program-quick-grid"><label>Replace exact exercise name<input id="custom-swap-from" class="input" placeholder="e.g. Competition Bench"></label><label>With exercise<input id="custom-swap-to" class="input" placeholder="e.g. Paused Bench"></label><label>From week<input id="custom-range-start" class="input" type="number" min="1" max="52" value="1"></label><label>Through week<input id="custom-range-end" class="input" type="number" min="1" max="52" value="12"></label><button type="button" class="btn-secondary" id="custom-swap-apply">Preview and apply replacement</button></div><p class="more-hint">Exercise replacements keep your entered sets/reps but clear prior loads and RPE caps, which must be reviewed for the new movement.</p><p id="custom-quick-status" role="status"></p></details>');
    d.querySelector('#custom-error').insertAdjacentHTML('afterend','<p id="custom-draft-status" class="more-hint" role="status">Unfinished edits are stored on this browser only. They are not synced until you save the program; anyone using this browser may access them.</p>');
    d.querySelector('#custom-unit').value=record?'kg':currentUnit();
-   d.querySelector('#custom-close').onclick=()=>{autosave(d);d.close();};
+   d.querySelector('#custom-close').onclick=()=>{if(!quick||d.dataset.quickTouched)autosave(d);d.close();};
    d.querySelector('#custom-add-row').onclick=()=>{readRows(d);if(rows.length>=1500){error(d,'The program editor supports at most 1500 exercise rows.');return;}rows.push(blank());page=Math.floor((rows.length-1)/PAGE);renderRows(d);changed(d,true);};
    d.querySelector('#custom-copy-week').onclick=()=>{readRows(d);try{const last=Math.max(0,...rows.map(r=>Number(r.week)||0)),next=last+1;if(next>Number(d.querySelector('#custom-weeks').value))throw Error('Increase the program length before copying another week.');rows=M().copyDraftWeek(rows,last,next);page=Math.floor((rows.length-1)/PAGE);renderRows(d);changed(d,true);}catch(e){error(d,e.message);}};
    d.querySelector('#custom-range-end').value=d.querySelector('#custom-weeks').value;
    d.querySelector('#custom-copy-chosen').onclick=()=>{readRows(d);try{const from=Number(d.querySelector('#custom-copy-from').value),to=Number(d.querySelector('#custom-copy-to').value);if(to>Number(d.querySelector('#custom-weeks').value))throw Error('The target week exceeds the program length');rows=M().copyDraftWeek(rows,from,to);page=Math.floor(rows.findIndex(r=>Number(r.week)===to)/PAGE);renderRows(d);changed(d,true);d.querySelector('#custom-quick-status').textContent='Copied week '+from+' into previously empty week '+to+'. Review the new dates and targets; Undo is available.';}catch(e){error(d,e.message);}};
    d.querySelector('#custom-swap-apply').onclick=()=>{readRows(d);try{const from=d.querySelector('#custom-swap-from').value,to=d.querySelector('#custom-swap-to').value,firstWeek=Number(d.querySelector('#custom-range-start').value),lastWeek=Number(d.querySelector('#custom-range-end').value);if(lastWeek>Number(d.querySelector('#custom-weeks').value))throw Error('The end week exceeds the program length');const next=M().swapDraftMovement(rows,{from,to,firstWeek,lastWeek});if(!confirm('Replace '+next.changed+' exact exercise row(s) in weeks '+firstWeek+'–'+lastWeek+'? Any old loads, percentage references and RPE caps will be cleared for your review; this will not change Calendar workouts.'))return;rows=next.rows;page=Math.floor(rows.findIndex(r=>String(r.exercise).trim().toLowerCase()===String(to).trim().toLowerCase()&&Number(r.week)>=firstWeek)/PAGE);renderRows(d);changed(d,true);d.querySelector('#custom-quick-status').textContent='Replaced '+next.changed+' exercise row(s); cleared old load/percentage/RPE fields in '+next.clearedTargets+'. Verify new movement targets, then preview the whole program. Undo is available.';}catch(e){error(d,e.message);}};
    d.querySelector('#custom-jump-week').onchange=()=>{const week=Number(d.querySelector('#custom-jump-week').value);readRows(d);const i=rows.findIndex(r=>Number(r.week)===week);if(i<0){error(d,'No exercises are assigned to week '+week+'.');return;}page=Math.floor(i/PAGE);renderRows(d);};
-   d.querySelector('#custom-upload').onchange=async()=>{const file=d.querySelector('#custom-upload').files?.[0];if(!file)return;try{if(file.size>10*1024*1024)throw Error('Maximum file size is 10 MB');const parsed=await parseFile(file);setImported(d,parsed,{kind:parsed.source,name:file.name});}catch(e){error(d,e.message);}finally{d.querySelector('#custom-upload').value='';}};
+   d.querySelector('#custom-upload').onchange=async event=>{const input=event.currentTarget,file=input.files?.[0];if(!file)return;try{if(file.size>10*1024*1024)throw Error('Maximum file size is 10 MB');const parsed=await parseFile(file);if(d.open&&d.contains(input))setImported(d,parsed,{kind:parsed.source,name:file.name});}catch(e){if(d.open&&d.contains(input))error(d,e.message);}finally{input.value='';}};
    d.querySelector('#custom-template').onclick=()=>download('loadnote-program-example.csv',I().sample,'text/csv');
-   d.querySelector('#custom-parse-text').onclick=()=>{try{const content=d.querySelector('#custom-paste').value,parsed=/^\s*week\s*,/i.test(content)?I().csv(content):I().plainText(content);setImported(d,parsed,{kind:parsed.source,name:'Pasted program'});}catch(e){error(d,e.message);}};
+   d.querySelector('#custom-parse-text').onclick=()=>{try{const content=d.querySelector('#custom-paste').value,parsed=I().pasted(content);setImported(d,parsed,{kind:parsed.source,name:'Pasted program'});}catch(e){error(d,e.message);}};
    d.querySelector('#custom-bulk-preview-button').onclick=()=>{readRows(d);const output=d.querySelector('#custom-bulk-preview');try{
  const field=d.querySelector('#custom-bulk-field').value,value=d.querySelector('#custom-bulk-value').value;
  bulkPreview=M().bulkEditDraftRows(rows,[...selectedRows].sort((a,b)=>a-b),{[field]:value});
@@ -72,11 +79,60 @@
    d.querySelector('#custom-undo').onclick=()=>undo(d);
    d.querySelector('#custom-preview-result').addEventListener('input',()=>{readReason(d);changed(d);});
    d.querySelector('#custom-preview-result').addEventListener('change',()=>{readReason(d);changed(d);});
-   d.onclose=()=>{if(!saveSucceeded){clearTimeout(draftTimer);try{const state={version:1,savedAt:Date.now(),snapshot:snapshot(d)},json=JSON.stringify(state);if(json.length<=1024*1024)localStorage.setItem(DRAFT_KEY,json);}catch{}render();}};
+   d.onclose=()=>{if(!saveSucceeded&&(!quick||d.dataset.quickTouched)){clearTimeout(draftTimer);try{const state={version:1,savedAt:Date.now(),snapshot:snapshot(d)},json=JSON.stringify(state);if(json.length<=1024*1024)localStorage.setItem(DRAFT_KEY,json);}catch{}render();}};
    renderRows(d);if(recovered){restore(d,recovered);d.querySelector('#custom-draft-status').textContent='Recovered the unfinished draft on this browser.';}else lastSnapshot=snapshot(d);
-   d.showModal();autosave(d);
+   d.showModal();if(quick)d.querySelector(recovered?'#custom-preview':'#custom-paste').focus();else autosave(d);
  }
- function error(d,message){
+ function setupQuick(d){
+   d.dataset.quickImport='true';
+   const form=d.querySelector('#custom-program-form');
+   const config=form.querySelector('.custom-program-config'),upload=form.querySelector('details.more-details');
+   d.querySelector('h2').textContent='Bring my program';
+   d.querySelector('.custom-program-heading p:last-child').textContent='Paste rows or choose a file. Review the first week before saving. Nothing is added to your calendar.';
+   config.before(upload);
+   upload.querySelector('summary').textContent='1. Paste or upload your plan';
+   upload.querySelector('.more-hint').textContent='Paste cells from a spreadsheet, or upload CSV. Include Week, Day, Exercise, Sets and Reps. Add Weight and Unit (lb or kg) if prescribed. The CSV example shows the supported columns.';
+   const paste=upload.querySelector('#custom-paste'),button=upload.querySelector('#custom-parse-text'),file=upload.querySelector('#custom-upload');
+   paste.closest('label').firstChild.textContent='Paste CSV, spreadsheet cells, or training lines';
+   paste.placeholder='Week,Day,Exercise,Sets,Reps,Weight,Unit\n1,Monday,Competition Squat,3,5,225,lb';
+   button.textContent='Read pasted plan';
+   const fileLabel=document.createElement('label');fileLabel.textContent='Choose CSV or another supported file';
+   upload.insertBefore(fileLabel,file);fileLabel.append(file);
+   const formats=document.createElement('p');formats.className='more-hint';
+   formats.textContent='TSV, Excel, text, and Loadnote program JSON also work. Text-based PDF is best-effort; scanned files need text extraction first.';
+   fileLabel.after(formats);
+   upload.querySelector('.more-hint').after(paste.closest('label'),button);
+   config.insertAdjacentHTML('beforebegin','<h3>2. Check dates and load units</h3>');
+   config.querySelector('#custom-unit').closest('label').firstChild.textContent='Default unit only when a row has no unit';
+   const editor=document.createElement('details');editor.id='custom-quick-editor';editor.className='more-details';
+   editor.innerHTML='<summary>Correct exercise names, units, or targets</summary>';
+   const previewButton=form.querySelector('#custom-preview');
+   previewButton.before(editor);
+   for(let child=config.nextElementSibling;child&&child!==editor;){
+     const next=child.nextElementSibling;editor.append(child);child=next;
+   }
+   previewButton.textContent='3. Preview week one and check the full plan';
+ }
+ function inspectQuickImport(proposal,unit){
+   const lookup=window.LoadnoteIntegrity?.resolveExercise;
+   const names=new Map(),units={lb:0,kg:0,defaulted:0,unspecified:0};
+   for(const [i,r] of rows.entries()){
+     const e=proposal.entries[i],name=e.name,found=lookup?.(data.exerciseCatalog||[],name);
+     if(!names.has(name))names.set(name,{name,match:found?.name||'',i});
+     if(e.type!=='strength')continue;
+     const declared=String(e.percent!=null?r.referenceUnit||r.unit||'':r.unit||'').trim().toLowerCase().replace(/^lbs$/,'lb');
+     if(e.weightKg===null)units.unspecified++;
+     else if(declared==='lb'||declared==='kg')units[declared]++;
+     else units.defaulted++;
+   }
+   const count=names.size,first=proposal.sessions.filter(session=>session.week===1);
+   return '<section class="custom-program-preview" aria-label="Import names and units"><h4>Check names and units</h4>'+
+    '<p>'+units.lb+' explicit lb · '+units.kg+' explicit kg · '+units.defaulted+' using default '+esc(unit)+' · '+units.unspecified+' with no load. Check these against your sheet. Fixed loads below retain their entered units.</p>'+
+    '<details class="more-details"><summary>Review movement matches ('+count+')</summary><p>Known names or aliases match your exercise library. Unmatched names stay as written; we never guess a different exercise.</p><ul>'+
+    [...names.values()].map(({name,match,i})=>'<li>'+esc(name)+' — '+esc(match?'Matches '+match:'Keep as a custom exercise')+' <button type="button" class="btn-secondary" data-import-edit-row="'+i+'">Edit row '+(i+1)+'</button></li>').join('')+'</ul></details></section>'+
+    (!first.length?'<p class="more-hint"><b>Week 1 preview:</b> No sessions entered.</p>':'');
+ }
+  function error(d,message){
   const host=d.querySelector('#custom-error');host.textContent=message;
   d.querySelectorAll('.custom-program-inline-error').forEach(el=>el.remove());
   d.querySelectorAll('[data-custom-row] [aria-invalid="true"]').forEach(el=>el.removeAttribute('aria-invalid'));
@@ -88,6 +144,7 @@
   const locate=()=>{
     const card=d.querySelector('[data-custom-row="'+index+'"]');
     if(!card)return;
+    const quick=d.querySelector('#custom-quick-editor');if(quick)quick.open=true;
     card.querySelector('.custom-program-row-detail').open=true;
     if(['percentBasis','reference','referenceUnit','roundTo','percent'].includes(target))card.querySelector('.custom-program-percent').open=true;
     const field=card.querySelector('[data-field="'+target+'"]')||card.querySelector('[data-field="exercise"]');
@@ -98,12 +155,25 @@
   const button=document.createElement('button');button.type='button';button.className='btn-secondary';button.textContent='Go to exercise row '+(index+1);
   button.onclick=()=>{syncRows(d);page=Math.floor(index/PAGE);renderRows(d);locate();};host.append(' ',button);
  }
- function invalidate(d){preview=null;diffChanges=null;d.querySelector('#custom-preview-result').replaceChildren();error(d,'');}
+ function invalidate(d){if(d.dataset.quickImport)reasonState.confirmed=false;preview=null;diffChanges=null;d.querySelector('#custom-preview-result').replaceChildren();error(d,'');}
  function readRows(d){syncRows(d);readReason(d);invalidate(d);}
  function renderRows(d){
    const max=Math.max(0,Math.ceil(rows.length/PAGE)-1);page=Math.max(0,Math.min(page,max));const from=page*PAGE,visible=rows.slice(from,from+PAGE);
-   const field=(k,label,value,type='text')=>'<label data-custom-field="'+k+'">'+label+'<input class="input" data-field="'+k+'" type="'+type+'" value="'+esc(value??'')+'"></label>';
+   const field=(k,label,value,type='text')=>'<label data-custom-field="'+k+'">'+label+'<input class="input" data-field="'+k+'" type="'+(type==='number'&&String(value??'').trim()&&!/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?$/i.test(String(value).trim())?'text':type)+'" value="'+esc(value??'')+'"></label>';
    d.querySelector('#custom-editor-rows').innerHTML=visible.map((r,k)=>{const i=from+k;return '<article class="custom-program-row" data-kind="'+(r.type==='cardio'?'cardio':'strength')+'" data-custom-row="'+i+'"><div class="custom-program-row-head"><b>Exercise '+(i+1)+' · '+esc(r.exercise||'Unnamed')+' · W'+esc(r.week)+' '+esc(r.day)+'</b><label class="custom-row-select"><input type="checkbox" data-select-row="'+i+'" '+(selectedRows.has(i)?'checked':'')+'> Select</label><div class="custom-program-row-actions"><button type="button" class="btn-secondary" data-duplicate="'+i+'">Duplicate</button><button type="button" class="btn-danger" data-remove="'+i+'">Remove</button></div></div><details class="custom-program-row-detail" '+(k===0?'open':'')+'><summary>Edit targets</summary><div class="custom-program-row-fields">'+field('week','Week',r.week,'number')+'<label>Day<select data-field="day" class="input">'+M().dayNames.map(x=>'<option '+(x===r.day?'selected':'')+'>'+x+'</option>').join('')+'</select></label>'+field('exercise','Exercise',r.exercise)+'<label data-custom-field="type">Type<select data-field="type" class="input"><option value="strength" '+(r.type!=='cardio'?'selected':'')+'>Strength</option><option value="cardio" '+(r.type==='cardio'?'selected':'')+'>Cardio</option></select></label>'+field('sets','Sets',r.sets,'number')+field('reps','Reps or range',r.reps)+field('weight','Load',r.weight,'number')+'<label data-custom-field="unit">Load unit<select data-field="unit" class="input"><option value="" '+(!r.unit?'selected':'')+'>Default above</option><option value="lb" '+(r.unit==='lb'?'selected':'')+'>lb</option><option value="kg" '+(r.unit==='kg'?'selected':'')+'>kg</option></select></label>'+'<details class="custom-program-percent" '+(r.percent?'open':'')+'><summary>Use percentage of a max (optional)</summary><p class="more-hint">Enter % and confirm the exact training max or tested 1RM, its unit, and plate rounding. Leave fixed load blank for percentage rows.</p>'+field('percent','Percent (%)',r.percent??'','number')+'<label data-custom-field="percentBasis">Based on<select class="input" data-field="percentBasis"><option value="" '+(!r.percentBasis?'selected':'')+'>Choose basis</option><option value="training-max" '+(r.percentBasis==='training-max'?'selected':'')+'>Training max</option><option value="tested-1rm" '+(r.percentBasis==='tested-1rm'?'selected':'')+'>Tested 1RM</option></select></label>'+field('reference','Reference max',r.reference??'','number')+'<label data-custom-field="referenceUnit">Reference unit<select class="input" data-field="referenceUnit"><option value="" '+(!r.referenceUnit?'selected':'')+'>Same as load unit</option><option value="lb" '+(r.referenceUnit==='lb'?'selected':'')+'>lb</option><option value="kg" '+(r.referenceUnit==='kg'?'selected':'')+'>kg</option></select></label>'+field('roundTo','Round to (unit above)',r.roundTo??'','number')+'</details>'+field('rpe','RPE cap',r.rpe,'number')+field('rest','Rest (sec)',r.rest,'number')+field('minutes','Cardio minutes',r.minutes,'number')+field('notes','Notes',r.notes)+'</div></details></article>';}).join('');
+   // Native selects otherwise replace unmatched values with their first option.
+   // Keep unsupported values visible until validation can ask for correction.
+   d.querySelectorAll('[data-custom-row] select[data-field]').forEach(el=>{
+     const source=rows[Number(el.closest('[data-custom-row]').dataset.customRow)]||{},key=el.dataset.field;
+     let value=String(source[key]??(key==='day'?source.weekday??'':key==='type'?'strength':'')).trim().toLowerCase();
+     if(key==='unit'||key==='referenceUnit')value=value.replace(/^lbs$/,'lb');
+     if(key==='day'){
+       const abbrev={mon:0,monday:0,tue:1,tues:1,tuesday:1,wed:2,wednesday:2,thu:3,thur:3,thurs:3,thursday:3,fri:4,friday:4,sat:5,saturday:5,sun:6,sunday:6};
+       const n=/^[1-7]$/.test(value)?Number(value)-1:abbrev[value];value=M().dayNames[n]||value;
+     }
+     if(!Array.from(el.options).some(option=>option.value===value)){const unknown=new Option(value?'Check imported value: '+value:'Choose day',value);el.add(unknown);}
+     el.value=value;
+   });
    d.querySelector('#custom-count').textContent=rows.length+' exercise rows';d.querySelector('#custom-editor-state').textContent='Unsaved draft · '+rows.length+' exercises · '+selectedRows.size+' selected.';d.querySelector('#custom-pages').innerHTML='<button type="button" class="btn-secondary" id="custom-prev-page" '+(!page?'disabled':'')+'>Previous</button><span>Page '+(page+1)+' of '+(max+1)+'</span><button type="button" class="btn-secondary" id="custom-next-page" '+(page===max?'disabled':'')+'>Next</button>';
    const jump=d.querySelector('#custom-jump-week');const weeks=[...new Set(rows.map(r=>Number(r.week)).filter(n=>Number.isInteger(n)&&n>=1&&n<=52))].sort((a,b)=>a-b);const current=Number(rows[from]?.week)||weeks[0];jump.innerHTML='<option value="">Select a week</option>'+weeks.map(w=>'<option value="'+w+'" '+(w===current?'selected':'')+'>Week '+w+'</option>').join('');
    d.querySelector('#custom-prev-page').onclick=()=>{readRows(d);page--;renderRows(d);changed(d);};d.querySelector('#custom-next-page').onclick=()=>{readRows(d);page++;renderRows(d);changed(d);};
@@ -139,7 +209,7 @@
  }
  let excelLoading=null;
  function loadExcel(){if(excelLoading)return excelLoading;excelLoading=new Promise((resolve,reject)=>{const el=document.createElement('script');el.src=new URL('assets/vendor/jszip.min.js',document.baseURI).href;el.onload=()=>window.JSZip?resolve():reject(Error('Excel reader did not initialize'));el.onerror=()=>reject(Error('Excel reader is not cached. Connect briefly to load the offline reader, then try again.'));document.head.append(el);}).catch(e=>{excelLoading=null;throw e;});return excelLoading;}
- function fullSessionPreview(proposal,unit){
+ function fullSessionPreview(proposal,unit,quick=false){
    // Round percent loads in the chosen plate unit before display to avoid
    // a 300 lb prescription showing as 300.01 lb after the kg storage round-trip.
    const displayWeight=set=>{
@@ -149,13 +219,24 @@
      }
      return unit==='lb'?Math.round(set.weight*2.20462262185*100)/100:set.weight;
    };
-   const byWeek=new Map();for(const session of proposal.sessions){const list=byWeek.get(session.week)||[];list.push(session);byWeek.set(session.week,list);}
-   const exercise=e=>e.type==='strength'?e.name+' · '+e.sets.length+' × '+(e.sets[0].minReps!=null?e.sets[0].minReps+'–'+e.sets[0].maxReps:e.sets[0].reps)+
-     (e.sets[0].weight==null?' · load unspecified':' @ '+displayWeight(e.sets[0])+' '+unit)+
+   const byWeek=new Map(),rawByDay=new Map();
+   for(const session of proposal.sessions){const list=byWeek.get(session.week)||[];list.push(session);byWeek.set(session.week,list);}
+   if(quick)for(const [i,entry] of proposal.entries.entries()){
+     const key=entry.week+':'+entry.weekday,list=rawByDay.get(key)||[];list.push(rows[i]);rawByDay.set(key,list);
+   }
+   const loadLabel=(set,raw)=>{
+     if(quick&&raw&&set.percent==null){
+       const value=String(raw.weight??'').trim(),declared=String(raw.unit||unit).trim().toLowerCase().replace(/^lbs$/,'lb');
+       if(value&&Number.isFinite(Number(value))&&['kg','lb'].includes(declared))return value+' '+declared;
+     }
+     return displayWeight(set)+' '+unit;
+   };
+   const exercise=(e,raw)=>e.type==='strength'?e.name+' · '+e.sets.length+' × '+(e.sets[0].minReps!=null?e.sets[0].minReps+'–'+e.sets[0].maxReps:e.sets[0].reps)+
+     (e.sets[0].weight==null?' · load unspecified':' @ '+loadLabel(e.sets[0],raw))+
      (e.sets[0].percent!=null?' · '+e.sets[0].percent+'% '+(e.sets[0].percentBasis==='training-max'?'training max':'tested 1RM')+' ('+(e.sets[0].roundUnit==='lb'?Math.round(e.sets[0].referenceKg*2.20462262185*100)/100:e.sets[0].referenceKg)+' '+e.sets[0].roundUnit+' reference, rounded to '+e.sets[0].roundTo+' '+e.sets[0].roundUnit+')':'')+(e.sets[0].targetRpe==null?' · RPE unspecified':' · RPE '+e.sets[0].targetRpe):e.name+' · '+e.duration+' min';
-   return '<div class="custom-program-week-review"><h4>Review every week ('+byWeek.size+' with sessions)</h4><p class="more-hint">Expand every week to compare the full prescription with your original. Nothing is filled in automatically.</p>'+
-     [...byWeek].map(([week,sessions],i)=>'<details class="more-details" '+(i===0?'open':'')+'><summary>Week '+week+' · '+sessions.length+' session(s) · '+sessions.reduce((n,s)=>n+s.exercises.length,0)+' exercise row(s)</summary>'+
-      sessions.map(s=>'<div class="custom-program-reviewed-session"><b>'+esc(s.date)+' · '+esc(s.name)+'</b><ul>'+s.exercises.map(e=>'<li>'+esc(exercise(e))+(e.notes?' · '+esc(e.notes):'')+'</li>').join('')+'</ul></div>').join('')+'</details>').join('')+'</div>';
+   return '<div class="custom-program-week-review"><h4>'+(quick?'Week 1 preview and full plan':'Review every week ('+byWeek.size+' with sessions)')+'</h4><p class="more-hint">Expand every week to compare the full prescription with your original. Nothing is filled in automatically.</p>'+
+     [...byWeek].map(([week,sessions],i)=>'<details class="more-details" '+((quick?week===1:i===0)?'open':'')+'><summary>Week '+week+' · '+sessions.length+' session(s) · '+sessions.reduce((n,s)=>n+s.exercises.length,0)+' exercise row(s)</summary>'+
+      sessions.map(s=>'<div class="custom-program-reviewed-session"><b>'+esc(s.date)+' · '+esc(s.name)+'</b><ul>'+s.exercises.map((e,i)=>'<li>'+esc(exercise(e,rawByDay.get(s.week+':'+s.weekday)?.[i]))+(e.notes?' · '+esc(e.notes):'')+'</li>').join('')+'</ul></div>').join('')+'</details>').join('')+'</div>';
  }
  function showPreview(d){
    readRows(d);
@@ -170,12 +251,22 @@
      const coverage='<details class="more-details custom-program-coverage"><summary>All '+overview.weeks.length+' weeks at a glance</summary><p class="more-hint">Week counts describe what your file contains; they do not judge whether a dose is appropriate.</p>'+overview.weeks.map(w=>'<p><b>Week '+w.week+'</b> · '+w.days+' day(s), '+w.strengthSets+' strength set(s), '+w.cardioMinutes+' cardio min · '+w.exerciseRows+' exercise row(s)</p>').join('')+'</details>'+
        (overview.emptyWeeks.length?'<p class="more-hint">Weeks without sessions: '+esc(overview.emptyWeeks.join(', '))+'. Check whether rest weeks are intentional.</p>':'')+
        (overview.largeSetIncreases.length?'<p class="more-hint">Large week-to-week strength-set increases to review: '+esc(overview.largeSetIncreases.map(x=>'week '+x.week+' ('+x.from+'→'+x.to+')').join('; '))+'. These are observations, not an automatic program correction.</p>':'');
-     const host=d.querySelector('#custom-preview-result');host.innerHTML='<div class="custom-program-preview"><h3>Review your exact program</h3><p><b>'+esc(preview.config.name)+'</b> · '+preview.config.weeks+' weeks · '+preview.sessions.length+' training sessions · '+preview.entries.length+' exercise rows. Only explicitly entered targets are prescribed.</p>'+preview.warnings.map(w=>'<p class="more-hint">'+esc(w)+'</p>').join('')+coverage+fullSessionPreview(preview,d.querySelector('#custom-unit').value)+'<p>Confirm all rows, training days, load units and omitted values against your original file. Saving does not schedule anything.</p><label><input type="checkbox" id="custom-confirm" '+(reasonState.confirmed?'checked':'')+'> I reviewed the full program, including load units, notes, and omitted targets.</label><label>Review notes<textarea id="custom-notes" class="input" maxlength="1000">'+esc(reasonState.notes||'')+'</textarea></label><button type="button" class="btn-primary" id="custom-save">Save reviewed program</button></div>';
+     const host=d.querySelector('#custom-preview-result');host.innerHTML='<div class="custom-program-preview"><h3>Review your exact program</h3><p><b>'+esc(preview.config.name)+'</b> · '+preview.config.weeks+' weeks · '+preview.sessions.length+' training sessions · '+preview.entries.length+' exercise rows. Only explicitly entered targets are prescribed.</p>'+preview.warnings.map(w=>'<p class="more-hint">'+esc(w)+'</p>').join('')+(d.dataset.quickImport?inspectQuickImport(preview,raw.unit):'')+coverage+fullSessionPreview(preview,raw.unit,!!d.dataset.quickImport)+'<p>Confirm all rows, training days, load units and omitted values against your original file. Saving does not schedule anything.</p><label><input type="checkbox" id="custom-confirm" '+(reasonState.confirmed?'checked':'')+'> I reviewed the full program, including load units, notes, and omitted targets.</label><label>Review notes<textarea id="custom-notes" class="input" maxlength="1000">'+esc(reasonState.notes||'')+'</textarea></label><button type="button" class="btn-primary" id="custom-save">Save reviewed program</button></div>';
      if(changeReview)host.querySelector('#custom-confirm').closest('label').insertAdjacentHTML('beforebegin',changeReview);
-     host.querySelector('#custom-save').onclick=()=>save(d);lastSnapshot=snapshot(d);autosave(d);
+     host.querySelectorAll('[data-import-edit-row]').forEach(button=>button.onclick=()=>{
+       const index=Number(button.dataset.importEditRow);
+       syncRows(d);page=Math.floor(index/PAGE);renderRows(d);d.querySelector('#custom-quick-editor').open=true;
+       const card=d.querySelector('[data-custom-row="'+index+'"]');card.querySelector('.custom-program-row-detail').open=true;
+       card.querySelector('[data-field="exercise"]').focus();
+     });
+     const saveButton=host.querySelector('#custom-save');saveButton.onclick=()=>save(d);
+     if(d.dataset.quickImport){const approved=host.querySelector('#custom-confirm');saveButton.disabled=!approved.checked;approved.addEventListener('change',()=>{saveButton.disabled=!approved.checked;});}
+     lastSnapshot=snapshot(d);autosave(d);
+     if(d.dataset.quickImport){const title=host.querySelector('h3');title.tabIndex=-1;title.focus();}
+
    }catch(e){error(d,e.message);}
  }
- async function save(d){if(busy||!preview)return;busy=true;try{const reason=copiedFrom?{kind:d.querySelector('#custom-change-kind').value,detail:d.querySelector('#custom-change-detail').value,coachVisible:d.querySelector('#custom-coach-share').checked,exerciseReasons:[...d.querySelectorAll('[data-change-kind]')].map(el=>({changeIndex:Number(el.dataset.changeKind),kind:el.value,detail:d.querySelector('[data-change-detail="'+el.dataset.changeKind+'"]').value})).filter(e=>e.kind)}:null;const next=M().save(data,preview,{confirmed:d.querySelector('#custom-confirm').checked,notes:d.querySelector('#custom-notes').value,source,parentId:copiedFrom?.id||null,reason});clearTimeout(saveTimer);await persistNow(next);data=next;invalidateViews();saveSucceeded=true;clearDraft();d.close();render();window.renderProgrammingWorkspace?.();showToast('Custom program saved. Schedule it when ready.','success');}catch(e){error(d,e.message);}finally{busy=false;}}
+ async function save(d){if(busy||!preview)return;busy=true;try{const reason=copiedFrom?{kind:d.querySelector('#custom-change-kind').value,detail:d.querySelector('#custom-change-detail').value,coachVisible:d.querySelector('#custom-coach-share').checked,exerciseReasons:[...d.querySelectorAll('[data-change-kind]')].map(el=>({changeIndex:Number(el.dataset.changeKind),kind:el.value,detail:d.querySelector('[data-change-detail="'+el.dataset.changeKind+'"]').value})).filter(e=>e.kind)}:null;const next=M().save(data,preview,{confirmed:d.querySelector('#custom-confirm').checked,notes:d.querySelector('#custom-notes').value,source,parentId:copiedFrom?.id||null,reason});clearTimeout(saveTimer);await persistNow(next);data=next;invalidateViews();saveSucceeded=true;clearDraft();d.close();if(d.dataset.quickImport){showTab('coach');showSubTab('coach','co-programs');}render();window.renderProgrammingWorkspace?.();showToast('Custom program saved. Schedule it when ready.','success');}catch(e){error(d,e.message);}finally{busy=false;}}
  async function schedule(id){if(busy||!confirm('Schedule every session from this reviewed program? Existing Calendar sessions will not be overwritten.'))return;busy=true;try{const next=M().schedule(data,id);clearTimeout(saveTimer);await persistNow(next);data=next;invalidateViews();window.renderSchedule?.();render();showToast('Custom program scheduled in Calendar','success');}catch(e){document.getElementById('custom-studio-status').textContent=e.message;}finally{busy=false;}}
  function hasWorkoutDraft(){return !!((typeof loggerHasContent==='function'&&loggerHasContent())||(typeof readLoggerDraft==='function'&&readLoggerDraft())||window.LoadnoteSportPlannerUI?.hasDraft?.());}
  function replace(id){
@@ -229,5 +320,5 @@
  }
  function exportProgram(p){if(!p)return;const rows=p.entries.map(r=>r.type==='cardio'?{week:r.week,day:M().dayNames[r.weekday],exercise:r.name,type:'cardio',minutes:r.minutes,notes:r.notes}:{week:r.week,day:M().dayNames[r.weekday],exercise:r.name,type:'strength',sets:r.sets,reps:r.minReps!=null?r.minReps+'-'+r.maxReps:r.reps,weight:r.percent!=null?'':r.weightKg,unit:r.percent!=null?r.referenceUnit:'kg',rpe:r.rpe,rest:r.rest,notes:r.notes,...(r.percent!=null?{percent:r.percent,percentBasis:r.percentBasis,reference:r.reference,referenceUnit:r.referenceUnit,roundTo:r.roundTo}:{})});download('loadnote-program-'+p.id+'.json',JSON.stringify({format:'loadnote-program-v1',name:p.config.name,startDate:p.config.startDate,weeks:p.config.weeks,rows},null,2),'application/json');}
  function download(name,content,type){const a=document.createElement('a'),url=URL.createObjectURL(new Blob([content],{type}));a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
- window.renderCustomProgramStudio=render;window.LoadnoteCustomProgramUI={render,open,review:id=>{render();report(id);document.querySelector('[data-custom-report="'+CSS.escape(id)+'"]')?.scrollIntoView({block:'start'});}};
+ window.renderCustomProgramStudio=render;window.LoadnoteCustomProgramUI={render,open,openQuick,review:id=>{render();report(id);document.querySelector('[data-custom-report="'+CSS.escape(id)+'"]')?.scrollIntoView({block:'start'});}};
 })();

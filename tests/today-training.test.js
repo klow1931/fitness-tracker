@@ -99,3 +99,47 @@ const noPlan={scheduledSessions:Schedule.create([],{date:'2026-10-24',name:'No s
 assert.equal(Today.inspect(noPlan,{day:'2026-10-24'}).active.performanceContext,null,'No strength target means no comparison card');
 
 console.log('v4.2 read-only next session first-set context, draft safety and evidence integrity passed');
+
+// The compact recommendation may compare effort only when the exact variant,
+// weight, reps and known target/actual RPE match; it never prescribes a new load.
+const planned=(sets=[{weight:100,reps:5,targetRpe:8}],loadConvention='total')=>
+ ({prescription:Intent.createPrescription([{name:'Competition Bench Press',exerciseId:'bench',type:'strength',trackBy:'reps',loadConvention,sets}],{type:'manual',label:'Bench day'},'2026-10-20T08:00:00.000Z')});
+const history=(set,opts={})=>({workouts:[{id:'bench-saved',date:opts.date||'2026-10-22',exercises:[
+ {name:opts.name||'Competition Bench Press',exerciseId:opts.id||'bench',type:'strength',trackBy:'reps',loadConvention:opts.loadConvention||'total',sets:Array.isArray(set)?set:[set]}
+]}]});
+function card(input,session=planned()){const before=JSON.stringify([input,session]);const result=Today.sessionContext(input,session,'2026-10-24');assert.equal(JSON.stringify([input,session]),before);return result;}
+assert.equal(card(history({weight:100,reps:5,rpe:8})).recommendation.kind,'keep');
+assert.equal(card(history({weight:100,reps:5,rpe:7})).recommendation.kind,'keep');
+assert.equal(card(history({weight:100,reps:5,rpe:8.5})).recommendation.kind,'review');
+assert.match(card(history({weight:100,reps:5})).recommendation.reason,/Effort was not recorded/);
+assert.match(card(history({weight:100,reps:5,rpe:7}),planned([{weight:100,reps:5}])).recommendation.reason,/no effort target/);
+assert.match(card(history({weight:100,reps:6,rpe:8})).recommendation.reason,/different weight or reps/);
+assert.match(card(history({weight:102.5,reps:5,rpe:8})).recommendation.reason,/different weight or reps/);
+assert.equal(card(history({weight:100,reps:6,rpe:8}),planned([{weight:100,reps:5,minReps:5,maxReps:7,targetRpe:8}])).recommendation.kind,'keep');
+assert.match(card(history({weight:100,reps:5,rpe:8},{date:'2026-09-20'})).recommendation.reason,/more than four weeks old/);
+assert.equal(card(history({weight:100,reps:5,rpe:8},{id:'pause-bench'})).previous,null);
+assert.equal(card(history({weight:100,reps:5,rpe:8},{loadConvention:'per-hand'})).previous,null);
+assert.equal(card(history([{weight:100,reps:5,rpe:8},{weight:100,reps:5,rpe:10,skipped:true},{weight:100,reps:5,rpe:9,failed:true},{weight:100,reps:5,rpe:9,done:false},{weight:100,reps:5,rpe:9,warmup:true}])).previous.rpe,8);
+const duplicate=history({weight:100,reps:5,rpe:8});duplicate.workouts.push(structuredClone(duplicate.workouts[0]));
+assert.equal(card(duplicate).previous,null);
+const restricted=history({weight:100,reps:5,rpe:8});
+restricted.programmingProfiles=require('../src/product/programming-profile').save([],{
+ goal:'strength',experience:'intermediate',consistency:'consistent',availableDays:[1],sessionMinutes:60,equipment:['barbell'],avoidedExerciseIds:['bench']
+},{id:'restricted',now:'2026-10-21T12:00:00.000Z'});
+assert.equal(card(restricted).recommendation.kind,'review','Saved restrictions outrank apparently comparable evidence');
+assert.match(card(restricted).recommendation.reason,/restriction/);
+console.log('next-session advice stays read-only and withholds direction without sound comparable evidence');
+
+const rest=history({weight:100,reps:5,rpe:8},{date:'2026-10-24'});
+const addFuture=(scheduledSessions,id,date,now)=>Schedule.create(scheduledSessions,{date,name:id,prescription:planned().prescription},{id,now});
+rest.scheduledSessions=addFuture([],'farther','2026-10-27','2026-10-24T10:00:00.000Z');
+rest.scheduledSessions=addFuture(rest.scheduledSessions,'next','2026-10-26','2026-10-24T10:00:00.000Z');
+rest.scheduledSessions=addFuture(rest.scheduledSessions,'not-yet-known','2026-10-25','2026-10-25T10:00:00.000Z');
+rest.workouts.push({...rest.workouts[0],id:'future-actual',date:'2026-10-25',exercises:[{...rest.workouts[0].exercises[0],sets:[{weight:100,reps:5,rpe:10}]}]});
+const upcoming=Today.inspect(rest,{day:'2026-10-24'});
+assert.equal(upcoming.active,null);
+assert.equal(upcoming.upcoming.id,'next');
+assert.equal(upcoming.upcoming.performanceContext.previous.date,'2026-10-24');
+assert.equal(upcoming.upcoming.performanceContext.recommendation.kind,'keep','Future records cannot influence the upcoming comparison');
+assert.equal(Today.inspect(rest,{day:'2026-10-24',draft:{rows:[{name:'Unfinished workout',sets:[]}]}}).upcoming,null);
+console.log('a rest-day preview labels only the next known session and never uses future records or supersedes a draft');
