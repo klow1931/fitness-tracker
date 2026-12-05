@@ -124,13 +124,23 @@
           if(!raw||typeof raw!=='object'||!Array.isArray(raw.workouts)||!Array.isArray(raw.prs))throw Error('structure');
           const result=LoadnoteIntegrity.verifyBackupManifest(raw);
           if(result.status==='invalid')return finish('Backup check FAILED: '+result.reason+' Keep your original file and do not restore this copy. No data was changed.');
-          const summary=raw.workouts.length+' workouts · '+raw.prs.length+' PR records · '+(raw.unit==='lb'?'lb':raw.unit==='kg'?'kg':'unknown')+' display units.';
+          const summary=raw.workouts.length+' workout'+(raw.workouts.length===1?'':'s')+' · '+raw.prs.length+' PR record'+(raw.prs.length===1?'':'s')+' · '+(raw.unit==='lb'?'lb':raw.unit==='kg'?'kg':'unknown')+' display units.';
           if(result.verified)return finish('Saved file opened and integrity fingerprint VERIFIED · '+summary+' This checks accidental corruption only, not completeness, authenticity or restore compatibility. Use Import review and Cancel for a separate migration check. No data was changed.');
           finish('Legacy JSON file opened · '+summary+' No integrity fingerprint is available, so corruption cannot be verified. Inspect through Import review and Cancel. No data was changed.');
         }catch{finish('Could not read a valid Loadnote JSON backup. No data was changed.');}
       };
       reader.onerror=()=>finish('Could not read the selected backup file. No data was changed.');
       reader.readAsText(file);
+    }
+
+    function appendFirstWorkoutBackupHelp(host,{editing=false}={}) {
+      if(!host||editing||window.LoadnoteRuntime?.native||window.Capacitor?.isNativePlatform?.()||data.workouts?.length!==1)return;
+      const help=document.createElement('details');help.id='recap-backup-help';
+      const label=document.createElement('summary');label.textContent='Back up this workout';label.className='btn-secondary';
+      const note=document.createElement('p');note.textContent='This copy is saved in this browser or Home Screen app. A local save is not a separate backup. Save the JSON file outside Loadnote before you switch devices or clear site data.';
+      const action=document.createElement('button');action.type='button';action.className='btn-secondary';action.textContent='Export JSON backup';action.addEventListener('click',exportData);
+      const next=document.createElement('p');next.textContent='After exporting, open Device & backup → Manage data → Check saved backup file. Photo images and unfinished workouts are not included.';
+      help.append(label,note,action,next);host.append(help);
     }
 
     async function exportData() {

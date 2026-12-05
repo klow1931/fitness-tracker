@@ -22,6 +22,8 @@
    if(!Array.isArray(table)||!table.length)throw Error('No table rows found in the file');
    const head=table[0].map(x=>String(x??'').trim().toLowerCase().replace(/\s+/g,' ')),columns=head.map(h=>alias[h]||null);
    if(!['week','day','exercise'].every(k=>columns.includes(k)))throw Error('Expected header columns Week, Day and Exercise. Download or follow the Loadnote CSV format.');
+   const duplicates=columns.filter((key,i)=>key&&columns.indexOf(key)!==i);
+   if(duplicates.length)throw Error('Repeated column(s): '+[...new Set(duplicates)].join(', ')+'. Keep only one column per target so values are not overwritten.');
    const unknownTargets=head.filter((h,i)=>h&&!columns[i]&&/\b(sets?|reps?|repetitions?|weight|loads?|rpe|rest|duration|minutes|percentage|percent|reference|rounding)\b/i.test(h));
    if(unknownTargets.length)throw Error('Unrecognized training target column(s): '+unknownTargets.join(', ')+'. Rename to the Loadnote example headers so prescriptions are not silently discarded.');
    const result=[],warnings=[];
@@ -40,6 +42,20 @@
    return {rows:result,warnings,source};
  }
  function csv(text,separator=','){return fromTable(parseDelimited(text,separator),{source:separator==='\t'?'tsv':'csv'});}
+ function pasted(text){
+   const source=String(text||'').replace(/^\uFEFF/,'');
+   if(source.length>1024*1024)throw Error('Pasted program exceeds the 1 MB limit. Try uploading a CSV instead.');
+   const first=source.split(/\r?\n/).find(line=>line.trim())||'';
+   // Spreadsheet clipboard text is normally tab-delimited. CSV headers can
+   // be reordered and quoted; fromTable does the actual header validation.
+   for(const separator of ['\t',',']){
+     if(!first.includes(separator))continue;
+     const fields=parseDelimited(first,separator)[0]||[];
+     const recognized=fields.map(h=>alias[h.trim().toLowerCase().replace(/\s+/g,' ')]);
+     if(recognized.includes('week')||['day','exercise'].every(k=>recognized.includes(k)))return csv(source,separator);
+   }
+   return plainText(source);
+ }
  const WEEK=/^\s*(?:week|wk)\s*#?\s*(\d{1,2})\s*[:\-–]?\s*$/i;
  const DAY=/^\s*(mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:rs?(?:day)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\s*[:\-–]?\s*$/i;
  const EXERCISE=/^\s*(?:[-•*]\s*)?(.+?)\s*[:–-]?\s+(\d{1,2})\s*[x×]\s*(\d{1,2})(?!\d)(.*)$/i;
@@ -130,5 +146,5 @@
    return lines.sort((a,b)=>b.y-a.y).map(l=>l.parts.sort((a,b)=>a.x-b.x).map(x=>x.str).join(' ')).join('\n');
  }
  const sample='Week,Day,Exercise,Sets,Reps,Weight,Unit,RPE,Rest,Type,Minutes,Notes\n1,Monday,Competition Squat,4,5,315,lb,7,180,strength,,\n1,Monday,Pause Bench Press,3,6,205,lb,7,150,strength,,\n1,Wednesday,Easy Cycling,,,,,, ,cardio,20,Recovery\n2,Monday,Competition Squat,4,4,325,lb,8,180,strength,,\n';
- return {parseDelimited,fromTable,xlsx,pdfItemsToText,csv,plainText,json,sample};
+ return {parseDelimited,fromTable,xlsx,pdfItemsToText,csv,pasted,plainText,json,sample};
 });

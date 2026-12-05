@@ -94,3 +94,8 @@ for(const project of projects)assert(selected.some(test=>test.file==='v711-progr
 
 for(const project of projects)assert(selected.some(test=>test.file==='web-launch.spec.js'&&test.project===project),'Discover the public-web first-workout journey in '+project);
 assert(options.areas['Onboarding and first workout'].includes('web-launch.spec.js'));
+
+for(const file of ['marketing-demo.spec.js','web-data-recovery.spec.js','bring-program.spec.js']){
+ for(const project of projects)assert(selected.some(test=>test.file===file&&test.project===project),'Discover '+file+' in '+project);
+ assert(options.areas['Onboarding and first workout'].includes(file));
+}

@@ -18,7 +18,7 @@
   const extra=active.exerciseCount-active.exercises.length;
   return '<details class="today-session-preview"><summary>Planned exercises · '+active.exerciseCount+'</summary><ul role="list">'+rows+'</ul>'+(extra>0?'<p class="more-hint">'+extra+' more in the full workout.</p>':'')+'</details>';
  }
- function performanceLine(active){
+ function performanceLine(active,{upcoming=false}={}){
   const evidence=active?.performanceContext;
   if(!evidence)return '';
   const weight=kg=>{
@@ -27,9 +27,23 @@
    return String(Math.round(toDisplay(value)*100)/100)+' '+unitLabel();
   };
   const target=evidence.target,prior=evidence.previous;
-  const dose=(s,rpe)=>weight(s.weightKg)+' × '+(s.minReps!=null&&s.maxReps!=null?s.minReps+'–'+s.maxReps:s.reps)+(rpe!=null?' @'+rpe:'');
-  const last=prior?'Last logged set ('+esc(prior.date)+'): '+esc(dose(prior,prior.rpe)):'No earlier exact-identity logged set';
-  return '<p class="more-hint today-performance-line" data-today-performance><b>'+esc(evidence.name)+'</b> · Target: '+esc(dose(target,target.targetRpe))+' · '+last+'</p>';
+  const convention={'per-hand':' per hand',stack:' on stack',added:' added'}[evidence.loadConvention]||'';
+  const dose=(s,rpe)=>weight(s.weightKg)+convention+' × '+(s.minReps!=null&&s.maxReps!=null?s.minReps+'–'+s.maxReps:s.reps)+(rpe!=null?' @'+rpe:'');
+  const last=prior?(evidence.previousMatchesTarget?'Last logged comparable set (':'Last logged set (')+esc(prior.date)+'): '+esc(dose(prior,prior.rpe)):'No earlier exact-identity logged set';
+  const recommendation=evidence.recommendation;
+  const label={keep:'Keep the planned load',review:'Review the planned load',insufficient:'Not enough data to adjust'}[recommendation.kind];
+  return '<section class="next-session-card" data-next-session-recommendation="'+esc(recommendation.kind)+'" aria-label="Next-session recommendation">'+
+   '<p class="next-session-card-label"><b>'+esc(label)+'</b></p>'+
+   (upcoming?'<p class="more-hint">Next scheduled: '+esc(active.name)+' · '+esc(active.date)+'</p>':'')+
+   '<p class="today-performance-line" data-today-performance><b>'+esc(evidence.name)+'</b> · Target: '+esc(dose(target,target.targetRpe))+' · '+last+'</p>'+
+   '<p>'+esc(recommendation.reason)+'</p><p class="more-hint">Your plan has not changed.</p></section>';
+ }
+ function nextScheduledCard(report,lifecycle){
+  const next=report.upcoming;if(!next)return '';
+  const id=lifecycle?.program?.id;
+  const belongs=id&&(next.id.startsWith('phase:'+id+':')||next.id.startsWith('meet:'+id+':'));
+  if(belongs&&['resolve-overdue','review-week','review-phase','review-programs'].includes(lifecycle.nextAction?.kind))return '';
+  return performanceLine(next,{upcoming:true});
  }
  function ensureFastStartUI(){
   if(typeof document==='undefined'||typeof document.getElementById!=='function')return;
@@ -44,6 +58,9 @@
     body.train-launch-mode #training-blocks{display:none!important}
     .train-launch-head{display:flex;align-items:flex-start;justify-content:space-between;gap:1rem;margin-bottom:1rem}
     .train-launch-head h2{margin:.15rem 0 .25rem}
+    .next-session-card{display:grid;gap:.3rem;margin:.65rem 0;padding:.7rem .8rem;border:1px solid var(--line,#dce3f0);border-radius:.8rem;color:var(--ink,#182344);background:var(--surface,#fff);background:color-mix(in srgb,var(--surface) 94%,var(--brand) 6%);min-width:0;overflow-wrap:anywhere}
+    .next-session-card p{margin:0;line-height:1.45}
+    .next-session-card-label{font-size:1rem}
     .train-launch-preview{display:grid;gap:.55rem;margin:1rem 0}
     .train-launch-exercise{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:.75rem .85rem;border:1px solid var(--border);border-radius:.8rem;background:var(--surface-soft,#f8fafc)}
     .train-launch-actions,.train-launch-secondary{display:flex;gap:.65rem;flex-wrap:wrap;align-items:center}
@@ -127,7 +144,7 @@
   }else{
    title='What are you training today?';subtitle='Nothing is scheduled today. Start simple, repeat something familiar, or choose a saved template.';badge='Open training';primaryAction='empty';primaryLabel='Start empty workout';
   }
-  host.innerHTML='<div class="train-launch-head"><div><p class="eyebrow">Train</p><h2>'+esc(title)+'</h2><p>'+esc(subtitle)+'</p></div><span class="badge">'+esc(badge)+'</span></div>'+(active?'<p class="more-hint">'+esc(sessionContext(active,lifecycle,belongs).meta)+'</p>':'')+(active&&!active.draftOpen&&!lifecycleGate?performanceLine(active):'')+'<div class="train-launch-actions"><button type="button" class="btn-primary" data-train-primary="'+esc(primaryAction)+'">'+esc(primaryLabel)+'</button></div>'+preview+otherActions(report,primaryAction);
+  host.innerHTML='<div class="train-launch-head"><div><p class="eyebrow">Train</p><h2>'+esc(title)+'</h2><p>'+esc(subtitle)+'</p></div><span class="badge">'+esc(badge)+'</span></div>'+(active?'<p class="more-hint">'+esc(sessionContext(active,lifecycle,belongs).meta)+'</p>':'')+(active&&!report.openDraft&&!lifecycleGate?performanceLine(active):nextScheduledCard(report,lifecycle))+'<div class="train-launch-actions"><button type="button" class="btn-primary" data-train-primary="'+esc(primaryAction)+'">'+esc(primaryLabel)+'</button></div>'+preview+otherActions(report,primaryAction);
   bindLauncher(host,report,active,lifecycle,lifecycleGate);
  }
  function requestTrainLauncher(){trainLaunchRequested=true;requestAnimationFrame(renderTrainLauncher);}
@@ -155,10 +172,10 @@
    host.innerHTML='<div class="today-training-head"><div><p class="eyebrow">Today</p><h2>'+esc(active.name)+'</h2><p>'+esc(lifecycleGate?lifecycle.nextAction.label:sessionMeta||'Scheduled training')+'</p></div><span class="badge">'+(lifecycleGate?'Review first':'Ready')+'</span></div>'+focusLine(active)+'<p class="more-hint">'+active.exerciseCount+' planned exercise'+(active.exerciseCount===1?'':'s')+' · '+active.setCount+' planned set'+(active.setCount===1?'':'s')+'. Targets are planned; log what you do.</p>'+(lifecycleGate?'':performanceLine(active))+adaptationHtml+'<div class="today-training-actions"><button type="button" class="btn-primary" '+(lifecycleGate?'data-today-lifecycle':'data-today-train="'+esc(active.id)+'"')+'>'+esc(lifecycleGate?lifecycle.nextAction.label:'Start workout')+'</button>'+viewWorkout+'<button type="button" class="btn-secondary" data-today-calendar>Calendar</button></div>'+exercisePreview(active);
   }else if(report.completed||report.loggedToday){
    const count=report.loggedToday||report.completed;
-   host.innerHTML='<p class="eyebrow">Today</p><h2>Training logged</h2><p>'+count+' workout'+(count===1?'':'s')+' saved today.</p>'+continuityHtml+'<div class="today-training-actions"><button type="button" class="btn-primary" data-today-resume>Start another workout</button><button type="button" class="btn-secondary" data-today-history>View workout history</button><button type="button" class="btn-secondary" data-today-calendar>View calendar</button></div>';
+   host.innerHTML='<p class="eyebrow">Today</p><h2>Training logged</h2><p>'+count+' workout'+(count===1?'':'s')+' saved today.</p>'+nextScheduledCard(report,lifecycle)+continuityHtml+'<div class="today-training-actions"><button type="button" class="btn-primary" data-today-resume>Start another workout</button><button type="button" class="btn-secondary" data-today-history>View workout history</button><button type="button" class="btn-secondary" data-today-calendar>View calendar</button></div>';
   }else{
    const firstRun=window.LoadnoteBeginnerUI?.firstWorkoutEntry?.()&&!document.getElementById('onboarding-card')?.classList.contains('hidden');
-   host.innerHTML='<p class="eyebrow">Today</p><h2>No workout scheduled</h2><p>Train freely or use Calendar to schedule a reviewed plan.</p>'+continuityHtml+'<div class="today-training-actions"><button type="button" class="'+(firstRun?'btn-secondary':'btn-primary')+'" data-today-resume>Log workout</button><button type="button" class="btn-secondary" data-today-calendar>Open calendar</button></div>';
+   host.innerHTML='<p class="eyebrow">Today</p><h2>No workout scheduled</h2><p>Train freely or use Calendar to schedule a reviewed plan.</p>'+nextScheduledCard(report,lifecycle)+continuityHtml+'<div class="today-training-actions"><button type="button" class="'+(firstRun?'btn-secondary':'btn-primary')+'" data-today-resume>Log workout</button><button type="button" class="btn-secondary" data-today-calendar>Open calendar</button></div>';
   }
   host.querySelector('[data-today-train]')?.addEventListener('click',e=>{const id=e.currentTarget.dataset.todayTrain;window.startScheduledWorkout?.(id);requestAnimationFrame(()=>{const next=loggerDraft();if(next?.sessionIntent?.schedule?.id===id)goTrain();});});
   host.querySelector('[data-today-lifecycle]')?.addEventListener('click',()=>window.LoadnoteProgramLifecycleUI?.route?.(lifecycle));

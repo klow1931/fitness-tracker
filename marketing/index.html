@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Bring your strength program, log sets offline, and see what to do next and why. Try a 30-second Loadnote demo.">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; connect-src 'none'">
+  <link rel="stylesheet" href="site.css">
+  <script src="demo.js" defer></script>
+  <title>Loadnote | Adaptive strength training log</title>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header><span aria-hidden="true">//</span> Loadnote</header>
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <div>
+        <h1 id="hero-title">Know what to lift next.</h1>
+        <p class="intro">Bring your program, log your lifts offline, and see the workout evidence behind what Loadnote suggests next. You stay in charge of the plan.</p>
+        <div class="actions">
+          <a class="cta" href="#sample-effort">Try the 30-second demo</a>
+          <a class="secondary" href="https://klow1931.github.io/fitness-tracker/">Try Loadnote</a>
+        </div>
+        <p class="fine">Open on your phone. No app store download required.</p>
+      </div>
+      <section class="panel" aria-labelledby="demo-title">
+        <p class="eyebrow">Interactive demo · sample data</p>
+        <h2 id="demo-title">One set, one decision</h2>
+        <p><strong>Bench press</strong> · 185 lb × 5 · target effort 8/10</p>
+        <p class="fine">This example never saves, sends, or touches your workouts.</p>
+        <form id="demo-form">
+          <fieldset id="sample-effort" tabindex="-1" disabled>
+            <legend>How hard did the sample set feel?</legend>
+            <div class="effort-options">
+              <label><input type="radio" name="effort" value="7"><span>7/10</span><small>Easier</small></label>
+              <label><input type="radio" name="effort" value="8" checked><span>8/10</span><small>On target</small></label>
+              <label><input type="radio" name="effort" value="9"><span>9/10</span><small>Harder</small></label>
+            </div>
+            <button type="submit" class="cta">Log the sample set</button>
+          </fieldset>
+        </form>
+        <p id="demo-fallback">The demo needs JavaScript. You can still use Try Loadnote to open the app.</p>
+        <section id="demo-result" aria-labelledby="result-title" hidden>
+          <p class="eyebrow">Example recommendation · next bench session</p>
+          <h3 id="result-title" tabindex="-1"></h3>
+          <p><strong id="result-evidence"></strong></p>
+          <p id="result-reason"></p>
+          <p class="fine">Nothing in your program was changed.</p>
+          <a class="secondary" href="https://klow1931.github.io/fitness-tracker/">Open the workout app</a>
+        </section>
+      </section>
+    </section>
+    <section class="steps" aria-label="How Loadnote works">
+      <article><h2>Start your workout</h2><p>See what’s planned today or resume an unfinished session.</p></article>
+      <article><h2>Log each set</h2><p>Record weight in kg or lb, reps, and how hard the set felt.</p></article>
+      <article><h2>See what’s next</h2><p>Review the logged results behind a suggestion before deciding what to do.</p></article>
+    </section>
+  </main>
+  <footer><a href="https://klow1931.github.io/fitness-tracker/privacy.html">App privacy</a> · <a href="https://klow1931.github.io/fitness-tracker/support.html">Support</a></footer>
+</body>
+</html>

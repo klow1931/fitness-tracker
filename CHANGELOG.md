@@ -1,3 +1,7 @@
+# v7.13.0 — Web beta training loop
+
+See [7.13.0](docs/releases-v7.13.md) for behavior and validation.
+
 # v7.12.4 — Home Screen and offline setup
 
 See [7.12.4](docs/releases-v7.12.4.md) for behavior and validation.
