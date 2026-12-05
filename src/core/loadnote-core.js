@@ -6,7 +6,7 @@
   'use strict';
 
   const SCHEMA_VERSION = 34;
-  const RELEASE_VERSION = '7.12.3';
+  const RELEASE_VERSION = '7.12.4';
 
   function clone(value) {
     return value == null ? value : JSON.parse(JSON.stringify(value));

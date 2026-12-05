@@ -59,7 +59,7 @@ test('Returning to an installed app checks for a waiting update without reloadin
 test('An athlete can check manually and repair missing offline files without changing the draft',async({page})=>{
  await ready(page);
  await page.locator('.ex-name').fill('Do Not Clear My Draft');
- await page.locator('#device-status-details summary').click();
+ await page.locator('#device-status-details > summary').click();
  await expect(page.locator('#check-app-update')).toBeVisible();
  await page.locator('#check-app-update').click();
  await expect(page.locator('#update-check-status')).toContainText('Update check completed');

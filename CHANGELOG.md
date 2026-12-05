@@ -1,3 +1,7 @@
+# v7.12.4 — Home Screen and offline setup
+
+See [7.12.4](docs/releases-v7.12.4.md) for behavior and validation.
+
 # v7.12.3 — Web launch and first workout
 
 See [7.12.3](docs/releases-v7.12.3.md) for behavior and validation.

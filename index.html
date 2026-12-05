@@ -32,6 +32,21 @@
     <button type="button" class="btn-secondary" id="check-app-update" hidden>Check for updates</button>
     <button type="button" class="btn-secondary" id="repair-offline-cache" hidden>Repair offline files</button>
     <span id="update-check-status" role="status" aria-live="polite"></span>
+    <details id="web-setup-help" class="web-setup-help">
+      <summary>Home Screen &amp; offline help</summary>
+      <div class="web-setup-help-body">
+        <div class="web-install-steps">
+          <p>Adding Loadnote is optional. If you've already logged workouts here, export a backup above before switching how you open the app.</p>
+          <ul>
+            <li><strong>iPhone (Safari):</strong> Open Share (sometimes under the page menu), then Add to Home Screen. Turn on Open as Web App if shown, then tap Add.</li>
+            <li><strong>Android (Chrome):</strong> Open the three-dot menu, choose Add to Home screen or Install and create shortcut, then choose Install if offered.</li>
+          </ul>
+          <p>If you don't see an install option, you can keep using Loadnote in your browser.</p>
+        </div>
+        <p>Open Loadnote online from the browser or icon you plan to use at the gym. In Device &amp; backup, wait for “Offline app files are ready.” If offered, use Repair offline files while online.</p>
+        <p>If your workouts look missing, reopen Loadnote the way you used it before. Browser and Home Screen storage can differ. Don't clear site data or remove an earlier install before exporting a backup.</p>
+      </div>
+    </details>
   </div>
 </details>
 <div id="app-update" class="device-status" hidden>
@@ -1445,7 +1460,7 @@
     </section>
 
     <footer class="mt-10 mb-6 text-center text-xs text-slate-400 space-y-1 app-footer">
-      <p id="app-version">Loadnote web v7.12.3 · local-first training log</p>
+      <p id="app-version">Loadnote web v7.12.4 · local-first training log</p>
       
       <p><button type="button" onclick="showTab('tools'); setTimeout(function(){ document.getElementById('privacy-policy')?.scrollIntoView({behavior:'smooth'}); }, 100);" class="underline text-slate-500 hover:text-indigo-600">Privacy policy</button></p>
     </footer>

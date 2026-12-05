@@ -1,9 +1,12 @@
 const path = require('node:path');
+const fs = require('node:fs/promises');
 const { test, expect } = require('playwright/test');
 
 const homepage = 'https://loadnote-7cf.pages.dev/';
 const app = 'https://klow1931.github.io/fitness-tracker/';
 const fixture = path.join(__dirname, '..', 'fixtures', 'web-launch-homepage.html');
+const root = path.resolve(__dirname, '..', '..');
+const appPrefix = new URL(app).pathname;
 
 async function enterFromHomepage(page) {
   await page.goto(homepage);
@@ -15,19 +18,28 @@ async function enterFromHomepage(page) {
   await expect(page).toHaveURL(app);
 }
 
+async function routeCandidate(context) {
+  // Separate actual public origins with the deployed homepage snapshot and the
+  // candidate app served locally. Never read from or write to the live app.
+  await context.route('**/*', route => route.abort());
+  await context.route(homepage, route => route.fulfill({ path: fixture, contentType: 'text/html; charset=utf-8' }));
+  await context.route(app + '**', async route => {
+    const relative = new URL(route.request().url()).pathname.slice(appPrefix.length);
+    const file = path.resolve(root, relative || 'index.html');
+    if (!file.startsWith(root + path.sep)) return route.fulfill({ status: 404 });
+    try {
+      if (!(await fs.stat(file)).isFile()) return route.fulfill({ status: 404 });
+    } catch (error) {
+      if (error.code === 'ENOENT') return route.fulfill({ status: 404 });
+      throw error;
+    }
+    await route.fulfill({ path: file });
+  });
+}
+
 for (const [unit, entered, stored] of [['lb', '22.5', 10.21], ['kg', '22.5', 22.5]]) {
-  test(`first web visitor saves one manual ${unit} set from the homepage and finds it after reopening`, async ({ context, page, baseURL }) => {
-    // Separate actual public origins with the deployed homepage snapshot and the
-    // candidate app served locally. Never read from or write to the live app.
-    await context.route('**/*', route => route.abort());
-    await context.route(homepage, route => route.fulfill({ path: fixture, contentType: 'text/html; charset=utf-8' }));
-    await context.route(app + '**', async route => {
-      const publicURL = new URL(route.request().url());
-      const local = new URL(baseURL);
-      local.pathname = '/' + publicURL.pathname.slice(new URL(app).pathname.length);
-      local.search = publicURL.search;
-      await route.fulfill({ response: await route.fetch({ url: local.href }) });
-    });
+  test(`first web visitor saves one manual ${unit} set from the homepage and finds it after reopening`, async ({ context, page }) => {
+    await routeCandidate(context);
 
     await enterFromHomepage(page);
     const start = page.getByRole('button', { name: 'Log your first workout', exact: true });
@@ -81,5 +93,76 @@ for (const [unit, entered, stored] of [['lb', '22.5', 10.21], ['kg', '22.5', 22.
       plans: 0,
       sessions: 0,
     });
+  });
+}
+
+test('web setup help is readable from the homepage without leaving an unfinished workout', async ({ context, page }) => {
+  await routeCandidate(context);
+  await enterFromHomepage(page);
+  await page.getByRole('button', { name: 'Log your first workout', exact: true }).click();
+  const log = page.locator('#workout-log-card');
+  await log.locator('.ex-name').fill('Goblet Squat');
+  await log.locator('.set-weight').fill('22.5');
+  await log.locator('.set-reps').fill('8');
+  const before = await page.evaluate(() => {
+    const draft = captureLoggerDraft();
+    delete draft.updatedAt;
+    return draft;
+  });
+
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.evaluate(() => { document.documentElement.style.fontSize = '20px'; });
+  await page.locator('#device-status-details > summary').click();
+  const guide = page.locator('#web-setup-help');
+  await expect(guide.locator('> summary')).toBeVisible();
+  await guide.locator('> summary').press('Enter');
+  await expect(guide).toHaveAttribute('open', '');
+  await expect(guide.getByText('iPhone (Safari):', { exact: true })).toBeVisible();
+  await expect(guide.getByText('Android (Chrome):', { exact: true })).toBeVisible();
+  await expect(guide).toContainText('Offline app files are ready.');
+  await expect(guide).toContainText("Don't clear site data");
+  await expect(page.getByRole('button', { name: 'Export backup', exact: true })).toBeVisible();
+  expect(await guide.evaluate(el => ({
+    width: document.documentElement.scrollWidth <= innerWidth + 1,
+    target: el.firstElementChild.getBoundingClientRect().height >= 44,
+  }))).toEqual({ width: true, target: true });
+  await guide.locator('> summary').click();
+  await expect(guide).not.toHaveAttribute('open', '');
+  await expect(page).toHaveURL(app);
+  expect(await page.evaluate(() => {
+    const draft = captureLoggerDraft();
+    delete draft.updatedAt;
+    return draft;
+  })).toEqual(before);
+  expect(await page.evaluate(() => data.workouts.length)).toBe(0);
+
+  const support = await context.newPage();
+  await support.goto(app + 'support.html#home-screen');
+  await expect(support.getByRole('heading', { name: 'Use Loadnote on your Home Screen or offline' })).toBeVisible();
+  await support.getByRole('link', { name: 'the Loadnote workout app' }).click();
+  await expect(support).toHaveURL(app);
+});
+
+for (const surface of ['installed-web', 'native']) {
+  test(`setup help matches the ${surface} surface`, async ({ page, context }) => {
+    await routeCandidate(context);
+    await page.addInitScript(surface => {
+      if (surface === 'installed-web') {
+        Object.defineProperty(navigator, 'standalone', { configurable: true, value: true });
+      } else {
+        window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'ios' };
+      }
+    }, surface);
+    await page.goto(app);
+    await expect(page.locator('html')).toHaveAttribute('data-loadnote-surface', surface);
+    await page.locator('#device-status-details > summary').click();
+    const guide = page.locator('#web-setup-help');
+    if (surface === 'native') {
+      await expect(guide).toBeHidden();
+    } else {
+      await guide.locator('> summary').click();
+      await expect(guide.getByText('iPhone (Safari):', { exact: true })).toBeHidden();
+      await expect(guide.getByText(/wait for “Offline app files are ready/)).toBeVisible();
+    }
   });
 }

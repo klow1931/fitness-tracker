@@ -472,6 +472,14 @@ body.dark .decision-open-hint { color:#a5b4fc; }
 #device-status-details[open] > summary span { transform:rotate(180deg); }
 #device-status-details:not([open]) .device-status-content { display:none; }
 .device-status-content { display:flex; align-items:center; flex-wrap:wrap; gap:.65rem; padding:.55rem 0; }
+.web-setup-help { display:none; flex:0 1 100%; min-width:0; border-top:1px solid var(--line); }
+.runtime-browser .web-setup-help, .runtime-installed-web .web-setup-help { display:block; }
+.runtime-installed-web .web-install-steps { display:none; }
+.web-setup-help > summary { display:list-item; min-height:44px; padding:.7rem .15rem; cursor:pointer; font-weight:700; }
+.web-setup-help > summary:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+.web-setup-help-body { max-width:68ch; overflow-wrap:anywhere; }
+.web-setup-help-body p, .web-setup-help-body li { margin:.45rem 0; }
+.web-setup-help-body ul { list-style:disc; padding-inline-start:1.4rem; }
 #backup-banner { padding:.55rem 1rem; }
 #backup-banner > summary { cursor:pointer; font-size:.85rem; font-weight:750; min-height:36px; }
 .backup-banner-content { display:flex; flex-wrap:wrap; align-items:center; gap:.7rem; padding:.55rem 0 .2rem; }
