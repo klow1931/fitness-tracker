@@ -91,3 +91,6 @@ assert(options.areas['Onboarding and first workout'].includes('v79-focused-home.
 for(const project of projects)assert(selected.some(test=>test.file==='v710-ui-flow.spec.js'&&test.project===project),'Discover flow, goals, pins and keyboard regressions in '+project);
 
 for(const project of projects)assert(selected.some(test=>test.file==='v711-program-designer.spec.js'&&test.project===project),'Discover equipment recovery, lb entry and beginner designer regressions in '+project);
+
+for(const project of projects)assert(selected.some(test=>test.file==='web-launch.spec.js'&&test.project===project),'Discover the public-web first-workout journey in '+project);
+assert(options.areas['Onboarding and first workout'].includes('web-launch.spec.js'));

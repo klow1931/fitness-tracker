@@ -1,3 +1,7 @@
+# v7.12.3 — Web launch and first workout
+
+See [7.12.3](docs/releases-v7.12.3.md) for behavior and validation.
+
 # v7.12.2 — Readable workout inputs across phone widths
 
 See [7.12.2](docs/releases-v7.12.2.md) for behavior and validation.
