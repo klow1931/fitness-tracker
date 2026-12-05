@@ -59,3 +59,19 @@ To run locally with the repository's Playwright browsers installed:
 ```sh
 npx playwright test --config=playwright.mobile-review.config.js
 ```
+
+### Web launch smoke test
+
+The onboarding area includes a clean-context journey from the Cloudflare Pages
+homepage to the GitHub Pages app, using the deployed homepage HTML fixture and
+the checked-out candidate app on separate browser origins. It verifies the
+unchanged Try Loadnote destination, a first manual workout without a plan,
+stored kg/lb, reps and RPE values, and exactly one History entry after closing and
+reopening the app. It does not send test data to production. Refresh
+`tests/fixtures/web-launch-homepage.html` when changing the published homepage;
+after deployment, separately check the real branded hostname and its links over
+HTTPS. Browser coverage is not physical-phone acceptance.
+
+```sh
+npx playwright test --config=playwright.mobile-review.config.js web-launch.spec.js
+```

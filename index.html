@@ -105,7 +105,7 @@
       </div>
       <button type="button" class="onboard-tip beginner-first-workout" data-beginner-entry="log">
         <span aria-hidden="true">▶</span>
-        <span><b>Start my first workout</b><span class="beginner-entry-desc">Add an exercise, enter your sets, and save. No program or max required.</span></span>
+        <span><b id="first-workout-entry-label">Start my first workout</b><span class="beginner-entry-desc" id="first-workout-entry-description">Add an exercise, enter your sets, and save. No program or max required.</span></span>
       </button>
       <div class="beginner-secondary-choices">
         <button type="button" class="onboard-tip" data-beginner-entry="help">
@@ -341,6 +341,10 @@
           </div>
         </div>
         <section id="training-cockpit" class="training-cockpit" aria-label="Current workout" hidden></section>
+        <div id="first-workout-units" class="starting-units" role="group" aria-label="Workout weight units" tabindex="-1" hidden>
+          <span>Weight unit</span><div><button type="button" class="btn-secondary" data-first-workout-unit="lb" aria-pressed="false">lb</button><button type="button" class="btn-secondary" data-first-workout-unit="kg" aria-pressed="false">kg</button></div>
+          <small>Choose the unit shown on your weights, then add your exercise and enter a set.</small>
+        </div>
         <details id="beginner-workout-guide" class="beginner-guide" aria-label="Workout logging guide" hidden open></details>
         <p id="logger-validation-error" class="logger-validation-error" role="alert" hidden></p>
         <div id="workout-edit-banner" class="session-edit-banner" hidden>
@@ -1441,7 +1445,7 @@
     </section>
 
     <footer class="mt-10 mb-6 text-center text-xs text-slate-400 space-y-1 app-footer">
-      <p id="app-version">Loadnote web v7.12.2 · local-first training log</p>
+      <p id="app-version">Loadnote web v7.12.3 · local-first training log</p>
       
       <p><button type="button" onclick="showTab('tools'); setTimeout(function(){ document.getElementById('privacy-policy')?.scrollIntoView({behavior:'smooth'}); }, 100);" class="underline text-slate-500 hover:text-indigo-600">Privacy policy</button></p>
     </footer>

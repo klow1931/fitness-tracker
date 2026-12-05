@@ -2140,6 +2140,7 @@ body.dark .weekly-target{border-color:#475569}
 .beginner-entry-desc{display:block;margin-top:.2rem;font-size:.84rem;line-height:1.45}
 .beginner-secondary-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem}
 .beginner-secondary-choices .onboard-tip{min-height:68px;width:100%;text-align:left}
+#first-workout-units[hidden]{display:none}
 .beginner-review-tip{padding:.8rem;border:1px solid var(--border,#94a3b8);border-radius:.7rem}
 @media(max-width:520px){.beginner-secondary-choices{grid-template-columns:1fr}}
 

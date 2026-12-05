@@ -69,11 +69,11 @@
   for(const id of ['workout-plan-context','session-intent','logger-draft-status']){const el=document.getElementById(id);if(el)el.dataset.fastStartSecondary='true';}
  }
  function closeLaunchMode(){document.body.classList.remove('train-launch-mode');trainLaunchRequested=false;}
- function openFastStartLogger({compact=true}={}){
+ function openFastStartLogger({compact=true,focusFirstWorkout=false}={}){
   if(window.LoadnoteBeginnerUI?.early?.().guided)window.clearWorkoutRecap?.();
   ensureFastStartUI();closeLaunchMode();document.body.classList.toggle('train-fast-start-active',!!compact);document.body.classList.remove('train-fast-options-open');
   showTab('workouts');showSubTab('workouts','wo-log');window.refreshTrainingCockpit?.();
-  requestAnimationFrame(()=>{ensureFastStartUI();window.LoadnoteBeginnerUI?.renderGuide();const guide=document.getElementById('beginner-workout-guide'),cockpit=document.getElementById('training-cockpit'),first=document.querySelector('#exercise-rows > div');(window.LoadnoteBeginnerUI?.early?.().guided&&window.LoadnoteTrainingExecutionUI?.isActive?.()&&first?first:guide&&!guide.hidden?guide:cockpit&&!cockpit.hidden?cockpit:first||document.getElementById('workout-mode-title'))?.scrollIntoView({block:'start'});});
+  requestAnimationFrame(()=>{ensureFastStartUI();window.LoadnoteBeginnerUI?.renderGuide();const units=document.getElementById('first-workout-units');if(focusFirstWorkout&&units&&!units.hidden){units.focus({preventScroll:true});units.scrollIntoView({block:'start'});return;}const guide=document.getElementById('beginner-workout-guide'),cockpit=document.getElementById('training-cockpit'),first=document.querySelector('#exercise-rows > div');(window.LoadnoteBeginnerUI?.early?.().guided&&window.LoadnoteTrainingExecutionUI?.isActive?.()&&first?first:guide&&!guide.hidden?guide:cockpit&&!cockpit.hidden?cockpit:first||document.getElementById('workout-mode-title'))?.scrollIntoView({block:'start'});});
  }
  function leaveFastStart(destination){closeLaunchMode();document.body.classList.remove('train-fast-start-active','train-fast-options-open');destination();}
  function goTrain(){openFastStartLogger({compact:true});}
@@ -157,7 +157,8 @@
    const count=report.loggedToday||report.completed;
    host.innerHTML='<p class="eyebrow">Today</p><h2>Training logged</h2><p>'+count+' workout'+(count===1?'':'s')+' saved today.</p>'+continuityHtml+'<div class="today-training-actions"><button type="button" class="btn-primary" data-today-resume>Start another workout</button><button type="button" class="btn-secondary" data-today-history>View workout history</button><button type="button" class="btn-secondary" data-today-calendar>View calendar</button></div>';
   }else{
-   host.innerHTML='<p class="eyebrow">Today</p><h2>No workout scheduled</h2><p>Train freely or use Calendar to schedule a reviewed plan.</p>'+continuityHtml+'<div class="today-training-actions"><button type="button" class="btn-primary" data-today-resume>Log workout</button><button type="button" class="btn-secondary" data-today-calendar>Open calendar</button></div>';
+   const firstRun=window.LoadnoteBeginnerUI?.firstWorkoutEntry?.()&&!document.getElementById('onboarding-card')?.classList.contains('hidden');
+   host.innerHTML='<p class="eyebrow">Today</p><h2>No workout scheduled</h2><p>Train freely or use Calendar to schedule a reviewed plan.</p>'+continuityHtml+'<div class="today-training-actions"><button type="button" class="'+(firstRun?'btn-secondary':'btn-primary')+'" data-today-resume>Log workout</button><button type="button" class="btn-secondary" data-today-calendar>Open calendar</button></div>';
   }
   host.querySelector('[data-today-train]')?.addEventListener('click',e=>{const id=e.currentTarget.dataset.todayTrain;window.startScheduledWorkout?.(id);requestAnimationFrame(()=>{const next=loggerDraft();if(next?.sessionIntent?.schedule?.id===id)goTrain();});});
   host.querySelector('[data-today-lifecycle]')?.addEventListener('click',()=>window.LoadnoteProgramLifecycleUI?.route?.(lifecycle));

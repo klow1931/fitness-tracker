@@ -3,6 +3,7 @@
  'use strict';
  const model=window.LoadnoteBeginnerExperience;
  let preference=model.normalize(),loaded=false,viewIsExplicit=false,guideAnchor=null;
+ let freshWeb=false,firstWorkoutSession=false;
  function load(){if(!loaded){try{preference=model.read(localStorage);}catch{}loaded=true;}return preference;}
  function initialize(state){
   try{
@@ -10,6 +11,16 @@
    viewIsExplicit=raw!==null;
    preference=raw===null&&model.isNewAthlete(state)?model.normalize({view:'simple'}):model.read(localStorage);
   }catch{preference=model.normalize();viewIsExplicit=false;}
+  try{
+   freshWeb=!window.Capacitor?.isNativePlatform?.()&&model.isNewAthlete(state)&&
+    !(typeof readLoggerDraft==='function'&&readLoggerDraft());
+  }catch{freshWeb=false;}
+  if(freshWeb){
+   const button=document.querySelector('[data-beginner-entry="log"]'),oldUnits=document.getElementById('onboarding-unit-choice');
+   const label=document.getElementById('first-workout-entry-label');
+   if(label)label.textContent='Log your first workout';
+   if(button){button.setAttribute('aria-labelledby','first-workout-entry-label');button.setAttribute('aria-describedby','first-workout-entry-description');if(oldUnits)oldUnits.before(button);}
+  }
   loaded=true;apply();
  }
  function change(patch){
@@ -44,10 +55,17 @@
   window.LoadnoteHistoryClarityUI?.layout?.();
   window.LoadnoteSimpleHomeUI?.render?.();
  }
+ function firstWorkoutEntry(){return freshWeb&&!load().entry&&typeof data!=='undefined'&&model.isNewAthlete(data);}
  function enter(entry,{preserveView=false}={}){
+  const startFirst=entry==='log'&&firstWorkoutEntry();
   const simple=document.getElementById('beginner-simple-choice')?.checked;
   if(!change({entry,view:preserveView?load().view:simple?'simple':'full'}))return;
-  if(entry==='log'){window.openFastStartLogger?.({compact:true});renderGuide();return;}
+  if(entry==='log'){
+   if(startFirst)firstWorkoutSession=true;
+   renderGuide();
+   window.openFastStartLogger?.({compact:true,focusFirstWorkout:startFirst});
+   return;
+  }
   if(entry==='help'){window.LoadnoteBeginnerProgramUI?.open();return;}
   window.showTab?.('coach');window.showSubTab?.('coach','co-programs');
   window.renderCustomProgramStudio?.();window.LoadnoteCustomProgramUI?.open();
@@ -73,6 +91,8 @@
   else if(guideAnchor.nextSibling!==host)guideAnchor.after(host);
   const p=load(),editing=typeof workoutEdit!=='undefined'&&!!workoutEdit;
   const workouts=typeof data!=='undefined'?(data.workouts||[]):[];
+  const units=document.getElementById('first-workout-units');
+  if(units)units.hidden=!firstWorkoutSession||editing||workouts.length>0||p.entry!=='log';
   host.hidden=p.guide!=='active'||editing||(workouts.length>0&&p.entry===null);
   const obs=observations(),index=model.guideStage(obs);
   const compact=document.body.classList.contains('training-execution-active')&&!obs.reviewOpen;
@@ -111,8 +131,8 @@
    }
   });
  }
- function saved({editing=false}={}){if(!editing&&load().guide==='active')change({guide:'complete'});}
- window.LoadnoteBeginnerUI={start:entry=>enter(entry,{preserveView:true}),apply,initialize,renderGuide,preferencesHTML,bindPreferences,saved,early,refreshPresentation,selected:()=>!!load().entry,entry:()=>load().entry};
+ function saved({editing=false}={}){if(!editing){firstWorkoutSession=false;if(load().guide==='active')change({guide:'complete'});else renderGuide();}}
+ window.LoadnoteBeginnerUI={start:entry=>enter(entry,{preserveView:true}),apply,initialize,renderGuide,preferencesHTML,bindPreferences,saved,early,refreshPresentation,firstWorkoutEntry,selected:()=>!!load().entry,entry:()=>load().entry};
  document.addEventListener('DOMContentLoaded',()=>{
   apply();
   document.querySelectorAll('[data-beginner-entry]').forEach(b=>b.addEventListener('click',()=>enter(b.dataset.beginnerEntry)));
