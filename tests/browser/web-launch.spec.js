@@ -166,3 +166,29 @@ for (const surface of ['installed-web', 'native']) {
     }
   });
 }
+
+test('marketing sample never becomes a real entry when opening the candidate app', async ({ page, context }) => {
+  await routeCandidate(context);
+  const marketing = path.join(root, 'marketing');
+  // Use the proposed page on the marketing origin, and the existing candidate
+  // mapping on the workout-app origin. In production neither shares storage.
+  for (const [url, file] of [
+    [homepage, 'index.html'],
+    [homepage + 'site.css', 'site.css'],
+    [homepage + 'demo.js', 'demo.js'],
+  ]) {
+    await context.route(url, route => route.fulfill({ path: path.join(marketing, file) }));
+  }
+  await page.goto(homepage);
+  await page.getByRole('link', { name: 'Try the 30-second demo' }).click();
+  await page.getByRole('button', { name: 'Log the sample set' }).click();
+  await expect(page.getByText('Nothing in your program was changed.')).toBeVisible();
+  await page.getByRole('link', { name: 'Open the workout app' }).click();
+  await expect(page).toHaveURL(app);
+  await expect(page.getByRole('button', { name: 'Log your first workout', exact: true })).toBeVisible();
+  expect(await page.evaluate(() => ({
+    workouts: data.workouts.length,
+    programs: data.customPrograms.length,
+    sessions: data.scheduledSessions.length,
+  }))).toEqual({ workouts: 0, programs: 0, sessions: 0 });
+});

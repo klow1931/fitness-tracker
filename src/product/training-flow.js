@@ -108,5 +108,6 @@ function showWorkoutRecap(workout,previousWorkouts,newPRs,editing){
   for(const node of [...host.querySelectorAll(':scope>.workout-takeaway,:scope>.recap-details')])more.append(node);
   host.append(more);
  }
+ if(typeof appendFirstWorkoutBackupHelp==='function')appendFirstWorkoutBackupHelp(host,{editing});
  const close=add('button','Dismiss recap');close.type='button';close.className='btn-secondary recap-dismiss';close.onclick=()=>{host.hidden=true;};
 }
