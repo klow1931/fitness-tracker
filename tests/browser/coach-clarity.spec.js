@@ -114,3 +114,18 @@ test('20-week powerlifting request carries its duration into reviewed meet lift 
  await expect(timeline.locator('[data-meet-full-timeline]')).toContainText(chosenDays);
  expect(await page.evaluate(()=>data.meetCycles.length)).toBe(0);
 });
+
+test('offline Coach explains spreadsheet notation and separates split from periodization without writing training',async({page,context})=>{
+ const before=await page.evaluate(()=>JSON.stringify({workouts:data.workouts,programs:data.customPrograms,sessions:data.scheduledSessions}));
+ await context.setOffline(true);
+ const row=await ask(page,'Explain 1x1 @8 + 3x5 backoffs');
+ await expect(row).toContainText('1 set of 1 rep');
+ await expect(row).toContainText('3 sets of 5 reps');
+ await expect(row).toContainText('roughly 2 reps in reserve');
+ await expect(row).toContainText('A back-off load is not specified');
+ const design=await ask(page,'Is an upper/lower training split the same as DUP?');
+ await expect(design).toContainText('which lifts or muscle groups you train on which days');
+ await expect(design).toContainText('varies the emphasis for a lift between sessions');
+ await expect(design).toContainText('A single row or weekday layout is not enough');
+ expect(await page.evaluate(()=>JSON.stringify({workouts:data.workouts,programs:data.customPrograms,sessions:data.scheduledSessions}))).toBe(before);
+});

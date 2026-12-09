@@ -146,3 +146,68 @@ test('first workout backs up to a real JSON file, then restores and reopens offl
     await app.stop();
   }
 });
+
+test('spreadsheet history survives a JSON backup and a clean offline restore', async ({
+  page, browser, browserName, viewport, isMobile, hasTouch,
+}, testInfo) => {
+  const app = await isolatedOrigin();
+  const destination = await browser.newContext({ viewport, isMobile, hasTouch, serviceWorkers: 'allow', timezoneId: 'UTC' });
+  const past = '2025-11-09';
+  const sheet = 'Date,Workout ID,Exercise,Reps,Weight,Unit,RPE,Status\n'+past+',Session A,Goblet Squat,8,22.5,lb,7.5,Completed\n';
+  const openHistory = async p => {
+    await p.locator('#tab-workouts:visible, #mobile-nav [data-tab="workouts"]:visible').click();
+    await p.getByRole('button', { name: 'Workout history', exact: true }).click();
+  };
+  try {
+    await page.goto(app.url);
+    await page.getByRole('button', { name: 'Log your first workout', exact: true }).click();
+    await openHistory(page);
+    await page.getByRole('button', { name: 'Import completed workouts', exact: true }).click();
+    const dialog = page.locator('#workout-history-import-dialog');
+    await dialog.getByLabel('Or paste spreadsheet cells').fill(sheet);
+    await dialog.getByRole('button', { name: 'Preview completed workouts' }).click();
+    const confirm = dialog.getByRole('button', { name: 'Add 1 workout', exact: true });
+    await expect(confirm).toBeDisabled();
+    await dialog.getByRole('checkbox').check();
+    await confirm.click();
+    await expect(dialog).not.toBeVisible();
+    await expect(page.locator('#workout-history')).toContainText('Spreadsheet import');
+    const manage = page.locator('#history-manage');
+    if (await manage.isVisible() && (await manage.getAttribute('open')) === null) await manage.locator('> summary').click();
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: 'Back up JSON', exact: true }).click(),
+    ]);
+    const backupPath = testInfo.outputPath('spreadsheet-history-backup.json');
+    await download.saveAs(backupPath);
+    const backup = JSON.parse(await fs.readFile(backupPath, 'utf8'));
+    expect(backup.workouts).toHaveLength(1);
+    expect(backup.scheduledSessions).toHaveLength(0);
+    expect(backup.customPrograms).toHaveLength(0);
+    expect(backup.workouts[0]).toMatchObject({ date: past, historyImport: { kind: 'spreadsheet', session: 'Session A' } });
+    expect(backup.workouts[0].exercises[0].sets[0]).toMatchObject({ weight: 10.21, reps: 8, rpe: 7.5, done: true });
+
+    const clean = await destination.newPage();
+    await clean.goto(app.url);
+    await waitForOfflineReady(clean);
+    await openDataTools(clean);
+    const [picker] = await Promise.all([clean.waitForEvent('filechooser'), clean.getByRole('button', { name: 'Import JSON backup', exact: true }).click()]);
+    await picker.setFiles(backupPath);
+    await expect(clean.locator('#import-review [data-import-check="migration"]')).toContainText('Recorded history preserved');
+    await clean.locator('#confirm-import-review').click();
+    await expect(clean.locator('#import-review')).not.toBeVisible();
+    if (browserName === 'webkit') await app.stop();
+    else await destination.setOffline(true);
+    expect((await clean.reload()).fromServiceWorker()).toBe(true);
+    await openHistory(clean);
+    await expect(clean.locator('#workout-history')).toContainText('Spreadsheet import');
+    expect(await clean.evaluate(() => ({
+      workouts: data.workouts.length,
+      scheduled: data.scheduledSessions.length,
+      set: data.workouts[0]?.exercises[0]?.sets[0],
+    }))).toMatchObject({ workouts: 1, scheduled: 0, set: { weight: 10.21, reps: 8, rpe: 7.5, done: true } });
+  } finally {
+    await destination.close();
+    await app.stop();
+  }
+});

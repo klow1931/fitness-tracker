@@ -60,6 +60,7 @@
   if(memoryReply&&!preferenceRequest)return memoryReply;
   const communication=Communication?.answer(question,{preferences});if(communication)return communication;
   if(memoryReply)return memoryReply;
+  const programmingLanguage=KnowledgeLinks?.programmingLanguage(question);if(programmingLanguage)return programmingLanguage;
   // An explicitly opened reflection workspace can discuss everyday topics.
   // Direct factual/training requests exit it inside the dialogue module.
   const reflection=OpenDialogue?.answer(question,{history});if(reflection)return reflection;
