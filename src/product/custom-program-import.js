@@ -202,7 +202,7 @@
    const [sheet,strings]=await Promise.all([xml(sheetPath),xml('xl/sharedStrings.xml',true)]);
    const shared=strings?nodes(strings,'si').map(si=>nodes(si,'t').map(t=>t.textContent||'').join('')):[];
    const table=[],sheetRows=nodes(sheet,'sheetData').flatMap(d=>nodes(d,'row'));
-   if(sheetRows.length>1502)throw Error('Uploaded program exceeds 1500 exercise rows');
+   if(sheetRows.length>(rawTable?3001:1502))throw Error(rawTable?'Workout history exceeds 3000 spreadsheet rows. Split it at a workout boundary.':'Uploaded program exceeds 1500 exercise rows');
    let formulaResults=false;
    for(const row of sheetRows){
      const cells=[];

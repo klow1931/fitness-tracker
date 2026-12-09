@@ -99,5 +99,52 @@
    evidence:[{exercise:review.exercise,asOf,unit,sessions:review.sessions.map(r=>({date:r.date,sets:r.sets.length,confirmed:r.confirmed,completionUnmarked:r.unmarked,excluded:r.excluded}))}],
    intent:{topic:'exercise-history',movement:review.exercise},followUps:['What about the previous workout?']};
  }
- return {resolve,inspect,answer};
+ function answerPeriod(state,question,{asOf,unit='kg'}={}){
+  const q=clean(question);
+  const window=q.match(/\b(?:last|past|previous)\s+(\d{1,3})\s+weeks?\b/i);
+  if(!window||!/\b(?:summari[sz]e|summary|review|history|training|logged|workouts?|progress|sets?|how did|compare)\b/i.test(q)||Support.health(q)||!/^\d{4}-\d{2}-\d{2}$/.test(asOf||'')||
+     /\b(?:should i|(?:build|create|draft|write|generate|schedule|cancel|delete|replace|swap|prescribe)\b.*\b(?:plan|program|workout|session|exercise))\b/i.test(q))return null;
+  const weeks=Number(window[1]),reply=(text,evidence=[])=>({text,source:'Recorded training · date-range review',readOnly:true,evidence,intent:{topic:'training-history-period'}});
+  if(weeks<1||weeks>52)return reply('Choose a history window between 1 and 52 weeks.');
+  const end=new Date(asOf+'T12:00:00Z');if(!Number.isFinite(end.getTime()))return null;
+  const start=new Date(end.getTime()-(weeks*7-1)*86400000).toISOString().slice(0,10);
+  const named=matches(state,q).filter((row,_,all)=>!all.some(other=>other!==row&&normalize(other.name)!==normalize(row.name)&&phrase(other.name,row.name)));
+  if(!named.length&&(/\b(?:squat|bench|deadlift)\b/i.test(q)||/\bhow did my (?!training\b|workouts?\b|history\b)/i.test(q)))return reply('Use the exact saved exercise name for a 1-to-52-week lift review. I will not substitute a different lift.');
+  if(named.length>3)return reply('Name up to three exact saved lifts, or ask for a whole-log training summary.');
+  if(named.some(row=>(state.exerciseCatalog||[]).some(other=>String(other.id)!==String(row.id)&&normalize(other.name)===normalize(row.name))))return reply('Multiple saved exercises share a name in this request. Confirm the exercise identity before comparing.');
+  const workouts=Readiness.workoutsAt(state,asOf,null,true).workouts.filter(w=>w.date>=start);
+  function review(selection){
+   const ids=new Set(),dates=new Set(),rows=[];let skipped=0,imported=0;
+   const aliases=selection?[selection.name,...(selection.aliases||[])].map(normalize):[];
+   const canUseAliases=selection&&!(state.exerciseCatalog||[]).some(other=>String(other.id)!==String(selection.id)&&[other.name,...(other.aliases||[])].some(alias=>aliases.includes(normalize(alias))));
+   for(const w of workouts)for(const e of w.exercises||[]){
+    if(e.type==='cardio'||e.type==='practice'||e.trackBy==='duration')continue;
+    if(selection&&(e.exerciseId!=null?String(e.exerciseId)!==String(selection.id):!canUseAliases||!aliases.includes(normalize(e.name))))continue;
+    for(const s of e.sets||[]){
+     const reps=Number(s.reps),kg=Number(s.weight),effort=Number(s.rpe);
+     if(!done(s)||!Number.isInteger(reps)||reps<1||s.weight==null||s.weight===''||!Number.isFinite(kg)||kg<0){skipped++;continue;}
+     if(w.historyImport?.kind==='spreadsheet'&&!ids.has(w.id))imported++;
+     ids.add(w.id);dates.add(w.date);
+     rows.push({date:w.date,reps,kg,rpe:s.rpe!=null&&s.rpe!==''&&effort>=1&&effort<=10?effort:null,confirmed:s.done===true||s.completed===true});
+    }
+   }
+   const day=[...dates],rpeRows=rows.filter(s=>s.rpe!==null);
+   const earliest=new Map();let pair=null;
+   if(selection)for(const row of rpeRows)if(row.confirmed&&row.kg>0){
+    const key=row.reps+':'+row.rpe,first=earliest.get(key);
+    if(!first)earliest.set(key,row);
+    else if(first.date!==row.date&&(!pair||row.date>pair[1].date||row.date===pair[1].date&&first.date<pair[0].date))pair=[first,row];
+   }
+   return {name:selection?.name||'All recorded strength work',sessions:ids.size,imported,first:day[0]||null,last:day.at(-1)||null,sets:rows.length,rpeSets:rpeRows.length,unmarked:rows.filter(x=>!x.confirmed).length,skipped,pair};
+  }
+  const detail=(named.length?named:[null]).map(review),shownUnit=unit==='lb'?'lb':'kg';
+  const lines=detail.map(d=>{
+   if(!d.sessions)return d.name+': no matching recorded strength sets in this window.';
+   const summary=d.name+': '+d.sessions+' workout(s), '+d.sets+' recorded strength set(s), '+d.rpeSets+' with RPE ('+(d.sets-d.rpeSets)+' missing), '+d.imported+' spreadsheet workout(s). Recorded dates: '+d.first+' through '+d.last+'.'+(d.unmarked?' '+d.unmarked+' set(s) had no explicit completion mark.':'');
+   if(d.pair){const [a,b]=d.pair;return summary+' Same reps and logged RPE example: '+a.date+' '+formatWeight(a.kg,shownUnit)+' → '+b.date+' '+formatWeight(b.kg,shownUnit)+' ('+a.reps+' reps @ RPE '+a.rpe+').';}
+   return summary+(named.length?' No explicitly completed, positive-load pair matched both reps and logged RPE on different days.':'');
+  });
+  return reply('Last '+weeks+' weeks ('+start+' through '+asOf+'). '+lines.join(' ')+' This summarizes recorded work only; missing history is not proof of inactivity, and logged comparisons are not a tested max or a new training target.',[{weeks,start,asOf,exercises:detail}]);
+ }
+ return {resolve,inspect,answer,answerPeriod};
 });

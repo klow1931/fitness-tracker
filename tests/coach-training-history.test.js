@@ -57,3 +57,14 @@ assert.equal(fromCoach.source,'Recorded exercise history');
 assert.equal(fromCoach.readOnly,true);
 assert.equal(JSON.stringify(state),original);
 console.log('v3.31 offline exercise history: current corrected evidence, bounded follow-ups, units, completion uncertainty, legacy IDs, exclusions and immutability passed');
+
+const period=Tool.answerPeriod(state,'How did my chest-supported row progress over the last 3 weeks?',opts);
+assert.equal(period.source,'Recorded training · date-range review');
+assert.equal(period.evidence[0].start,'2026-09-04');
+assert.deepEqual(period.evidence[0].exercises.map(e=>[e.sessions,e.sets,e.rpeSets,e.pair.map(set=>set.date)]),[[2,3,3,['2026-09-10','2026-09-20']]]);
+assert.doesNotMatch(period.text,/2026-10-01|999|2026-09-01/);
+assert.equal(Tool.answerPeriod(state,'I have been busy for the last 23 weeks',opts),null);
+assert.equal(Tool.answerPeriod(state,'Build my squat workout using the last 23 weeks',opts),null);
+assert.equal(Tool.answerPeriod(state,'Review my last 23 weeks of workouts but my knee hurts',opts),null);
+assert.match(Tool.answerPeriod(state,'How did my deadlift progress over the last 23 weeks?',opts).text,/exact saved exercise name/);
+assert.equal(JSON.stringify(state),original);

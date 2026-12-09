@@ -4,7 +4,7 @@
  else root.LoadnoteWorkoutHistoryImport=factory(root.LoadnoteCustomProgramImport,root.LoadnoteIntegrity,root.LoadnoteSession);
 })(typeof globalThis!=='undefined'?globalThis:this,function(Table,Integrity,Session){
  'use strict';
- const MAX_ROWS=1500,LB=2.2046226218,clone=v=>JSON.parse(JSON.stringify(v));
+ const MAX_ROWS=3000,LB=2.2046226218,clone=v=>JSON.parse(JSON.stringify(v));
  const str=v=>String(v??'').trim(),norm=v=>str(v).replace(/\s+/g,' ').toLowerCase(),unit=v=>({lbs:'lb',pound:'lb',pounds:'lb',kilogram:'kg',kilograms:'kg'})[norm(v)]||norm(v);
  const cleanHeader=v=>norm(v).replace(/[()\[\]]/g,' ').replace(/[_-]+/g,' ').replace(/\s+/g,' ').trim();
  const validDate=v=>/^\d{4}-\d{2}-\d{2}$/.test(v)&&v>='1900-01-01'&&Number.isFinite(Date.parse(v+'T12:00:00Z'))&&new Date(v+'T12:00:00Z').toISOString().slice(0,10)===v;
@@ -153,7 +153,7 @@
      const kg=Math.round(weight/(chosenUnit==='lb'?LB:1)*100)/100;
      if(kg>1000||weight>0&&kg===0)throw Error('The weight is outside the supported nonzero load range.');
      const rpe=num(v('rpe'),'RPE',{min:1,max:10,optional:true});
-     const ix=num(v('index'),'Set index',{min:1,max:1500,integer:true,optional:true});
+     const ix=num(v('index'),'Set index',{min:1,max:MAX_ROWS,integer:true,optional:true});
      if(ix!=null&&e.indices.includes(ix))throw Error('This lift repeats a set index in the same workout. Use unique set indexes or separate Workout IDs.');
      if(e.indices.length&&((e.indices[0]===null)!==(ix===null)))throw Error('Set indexes must be supplied for every row of a lift or left blank throughout.');
      e.indices.push(ix);

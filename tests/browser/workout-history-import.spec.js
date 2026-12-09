@@ -54,3 +54,52 @@ test('Excel first-sheet date serial and labeled unit review locally, while an in
  await expect(d).toContainText('2025-11-09');
  expect(await page.evaluate(()=>data.workouts.length)).toBe(0);
 });
+
+test('a full 23-week spreadsheet becomes dated training evidence for offline Coach',async({page,context})=>{
+ await page.clock.install({time:new Date('2026-11-29T15:00:00Z')});
+ await visit(page);
+ const rows=['Date,Workout ID,Exercise,Set index,Reps,Weight,Unit,RPE,Status'];
+ for(let week=0;week<23;week++)for(let day=0;day<4;day++){
+  const date=new Date(Date.UTC(2026,5,22+week*7+day)).toISOString().slice(0,10);
+  for(let set=0;set<20;set++){
+   const lift=['Competition Squat','Competition Bench','Competition Sumo Deadlift','Chest-supported Row'][day];
+   rows.push([date,'Day '+day,lift,set+1,5,180+week,'lb',set===19?'':8,'Completed'].join(','));
+  }
+ }
+ const d=await open(page);
+ await d.getByLabel('Choose spreadsheet file').setInputFiles({name:'23-weeks.csv',mimeType:'text/csv',buffer:Buffer.from(rows.join('\n'))});
+ await expect(d).toContainText('File is ready to preview');
+ await d.getByRole('button',{name:'Preview completed workouts'}).click();
+ await expect(d).toContainText('92 new workout(s)');
+ await expect(d).toContainText('92 completed set(s) have no RPE');
+ await d.getByRole('checkbox').check();
+ await d.getByRole('button',{name:'Add 92 workouts'}).click();
+ await expect(d).not.toBeVisible();
+ const xlsx=new JSZip();
+ xlsx.file('xl/workbook.xml','<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Performed" r:id="r1"/></sheets></workbook>');
+ xlsx.file('xl/_rels/workbook.xml.rels','<Relationships><Relationship Id="r1" Target="worksheets/sheet1.xml"/></Relationships>');
+ xlsx.file('xl/worksheets/sheet1.xml','<worksheet><sheetData>'+rows.map((row,index)=>'<row>'+row.split(',').map((cell,col)=>'<c r="'+String.fromCharCode(65+col)+(index+1)+'" t="inlineStr"><is><t>'+cell+'</t></is></c>').join('')+'</row>').join('')+'</sheetData></worksheet>');
+ const again=await open(page);
+ await again.getByLabel('Choose spreadsheet file').setInputFiles({name:'23-weeks.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:await xlsx.generateAsync({type:'nodebuffer',compression:'DEFLATE'})});
+ await expect(again).toContainText('Sheet: Performed');
+ await again.getByRole('button',{name:'Preview completed workouts'}).click();
+ await expect(again).toContainText('0 new workout(s) · 92 exact duplicate(s) skipped');
+ await again.getByRole('button',{name:'Close',exact:true}).click();
+ await page.evaluate(()=>{showTab('coach');showSubTab('coach','co-chat');});
+ await context.setOffline(true);
+ await page.locator('#chat-input').fill('Summarize my training history over the last 23 weeks');
+ await page.locator('#chat-send-btn').click();
+ await expect(page.locator('#chat-messages .assistant').last()).toContainText('1840 recorded strength set(s)');
+ const result=await page.evaluate(()=>{
+  const ask=(question)=>LoadnoteCoachConversation.answer(data,question,{asOf:'2026-11-29',unit:'lb'});
+  const overview=ask('Summarize my training history over the last 23 weeks');
+  const deadlift=ask('How did Competition Sumo Deadlift progress over my last 23 weeks?');
+  return {overview:overview.text,deadlift:deadlift.text,source:deadlift.source,
+    workouts:data.workouts.length,scheduled:data.scheduledSessions.length,plans:data.customPrograms.length};
+ });
+ expect(result).toMatchObject({source:'Recorded training · date-range review',workouts:92,scheduled:0,plans:0});
+ expect(result.overview).toContain('92 workout(s), 1840 recorded strength set(s), 1748 with RPE (92 missing)');
+ expect(result.deadlift).toContain('23 workout(s), 460 recorded strength set(s), 437 with RPE (23 missing)');
+ expect(result.deadlift).toContain('Same reps and logged RPE example');
+ expect(result.deadlift).toContain('2026-06-24 180 lb → 2026-11-25 202 lb');
+});
