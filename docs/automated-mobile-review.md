@@ -26,7 +26,21 @@ Scheduled and manual reviews on main additionally verify the current live releas
 
 The verified-history/adaptation area selects the existing v64, v4, v41 and v42 journeys in both mobile profiles. It checks exact-identity confirmed performance, kg/lb display separation, exclusion of same-day/unconfirmed/ambiguous history, comparable RPE and unknown effort, prescription chronology, next-session evidence and unfinished-draft priority. The assertions preserve saved records and avoid silently changing future plans. This is evidence of those specific scenarios, not a claim that every adaptation or real athlete outcome has been validated.
 
-A Node coverage gate runs Playwright discovery without launching browsers to ensure those scenarios remain selected in both profiles. It also exercises the grouped reporter with synthetic pass/retry/failure/skipped results, so missing or flaky evidence is not presented as a clean pass. Browser execution remains a separate required gate. The workflow also repeats the existing update journeys three times in both profiles with retries disabled before the complete review.
+The completed-workout import area reuses the existing paste/CSV/XLSX journeys:
+preview is read-only, unknown units and ambiguous dates require review, planned
+rows stay out of completed history, confirmed sets retain exact kg/lb and RPE
+(including unknown effort), and repeated imports after reload cannot duplicate
+records. The synthetic 23-week fixture also checks dated offline Coach evidence.
+The separate reviewed-program area covers imported prescriptions, explicit Save,
+scheduling, consent and editor draft recovery. Coach/research additionally checks
+spreadsheet notation and split versus periodization without changing training.
+
+These additions retain v7.14.0/build40206/schema34 and the 330-asset manifest.
+Rollback baseline is approved main `321e5ff975277cf50b95ea648d205d5390c6a601`;
+this review-only change needs no runtime release bump or data migration. The
+historical provenance-update baseline below remains a record of that earlier change.
+
+A Node coverage gate runs Playwright discovery without launching browsers to ensure those scenarios and the named import-integrity journeys remain selected in both profiles. It also exercises the grouped reporter with synthetic pass/retry/failure/skipped results, so missing or flaky evidence is not presented as a clean pass. Browser execution remains a separate required gate. The workflow also repeats the existing update journeys three times in both profiles with retries disabled before the complete review.
 
 This provenance update retains v7.11.0/build40100/schema34 and its unchanged
 328-asset manifest; it does not change runtime assets, native builds or training

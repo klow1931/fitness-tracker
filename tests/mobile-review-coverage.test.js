@@ -6,11 +6,29 @@ const files=['v64-verified-history.spec.js','v4-adaptive-loop.spec.js','v41-evid
 const listed=spawnSync(process.execPath,[path.join(path.dirname(require.resolve('playwright/package.json')),'cli.js'),'test','--config=playwright.mobile-review.config.js','--list','--reporter=json'],{cwd:root,encoding:'utf8',maxBuffer:8*1024*1024});
 assert.equal(listed.status,0,listed.stderr||listed.stdout);
 const report=JSON.parse(listed.stdout),selected=[];
-function visit(suites){for(const suite of suites||[]){for(const spec of suite.specs||[])for(const test of spec.tests)selected.push({file:path.basename(spec.file),project:test.projectName});visit(suite.suites);}}
+function visit(suites){for(const suite of suites||[]){for(const spec of suite.specs||[])for(const test of spec.tests)selected.push({file:path.basename(spec.file),project:test.projectName,title:spec.title});visit(suite.suites);}}
 visit(report.suites);
 for(const project of projects)for(const file of files)assert(selected.some(test=>test.file===file&&test.project===project),project+' must actually discover '+file);
+const importCoverage={
+ 'Completed workout imports':['workout-history-import.spec.js'],
+ 'Reviewed program imports':['custom-program.spec.js'],
+ 'Coach and research':['coach-clarity.spec.js'],
+};
+for(const project of projects)for(const [area,areaFiles] of Object.entries(importCoverage))for(const file of areaFiles)
+ assert(selected.some(test=>test.file===file&&test.project===project),project+' must actually discover '+file+' for '+area);
+const requiredImportJourneys=[
+ 'Google Sheets paste previews actual sets, appends after confirmation and skips full repeat after reload',
+ 'Excel first-sheet date serial and labeled unit review locally, while an invalid CSV date blocks saving',
+ 'a full 23-week spreadsheet becomes dated training evidence for offline Coach',
+ 'spreadsheet design asks for an unknown unit before reviewing explicit sets',
+ 'offline Coach explains spreadsheet notation and separates split from periodization without writing training',
+];
+for(const project of projects)for(const title of requiredImportJourneys)
+ assert(selected.some(test=>test.project===project&&test.title===title),project+' must discover the integrity journey: '+title);
 const config=require('../playwright.mobile-review.config');
 const [,options]=config.reporter.find(([name])=>name.includes('mobile-review-reporter'));
+for(const [area,areaFiles] of Object.entries(importCoverage))for(const file of areaFiles)
+ assert(options.areas[area]?.includes(file),'Grouped report must map '+file+' to '+area);
 const workflow=fs.readFileSync(path.join(root,'.github/workflows/mobile-review.yml'),'utf8');
 assert(workflow.split('steps:')[0].includes('LOADNOTE_SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}'),'All regular and repeated PR reviews must receive source identity separately from tested checkout');
 const area='Verified history and adaptation evidence';
@@ -21,18 +39,19 @@ assert(options.areas['Exercise graphs and goal journeys'].includes('v78-exercise
 // must remain visible per profile, rather than looking like completed coverage.
 const Reporter=require('../scripts/mobile-review-reporter');
 const outcomes=['expected','flaky','unexpected','skipped'];
-const tests=projects.flatMap(project=>files.map((file,index)=>({
- title:'Synthetic training evidence '+index,location:{file,line:1},parent:{project:()=>({name:project})},
- outcome:()=>outcomes[index],expectedStatus:'passed',
+const reportAreas=[area,...Object.keys(importCoverage)];
+const tests=projects.flatMap(project=>reportAreas.flatMap(currentArea=>outcomes.map((outcome,index)=>({
+ title:'Synthetic '+currentArea+' '+index,location:{file:options.areas[currentArea][index%options.areas[currentArea].length],line:1},parent:{project:()=>({name:project})},
+ outcome:()=>outcome,expectedStatus:'passed',
  results:index===3?[]:[{status:index===0?'passed':'failed',errors:[{message:'Synthetic evidence mismatch'}]}]
-})));
+}))));
 const directory=fs.mkdtempSync(path.join(os.tmpdir(),'loadnote-review-')),before=process.cwd(),summary=process.env.GITHUB_STEP_SUMMARY,source=process.env.LOADNOTE_SOURCE_COMMIT;
 try{
  process.chdir(directory);delete process.env.GITHUB_STEP_SUMMARY;
  process.env.LOADNOTE_SOURCE_COMMIT='a'.repeat(40);
  const reporter=new Reporter(options);reporter.onBegin({projects:projects.map(name=>({name,use:{baseURL:'http://127.0.0.1:8000'}}))},{allTests:()=>tests});reporter.onEnd({status:'failed'});
  const markdown=fs.readFileSync('test-results/mobile-review.md','utf8');
- assert(markdown.includes('| '+area+' | 1 passed, 1 flaky, 1 failed, 1 skipped | 1 passed, 1 flaky, 1 failed, 1 skipped |'));
+ for(const currentArea of reportAreas)assert(markdown.includes('| '+currentArea+' | 1 passed, 1 flaky, 1 failed, 1 skipped | 1 passed, 1 flaky, 1 failed, 1 skipped |'));
  assert(markdown.includes('**Passed on retry** · iPhone-style WebKit'));
  assert(markdown.includes('**Failed** · Android-style Chromium'));
  assert(markdown.includes('Synthetic evidence mismatch'));
