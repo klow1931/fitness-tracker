@@ -1,0 +1,105 @@
+const {test,expect}=require('playwright/test');
+const JSZip=require('jszip');
+
+const pasted='Date\tWorkout ID\tExercise\tReps\tWeight\tUnit\tRPE\tStatus\n2025-11-09\tAM\tComp Bench\t5\t185\tlb\t8\tCompleted\n2025-11-09\tAM\tComp Bench\t4\t185\tlb\t\tCompleted\n2025-11-10\tAM\tSquat\t5\t225\tlb\t8\tPlanned';
+async function visit(page){
+ await page.goto('/');await expect(page.locator('.ex-name')).toHaveCount(1);
+ await page.locator('#tab-workouts:visible, #mobile-nav [data-tab="workouts"]:visible').click();
+ await page.getByRole('button',{name:'Workout history',exact:true}).click();
+}
+async function open(page){
+ const button=page.getByRole('button',{name:'Import completed workouts',exact:true});
+ await button.click();return page.getByRole('dialog',{name:'Import completed workouts'});
+}
+test('Google Sheets paste previews actual sets, appends after confirmation and skips full repeat after reload',async({page})=>{
+ await visit(page);
+ let d=await open(page);
+ await d.getByLabel('Or paste spreadsheet cells').fill(pasted);
+ await d.getByRole('button',{name:'Preview completed workouts'}).click();
+ await expect(d.getByRole('region',{name:'Workout import review'})).toContainText('1 new workout(s) · 0 exact duplicate(s) skipped · 1 marked unperformed');
+ await expect(d).toContainText('1 completed set(s) have no RPE');
+ expect(await page.evaluate(()=>data.workouts.length)).toBe(0);
+ await expect(d.getByRole('button',{name:'Add 1 workout'})).toBeDisabled();
+ await d.getByRole('checkbox').check();await d.getByRole('button',{name:'Add 1 workout'}).click();
+ await expect(d).not.toBeVisible();
+ const saved=await page.evaluate(()=>[data.workouts[0].id,data.workouts[0].date,data.workouts[0].exercises[0].sets,data.scheduledSessions.length,data.customPrograms.length]);
+ expect(saved.slice(1)).toEqual(['2025-11-09',[{reps:5,weight:83.91,rpe:8,done:true},{reps:4,weight:83.91,done:true}],0,0]);
+ await visit(page);await expect(page.locator('[data-hist-id]')).toHaveCount(1);
+ d=await open(page);await d.getByLabel('Or paste spreadsheet cells').fill(pasted);
+ await d.getByRole('button',{name:'Preview completed workouts'}).click();
+ await expect(d).toContainText('0 new workout(s) · 1 exact duplicate(s) skipped');
+ await expect(d.getByRole('button',{name:/^Add/})).toHaveCount(0);
+ expect(await page.evaluate(()=>data.workouts.map(w=>w.id))).toEqual([saved[0]]);
+});
+
+test('Excel first-sheet date serial and labeled unit review locally, while an invalid CSV date blocks saving',async({page})=>{
+ await visit(page);
+ const d=await open(page);
+ const zip=new JSZip(),headers=['Date','Exercise','Actual Reps','Actual Load (kg)'];
+ zip.file('xl/workbook.xml','<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Performed" r:id="r1"/></sheets></workbook>');
+ zip.file('xl/_rels/workbook.xml.rels','<Relationships><Relationship Id="r1" Target="worksheets/sheet1.xml"/></Relationships>');
+ zip.file('xl/worksheets/sheet1.xml','<worksheet><sheetData><row>'+headers.map((v,i)=>`<c r="${'ABCD'[i]}1" t="inlineStr"><is><t>${v}</t></is></c>`).join('')+'</row><row><c r="A2"><v>43831</v></c><c r="B2" t="inlineStr"><is><t>Paused Squat</t></is></c><c r="C2"><v>5</v></c><c r="D2"><v>95</v></c></row></sheetData></worksheet>');
+ await d.getByLabel('Choose spreadsheet file').setInputFiles({name:'synthetic.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:await zip.generateAsync({type:'nodebuffer'})});
+ await expect(d).toContainText('Sheet: Performed');
+ await d.getByRole('button',{name:'Preview completed workouts'}).click();
+ await expect(d).toContainText('2020-01-01');
+ await expect(d).toContainText('Paused Squat');
+ await d.getByLabel('Choose spreadsheet file').setInputFiles({name:'synthetic.csv',mimeType:'text/csv',buffer:Buffer.from('Date,Exercise,Reps,Weight (lb)\n11/09/2025,Row,5,35')});
+ await expect(d).toContainText('File is ready to preview');
+ await d.getByRole('button',{name:'Preview completed workouts'}).click();
+ await expect(d).toContainText('Choose month/day/year or day/month/year');
+ await expect(d.getByRole('button',{name:/^Add/})).toHaveCount(0);
+ await d.getByLabel('Date format if not YYYY-MM-DD').selectOption('mdy');
+ await d.getByRole('button',{name:'Preview completed workouts'}).click();
+ await expect(d).toContainText('2025-11-09');
+ expect(await page.evaluate(()=>data.workouts.length)).toBe(0);
+});
+
+test('a full 23-week spreadsheet becomes dated training evidence for offline Coach',async({page,context})=>{
+ await page.clock.install({time:new Date('2026-11-29T15:00:00Z')});
+ await visit(page);
+ const rows=['Date,Workout ID,Exercise,Set index,Reps,Weight,Unit,RPE,Status'];
+ for(let week=0;week<23;week++)for(let day=0;day<4;day++){
+  const date=new Date(Date.UTC(2026,5,22+week*7+day)).toISOString().slice(0,10);
+  for(let set=0;set<20;set++){
+   const lift=['Competition Squat','Competition Bench','Competition Sumo Deadlift','Chest-supported Row'][day];
+   rows.push([date,'Day '+day,lift,set+1,5,180+week,'lb',set===19?'':8,'Completed'].join(','));
+  }
+ }
+ const d=await open(page);
+ await d.getByLabel('Choose spreadsheet file').setInputFiles({name:'23-weeks.csv',mimeType:'text/csv',buffer:Buffer.from(rows.join('\n'))});
+ await expect(d).toContainText('File is ready to preview');
+ await d.getByRole('button',{name:'Preview completed workouts'}).click();
+ await expect(d).toContainText('92 new workout(s)');
+ await expect(d).toContainText('92 completed set(s) have no RPE');
+ await d.getByRole('checkbox').check();
+ await d.getByRole('button',{name:'Add 92 workouts'}).click();
+ await expect(d).not.toBeVisible();
+ const xlsx=new JSZip();
+ xlsx.file('xl/workbook.xml','<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Performed" r:id="r1"/></sheets></workbook>');
+ xlsx.file('xl/_rels/workbook.xml.rels','<Relationships><Relationship Id="r1" Target="worksheets/sheet1.xml"/></Relationships>');
+ xlsx.file('xl/worksheets/sheet1.xml','<worksheet><sheetData>'+rows.map((row,index)=>'<row>'+row.split(',').map((cell,col)=>'<c r="'+String.fromCharCode(65+col)+(index+1)+'" t="inlineStr"><is><t>'+cell+'</t></is></c>').join('')+'</row>').join('')+'</sheetData></worksheet>');
+ const again=await open(page);
+ await again.getByLabel('Choose spreadsheet file').setInputFiles({name:'23-weeks.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:await xlsx.generateAsync({type:'nodebuffer',compression:'DEFLATE'})});
+ await expect(again).toContainText('Sheet: Performed');
+ await again.getByRole('button',{name:'Preview completed workouts'}).click();
+ await expect(again).toContainText('0 new workout(s) · 92 exact duplicate(s) skipped');
+ await again.getByRole('button',{name:'Close',exact:true}).click();
+ await page.evaluate(()=>{showTab('coach');showSubTab('coach','co-chat');});
+ await context.setOffline(true);
+ await page.locator('#chat-input').fill('Summarize my training history over the last 23 weeks');
+ await page.locator('#chat-send-btn').click();
+ await expect(page.locator('#chat-messages .assistant').last()).toContainText('1840 recorded strength set(s)');
+ const result=await page.evaluate(()=>{
+  const ask=(question)=>LoadnoteCoachConversation.answer(data,question,{asOf:'2026-11-29',unit:'lb'});
+  const overview=ask('Summarize my training history over the last 23 weeks');
+  const deadlift=ask('How did Competition Sumo Deadlift progress over my last 23 weeks?');
+  return {overview:overview.text,deadlift:deadlift.text,source:deadlift.source,
+    workouts:data.workouts.length,scheduled:data.scheduledSessions.length,plans:data.customPrograms.length};
+ });
+ expect(result).toMatchObject({source:'Recorded training · date-range review',workouts:92,scheduled:0,plans:0});
+ expect(result.overview).toContain('92 workout(s), 1840 recorded strength set(s), 1748 with RPE (92 missing)');
+ expect(result.deadlift).toContain('23 workout(s), 460 recorded strength set(s), 437 with RPE (23 missing)');
+ expect(result.deadlift).toContain('Same reps and logged RPE example');
+ expect(result.deadlift).toContain('2026-06-24 180 lb → 2026-11-25 202 lb');
+});

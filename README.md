@@ -1,6 +1,8 @@
 # Loadnote
 
-**v7.13.0 · Development build.**
+**v7.14.0 · Development build.**
+
+[Spreadsheet training import](docs/releases-v7.14.md): Import completed sets into Workout History or review future work in Program Studio. Offline Coach explains common spreadsheet shorthand without changing records.
 
 [Reliable releases and clear update status v7.7](docs/releases-v7.7.md): Device & backup distinguishes the version in use from a freshly checked live release. Release preparation keeps web/native versions together; Pages verifies every deployed app/offline file against the release manifest.
 

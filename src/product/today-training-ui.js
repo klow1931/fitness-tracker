@@ -99,7 +99,7 @@
   if(!report?.openDraft&&(data.workouts||[]).length)parts.push('<button type="button" class="btn-secondary" data-train-repeat>Repeat last workout</button>');
   if(!report?.openDraft&&(data.templates||[]).length)parts.push('<button type="button" class="btn-secondary" data-train-templates>Choose template</button>');
   if(!report?.openDraft&&primaryAction!=='empty')parts.push('<button type="button" class="btn-secondary" data-train-empty>Start empty workout</button>');
-  if((data.workouts||[]).length)parts.push('<button type="button" class="btn-secondary" data-train-history>Workout history</button>');
+  parts.push('<button type="button" class="btn-secondary" data-train-history>Workout history</button>');
   return parts.length?'<div class="train-launch-secondary"><span class="train-launch-secondary-label">Other ways to train</span>'+parts.join('')+'</div>':'';
  }
  function bindLauncher(host,report,active,lifecycle,lifecycleGate){

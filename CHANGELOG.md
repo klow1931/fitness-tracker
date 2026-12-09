@@ -1,3 +1,7 @@
+# v7.14.0 — Spreadsheet workout history and program literacy
+
+See [7.14.0](docs/releases-v7.14.md) for behavior and validation.
+
 # v7.13.0 — Web beta training loop
 
 See [7.13.0](docs/releases-v7.13.md) for behavior and validation.

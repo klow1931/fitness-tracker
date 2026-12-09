@@ -279,3 +279,24 @@ test('per-movement reasons require Coach opt-in and future replacement retains o
  expect(await page.evaluate(()=>LoadnoteCustomProgram.insights(data,data.customPrograms[1].id,{asOf:'2026-10-19'}).planned)).toBe(2);
  expect(await page.evaluate(()=>LoadnoteSchedule.list(data.scheduledSessions).find(s=>s.date==='2026-10-19').status)).toBe('scheduled');
 });
+
+test('spreadsheet design asks for an unknown unit before reviewing explicit sets',async({page})=>{
+ await page.goto('/');await expect(page.locator('.ex-name')).toHaveCount(1);
+ await page.evaluate(()=>{showTab('coach');showSubTab('coach','co-programs');renderCustomProgramStudio();});
+ await page.locator('#custom-studio-open').click();
+ const csv='Strength block\nMicrocycle,Session Day,Lift Name,Sets × Reps,Planned Load,Phase,Set Role\nWeek 1,Monday,Competition Squat,4 × 5–7,225,Accumulation,Backoff';
+ await page.locator('#custom-upload').setInputFiles({name:'training-design.csv',mimeType:'text/csv',buffer:Buffer.from(csv)});
+ await expect(page.locator('#custom-import-info')).toContainText('no explicit unit');
+ await expect(page.locator('#custom-unit')).toHaveValue('');
+ await page.locator('#custom-preview').click();
+ await expect(page.locator('#custom-error')).toContainText('Load unit must be explicitly reviewed');
+ await expect(page.locator('#custom-save')).toHaveCount(0);
+ await page.locator('#custom-unit').selectOption('lb');
+ await page.locator('#custom-preview').click();
+ const preview=page.locator('#custom-preview-result');
+ await expect(preview).toContainText('4 × 5–7');
+ await expect(preview).toContainText('Block: Accumulation');
+ await expect(preview).toContainText('Set role: Backoff');
+ await expect(page.locator('#custom-confirm')).not.toBeChecked();
+ expect(await page.evaluate(()=>data.customPrograms.length)).toBe(0);
+});

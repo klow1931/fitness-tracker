@@ -35,6 +35,7 @@ function initWorkoutEvents(){
     'history-prev':()=>changeHistoryPage(-1),'history-next':()=>changeHistoryPage(1),'clear-history-filters':()=>clearHistoryFilters(),'review-duplicate':el=>reviewDuplicateGroup(el.dataset.duplicateIndex),
     'move-up':el=>moveTrainingExercise(el,-1),'move-down':el=>moveTrainingExercise(el,1),'swap-exercise':el=>openExerciseSwap(el),'expand-exercise':el=>expandTrainingExercise(el),
     'export-json':()=>exportData(),'export-csv':()=>exportCSV(),import:()=>importData(),
+    'import-completed-spreadsheet':()=>window.LoadnoteWorkoutHistoryImportUI?.open(),
     'remove-exercise':el=>removeWorkoutExercise(el),'remove-set':el=>removeWorkoutSet(el),
     'track-reps':el=>setExerciseTrackBy(el,'reps'),'track-duration':el=>setExerciseTrackBy(el,'duration'),
     'last-weights':el=>fillLastWeights(el),'jump-weights':el=>fillLastWeights(el,true),'add-set':el=>addSetRow(el),
