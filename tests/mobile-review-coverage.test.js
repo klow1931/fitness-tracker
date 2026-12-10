@@ -17,6 +17,8 @@ const importCoverage={
 for(const project of projects)for(const [area,areaFiles] of Object.entries(importCoverage))for(const file of areaFiles)
  assert(selected.some(test=>test.file===file&&test.project===project),project+' must actually discover '+file+' for '+area);
 const requiredImportJourneys=[
+ 'autosave keeps import pagination targets stable with enlarged text false',
+ 'autosave keeps import pagination targets stable with enlarged text true',
  'Google Sheets paste previews actual sets, appends after confirmation and skips full repeat after reload',
  'Excel first-sheet date serial and labeled unit review locally, while an invalid CSV date blocks saving',
  'a full 23-week spreadsheet becomes dated training evidence for offline Coach',

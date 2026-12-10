@@ -75,7 +75,7 @@ test('after starting a workout, Home still offers the local program shortcut and
  await expect(d).toBeVisible();
 });
 
-test('import pagination preserves literal exercise text across page and week controls',async({page})=>{
+async function paginatedImport(page){
  await page.getByRole('button',{name:/Bring my program/}).click();
  const d=page.locator('#custom-program-dialog');
  const name='Bench <review> & notes';
@@ -83,7 +83,11 @@ test('import pagination preserves literal exercise text across page and week con
  for(let week=1;week<=16;week++) rows.push(week+',Monday,'+(week===16?name:'Squat')+',3,5,100,kg');
  await d.locator('#custom-paste').fill(rows.join('\n'));
  await d.getByRole('button',{name:'Read pasted plan'}).click();
- const editor=d.locator('#custom-quick-editor');
+ return {d,name,editor:d.locator('#custom-quick-editor')};
+}
+
+test('import pagination preserves literal exercise text across page and week controls',async({page})=>{
+ const {d,name,editor}=await paginatedImport(page);
  await editor.locator('summary').first().click();
  const pages=d.locator('#custom-pages');
  const jump=d.locator('#custom-jump-week');
@@ -100,4 +104,28 @@ test('import pagination preserves literal exercise text across page and week con
  await jump.selectOption('16');
  await expect(d.locator('[data-custom-row="15"] [data-field="exercise"]')).toHaveValue(name);
  expect(await page.evaluate(()=>[data.customPrograms.length,data.scheduledSessions.length])).toEqual([0,0]);
+});
+
+for(const enlarged of [false,true])test('autosave keeps import pagination targets stable with enlarged text '+enlarged,async({page})=>{
+ if(enlarged){await page.setViewportSize({width:320,height:740});await page.evaluate(()=>document.documentElement.style.fontSize='20px');}
+ await page.clock.pauseAt(new Date('2026-12-05T15:01:00Z'));
+ const {d,name,editor}=await paginatedImport(page);
+ const summary=editor.locator('summary').first();
+ await summary.scrollIntoViewIfNeeded();
+ const before=await summary.boundingBox();
+ await page.clock.runFor(400);
+ await expect(d.locator('#custom-draft-status')).toContainText('Draft saved');
+ const after=await summary.boundingBox();
+ expect(before).not.toBeNull();expect(after).not.toBeNull();
+ for(const axis of ['x','y','width','height'])expect(after[axis],axis+' must stay stable across autosave').toBeCloseTo(before[axis],0);
+ await expect(d.getByText('Unfinished edits are stored on this browser only. They are not synced until you save the program; anyone using this browser may access them.',{exact:true})).toBeVisible();
+ await summary.click();await expect(editor).toHaveAttribute('open','');
+ const pages=d.locator('#custom-pages');
+ await expect(pages).toBeVisible();await expect(pages.getByRole('button',{name:'Previous'})).toBeDisabled();
+ await pages.getByRole('button',{name:'Next'}).click();
+ await expect(pages.getByRole('button',{name:'Next'})).toBeDisabled();
+ await expect(d.locator('[data-custom-row="15"] [data-field="exercise"]')).toHaveValue(name);
+ const state=await page.evaluate(()=>({draft:JSON.parse(localStorage.getItem('loadnote:custom-program-studio-draft:v1')),counts:[data.workouts.length,data.customPrograms.length,data.scheduledSessions.length]}));
+ expect(state.counts).toEqual([0,0,0]);expect(state.draft.snapshot.rows).toHaveLength(16);
+ expect(state.draft.snapshot.rows[15]).toMatchObject({exercise:name,weight:'100',unit:'kg'});
 });
