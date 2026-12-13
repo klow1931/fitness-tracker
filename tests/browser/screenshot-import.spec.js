@@ -62,7 +62,9 @@ test('reads a screenshot into Program Studio without scheduling, preserving a co
  d=await open(page);
  await d.getByLabel('Choose screenshot').setInputFiles(await screenshot(page,['Week 1','Monday','Squat 3x5 @ 225 lb RPE 7']));
  await expect(d.getByRole('status')).toContainText('Text ready',{timeout:25000});
- await expect(d.getByRole('textbox')).toHaveValue(/225\s+[lI]b\s+RPE\s+7/);
+ // OCR may render the lowercase l as I or | on a different browser/font.
+ // Verify the exercise and numbers, then correct the draft before saving.
+ await expect(d.getByRole('textbox')).toHaveValue(/Squat\s+3x5\s+@\s+225\s+[lI|]b\s+RPE\s+7/);
  await d.getByRole('textbox').fill('Week 1\nMonday\nSquat 3x5 @ 235 lb RPE 7');
  await d.getByRole('checkbox').check();
  await d.getByRole('button',{name:'Continue to import review'}).click();
