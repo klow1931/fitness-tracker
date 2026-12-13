@@ -54,7 +54,8 @@
   const error=el('p',null,{role:'alert',id:'history-import-error'}),status=el('p',null,{role:'status',id:'history-import-status'});
   const review=el('section',null,{'aria-label':'Workout import review',id:'history-import-review'});
   dialog.append(title,intro,instructions,fileLabel,pasteLabel,form,topActions,error,status,review);
-  let loaded=null,loadedSource='',loadedInfo='',busy=false,prepared=null,generation=0;
+  window.LoadnoteScreenshotImportUI?.add(fileLabel,'history',value=>{paste.value=value;paste.dispatchEvent(new Event('input'));screenshotSource=true;status.textContent='Screenshot text added. Preview completed workouts before saving.';});
+  let loaded=null,loadedSource='',loadedInfo='',busy=false,prepared=null,generation=0,screenshotSource=false;
   function reset(){
    prepared=null;review.replaceChildren();error.textContent='';
   }
@@ -65,7 +66,7 @@
   for(const selector of [date.select,unit.select])selector.addEventListener('change',()=>{reset();status.textContent='Review the updated settings before importing.';});
   paste.addEventListener('input',()=>{generation++;loaded=null;loadedSource='';loadedInfo='';file.value='';reset();status.textContent='';});
   file.addEventListener('change',async()=>{
-   const picked=file.files?.[0],token=++generation;reset();loaded=null;loadedSource='';loadedInfo='';paste.value='';
+   const picked=file.files?.[0],token=++generation;reset();loaded=null;loadedSource='';loadedInfo='';screenshotSource=false;paste.value='';
    if(!picked){status.textContent='';return;}
    status.textContent='Reading the file locally…';build.disabled=true;
    try{
@@ -88,7 +89,7 @@
   paste.addEventListener('input',()=>{build.disabled=false;});
   function evaluate(){
    const table=loaded||model.textTable(paste.value);
-   return model.preview(table,data,{today:today(),dateOrder:date.select.value,defaultUnit:unit.select.value,...loadedSource});
+   return model.preview(table,data,{today:today(),dateOrder:date.select.value,defaultUnit:unit.select.value,screenshot:screenshotSource,...loadedSource});
   }
   function show(result){
    review.replaceChildren();

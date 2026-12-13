@@ -103,7 +103,7 @@
   }
   return {novel,duplicates:skipped};
  }
- function preview(table,state,{today,dateOrder='',defaultUnit='',excel=false,date1904=false}={}){
+ function preview(table,state,{today,dateOrder='',defaultUnit='',excel=false,date1904=false,screenshot=false}={}){
   if(!validDate(today))throw Error('The app could not determine today’s date.');
   const {chosen,cols,ignored}=selection(table),catalog=state.exerciseCatalog||[],groups=new Map(),errors=[],matches=new Map();
   const fallback=unit(defaultUnit);
@@ -127,7 +127,7 @@
     if(!['strength','cardio','duration','timed'].includes(type))throw Error('Type must be Strength, Timed or Cardio.');
     const match=matchIdentity(catalog,label),identity=match?.id||null;
     const gKey=JSON.stringify([day,session]);
-    const g=groups.get(gKey)||{date:day,notes:'',exercises:new Map(),historyImport:{kind:'spreadsheet',...(session?{session}:{})}};
+    const g=groups.get(gKey)||{date:day,notes:'',exercises:new Map(),historyImport:{kind:'spreadsheet',...(screenshot===true?{source:'screenshot'}:{}),...(session?{session}:{})}};
     if(notes&&g.notes&&g.notes!==notes)throw Error('Rows in the same workout contain different Workout notes. Use separate Workout IDs for separate sessions.');
     if(notes)g.notes=notes;
     const tracking=type==='cardio'?'cardio':v('hold')||['duration','timed'].includes(type)?'duration':'reps';
