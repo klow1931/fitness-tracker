@@ -30,6 +30,10 @@ test('reads a local screenshot into reviewed workout history without guessing ef
  const d=await open(page);
  await d.getByLabel('Choose screenshot').setInputFiles(picture);
  await expect(d.getByRole('status')).toContainText('Text ready',{timeout:25000});
+ await d.getByText('View original screenshot',{exact:true}).click();
+ const preview=d.getByRole('img',{name:'Original import screenshot'});
+ await expect(preview).toBeVisible();
+ expect(await preview.evaluate(canvas=>Array.from(canvas.getContext('2d').getImageData(0,0,1,1).data))).toEqual([255,255,255,255]);
  await expect(d.getByRole('textbox')).toHaveValue(/185\s+[lI]b\s+RPE\s+8/);
  await expect(d.getByRole('button',{name:'Continue to import review'})).toBeDisabled();
  await d.getByRole('checkbox').check();
