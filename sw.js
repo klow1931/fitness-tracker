@@ -1,5 +1,5 @@
 /* Loadnote — app-shell service worker */
-const CACHE = 'loadnote-v7.16.0';
+const CACHE = 'loadnote-v7.17.0';
 const ASSETS = [
   './src/product/coach-workspace.js',
   './src/product/coach-workspace-ui.js',
@@ -222,6 +222,7 @@ const ASSETS = [
   './src/product/coach-conversation.js',
   './src/product/companion-intelligence.js',
   './src/product/companion-intelligence-ui.js',
+  './src/product/coach-app-help.js',
   './src/product/coach-companion-ui.js',
   './src/product/coach-voice.js',
   './src/product/voice-workout-logging.js',

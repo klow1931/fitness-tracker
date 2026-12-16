@@ -65,6 +65,7 @@
   const start=()=>load('src/product/coach-companion.js')
    .then(()=>load('src/product/companion-intelligence.js'))
    .then(()=>load('src/product/companion-intelligence-ui.js'))
+   .then(()=>load('src/product/coach-app-help.js'))
    .then(()=>load('src/product/coach-companion-ui.js'))
    .then(()=>load('src/product/coach-voice.js'))
    .then(()=>load('src/product/voice-workout-logging.js'))
