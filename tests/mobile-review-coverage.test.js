@@ -10,6 +10,7 @@ function visit(suites){for(const suite of suites||[]){for(const spec of suite.sp
 visit(report.suites);
 for(const project of projects)for(const file of files)assert(selected.some(test=>test.file===file&&test.project===project),project+' must actually discover '+file);
 const importCoverage={
+ 'Screenshot import review':['screenshot-import.spec.js'],
  'Completed workout imports':['workout-history-import.spec.js'],
  'Reviewed program imports':['custom-program.spec.js'],
  'Coach and research':['coach-clarity.spec.js'],
@@ -17,6 +18,8 @@ const importCoverage={
 for(const project of projects)for(const [area,areaFiles] of Object.entries(importCoverage))for(const file of areaFiles)
  assert(selected.some(test=>test.file===file&&test.project===project),project+' must actually discover '+file+' for '+area);
 const requiredImportJourneys=[
+ 'reads a local screenshot into reviewed workout history without guessing effort or overwriting history',
+ 'reads a screenshot into Program Studio without scheduling, preserving a correction and allowing cancel',
  'autosave keeps import pagination targets stable with enlarged text false',
  'autosave keeps import pagination targets stable with enlarged text true',
  'Google Sheets paste previews actual sets, appends after confirmation and skips full repeat after reload',
