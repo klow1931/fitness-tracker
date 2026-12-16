@@ -26,6 +26,19 @@ Scheduled and manual reviews on main additionally verify the current live releas
 
 The verified-history/adaptation area selects the existing v64, v4, v41 and v42 journeys in both mobile profiles. It checks exact-identity confirmed performance, kg/lb display separation, exclusion of same-day/unconfirmed/ambiguous history, comparable RPE and unknown effort, prescription chronology, next-session evidence and unfinished-draft priority. The assertions preserve saved records and avoid silently changing future plans. This is evidence of those specific scenarios, not a claim that every adaptation or real athlete outcome has been validated.
 
+The screenshot-import area reuses both existing real-OCR journeys in Chromium
+and WebKit: review original pixels, correct extracted text, require confirmation,
+retain exact lb/kg and missing-RPE history, preserve existing records, and save a
+corrected program without scheduling. The fixtures generate synthetic images and
+keep OCR worker/core/language requests on the app origin. Cancellation and the
+separate completed-history versus future-program destinations stay covered.
+
+This screenshot-review selection change retains approved v7.15.0/build40208,
+schema34 and the336-asset manifest; no runtime release bump, data migration or
+new OCR fixture is needed. Rollback baseline is approved main
+`d651aaefe4a11270353a1a1db84d8f3c80254f93`. Actual OCR execution is a browser
+CI gate; the Node gate checks discovery and honest grouped outcomes.
+
 The completed-workout import area reuses the existing paste/CSV/XLSX journeys:
 preview is read-only, unknown units and ambiguous dates require review, planned
 rows stay out of completed history, confirmed sets retain exact kg/lb and RPE
@@ -35,7 +48,7 @@ The separate reviewed-program area covers imported prescriptions, explicit Save,
 scheduling, consent and editor draft recovery. Coach/research additionally checks
 spreadsheet notation and split versus periodization without changing training.
 
-These additions retain v7.14.0/build40206/schema34 and the 330-asset manifest.
+The earlier history/program coverage additions retained v7.14.0/build40206/schema34 and the 330-asset manifest.
 Rollback baseline is approved main `321e5ff975277cf50b95ea648d205d5390c6a601`;
 this review-only change needs no runtime release bump or data migration. The
 historical provenance-update baseline below remains a record of that earlier change.
