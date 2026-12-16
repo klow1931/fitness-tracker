@@ -152,29 +152,50 @@
     grid.hidden=selector.value!=='grid';draft.closest('label').hidden=!grid.hidden;help.hidden=!grid.hidden;
     input.value=format.gridTemplate;invalidate();
    };
+   function jumpToCell(issue){
+    const lines=input.value.split('\n'),index=issue.line-1;
+    if(index<0||index>=lines.length)return;
+    const row=lines[index],sep=row.includes('\t')?'\t':'|',cells=row.split(sep);
+    const before=lines.slice(0,index).reduce((total,line)=>total+line.length+1,0);
+    const col=Math.min(issue.column,cells.length-1);
+    const left=before+cells.slice(0,col).reduce((total,cell)=>total+cell.length+1,0);
+    input.focus({preventScroll:true});input.setSelectionRange(left,left+cells[col].length);
+    const lineHeight=parseFloat(getComputedStyle(input).lineHeight)||22;
+    input.scrollTop=Math.max(0,(index-1)*lineHeight);
+    input.scrollIntoView({block:'nearest'});
+   }
+   function showIssues(issues,blocking){
+    if(!issues.length)return;
+    const details=document.createElement('details');details.open=true;
+    const title=document.createElement('summary');title.textContent=issues.length+(blocking?' corrections required':' items to check');details.append(title);
+    const list=document.createElement('ul');
+    for(const issue of issues){
+     const item=document.createElement('li'),message=document.createElement('span'),button=document.createElement('button');
+     message.textContent=issue.message+' ';button.type='button';button.className='btn-secondary';button.textContent='Go to cell';
+     button.setAttribute('aria-label','Go to cell: '+issue.message);button.onclick=()=>jumpToCell(issue);
+     item.append(message,button);list.append(item);
+    }
+    details.append(list);review.append(details);
+   }
    gridButton.onclick=()=>{
     invalidate();
     try{
      const result=format.convertGrid(input.value,mode,{weekStart:start?.value,dayMap:days.value,unit:unit.value,useScheme:assume?.checked});
      gridValue=result.value;
      const summary=document.createElement('p');
-     summary.textContent=result.count?result.count+' import rows across '+result.groups.length+' sessions. Open sessions to check the values.':'No importable entries yet. Check the grid and the flagged cells.';
+     summary.textContent=result.count?result.count+(result.count===1?' import row across ':' import rows across ')+result.groups.length+(result.groups.length===1?' session.':' sessions.')+' Open sessions to check the values.':'No importable entries yet. Check the grid and the flagged cells.';
      review.append(summary);
-     if(result.warnings.length){
-      const warnings=document.createElement('details');warnings.open=true;
-      const heading=document.createElement('summary');heading.textContent=result.warnings.length+' flagged cells or set counts';
-      warnings.append(heading);
-      const list=document.createElement('ul');
-      for(const warning of result.warnings){const li=document.createElement('li');li.textContent=warning;list.append(li);}
-      warnings.append(list);review.append(warnings);
-     }
+     showIssues(result.issues,false);
      for(const group of result.groups){
       const session=document.createElement('details'),heading=document.createElement('summary'),list=document.createElement('ul');
       heading.textContent=group.label;session.append(heading);
       for(const line of group.lines){const li=document.createElement('li');li.textContent=line;list.append(li);}
       session.append(list);review.append(session);
      }
-    }catch(e){error.textContent=e.message;}
+    }catch(e){
+     if(e.gridIssues?.length){error.textContent='Fix the listed grid cells, then preview again.';showIssues(e.gridIssues,true);}
+     else error.textContent=e.message;
+    }
     sync();
    };
    function sync(){submit.disabled=busy||!confirm.checked||!(selector.value==='grid'?gridValue:draft.value.trim());gridButton.disabled=busy;}

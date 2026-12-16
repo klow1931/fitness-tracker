@@ -1,3 +1,7 @@
+# v7.18.0 — Pinpoint screenshot import corrections
+
+See [7.18.0](docs/releases-v7.18.md) for behavior and validation.
+
 # v7.17.0 — App help in Coach
 
 See [7.17.0](docs/releases-v7.17.md) for behavior and validation.

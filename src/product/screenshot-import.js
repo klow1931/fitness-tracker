@@ -151,14 +151,27 @@
  const fullDays=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
  function gridRows(value){
   if(String(value).length>maxText)throw Error('Use a shorter grid.');
-  const rows=String(value).split(/\r?\n/).filter(s=>s.trim()).map(line=>line.split(line.includes('\t')?'\t':'|').map(clean));
-  const head=rows.shift()||[];
+  const entries=String(value).split('\n').map((line,i)=>({line:line.replace(/\r$/,''),number:i+1})).filter(x=>x.line.trim());
+  const split=x=>x.line.split(x.line.includes('\t')?'\t':'|').map(clean);
+  const header=entries.shift();
+  const head=header?split(header):[];
   if(head.length<5||head.length>56||!/^day$/i.test(head[0])||!/^lifts?$/i.test(head[1])||
    !/^rep scheme$/i.test(head[2])||!/^starting (?:weight|load)$/i.test(head[3])||head.slice(4).some((w,i)=>w.toLowerCase()!=='week '+(i+1)))throw Error('Keep the source header: Day | Lift | Rep Scheme | Starting Weight | Week 1 | Week 2 …');
-  if(!rows.length||rows.length>120||rows.some(r=>r.length>head.length||!r[0].match(/^[1-7]$/)))throw Error('Every row needs a Day (1–7). Keep one exercise per line and the same week columns.');
-  if(rows.some(r=>!r[1]||r[1].length>120))throw Error('A row is missing a readable lift name. Correct it against the original.');
-  return {head,rows};
+  const rows=entries.map(split);
+  if(!rows.length||rows.length>120)throw Error('Add 1–120 exercise rows, one per line.');
+  const rowLines=new Map(rows.map((row,i)=>[row,entries[i].number]));
+  const issues=[];
+  for(const [i,row] of rows.entries()){
+   const day=/^[1-7]$/.test(row[0])?'Day '+row[0]+' · ':'',line=rowLines.get(row),where=day+'exercise row '+(i+1)+' (grid line '+line+')';
+   if(!day)issues.push({line,column:0,message:where+': enter a Day number from 1 to 7.'});
+   if(row.length>head.length)issues.push({line,column:head.length,message:where+': extra column after '+head.at(-1)+'. Check the separators.'});
+   if(!row[1])issues.push({line,column:1,message:where+': lift name missing. Enter the exercise in the Lift column.'});
+   else if(row[1].length>120||!/[\p{L}\p{N}]/u.test(row[1]))issues.push({line,column:1,message:where+': lift name unreadable. Correct the Lift column.'});
+  }
+  if(issues.length){const error=Error(issues[0].message);error.gridIssues=issues;throw error;}
+  return {head,rows,rowLines};
  }
+
  const load=/^(\d{1,4}(?:\.\d{1,3})?)\s*(lbs?|kg)?(?:\s*[x×]\s*(\d{1,3}))?(?:\s*(lbs?|kg))?(?:\s+RPE\s*(\d{1,2}(?:\.\d)?))?$/i;
  function expandScheme(text){
   const groups=text.replace(/\s+(?:ea\.?|each)$/i,'').split(',').map(v=>v.trim().match(/^(\d{1,2})\s*[x×]\s*(\d{1,2})$/i));
@@ -169,29 +182,42 @@
  function convertGrid(value,mode,{weekStart='',dayMap='',unit='',useScheme=false}={}){
   if(!['history','program'].includes(mode))throw Error('Choose Program or Workout History.');
   if(!['lb','kg'].includes(unit))throw Error('Choose the default load unit; explicit units in cells take precedence.');
-  const {head,rows}=gridRows(value);
-  const map=dayMap.split(',').map(v=>{const key=clean(v).toLowerCase();return fullDays.findIndex((d,i)=>key===d.toLowerCase()||key===weekdays[i]);});
+  const {head,rows,rowLines}=gridRows(value);
+  const aliases={tues:'tue',weds:'wed',thur:'thu',thurs:'thu'};
+  const map=dayMap.split(',').map(v=>{const key=clean(v).toLowerCase().replace(/\.$/,'');return fullDays.findIndex((d,i)=>key===d.toLowerCase()||(aliases[key]||key)===weekdays[i]);});
   const maxDay=Math.max(...rows.map(r=>Number(r[0])));
-  if(map.length!==maxDay||map.some((d,i)=>d<0||(i&&d<=map[i-1])))throw Error('Enter one weekday for each numbered day, in order, e.g. Mon,Tue,Thu,Fri,Sat.');
+  if(map.length!==maxDay)throw Error('Training weekdays: enter '+maxDay+' weekdays, one for each Day. Found '+map.length+'.');
+  const badDay=map.findIndex(d=>d<0);
+  if(badDay!==-1)throw Error('Training weekdays: Day '+(badDay+1)+' needs a weekday such as Mon, Tue, or Sun.');
+  const badOrder=map.findIndex((d,i)=>i&&d<=map[i-1]);
+  if(badOrder!==-1)throw Error('Training weekdays: Day '+(badOrder+1)+' ('+fullDays[map[badOrder]]+') must come after Day '+badOrder+' ('+fullDays[map[badOrder-1]]+') in a Monday–Sunday week. Check the Day mapping before continuing.');
   let start;
   if(mode==='history'){
    start=new Date(weekStart+'T12:00:00Z');
    if(!/^\d{4}-\d{2}-\d{2}$/.test(weekStart)||!Number.isFinite(+start)||start.toISOString().slice(0,10)!==weekStart||start.getUTCDay()!==1)throw Error('Enter the Monday date of Week 1.');
   }
   const fields=mode==='history'?['Date','Exercise','Actual reps','Actual weight','Unit','Actual RPE','Type','Actual hold sec','Cardio minutes']:['Week','Day','Exercise','Sets','Reps','Weight','Unit','RPE','Type','Minutes'];
-  const results=[],groups=[],warnings=[];
+  const results=[],groups=[],warnings=[],issues=[];
   for(let w=0;w<head.length-4;w++){
    for(let day=1;day<=maxDay;day++){
     const weekday=map[day-1];
     const date=start?new Date(+start+((w*7+weekday)*86400000)).toISOString().slice(0,10):'';
     const group={label:'Week '+(w+1)+' · Day '+day+' · '+fullDays[weekday]+(date?' · '+date:''),lines:[]};
     const names=new Set();
-    for(const [,name,scheme,target,...weeks] of rows.filter(r=>Number(r[0])===day)){
+    for(const row of rows.filter(r=>Number(r[0])===day)){
+     const [,name,scheme='',target='',...weeks]=row;
      const cell=weeks[w]??'';
-     if(!cell||/^(?:no|skip|skipped|not done|—|-)$/i.test(cell))continue;
-     const warn=m=>warnings.push(group.label+' · '+name+': '+m+' ['+cell+']');
+     const warn=m=>{const line=rowLines.get(row),message=group.label+' · '+name+' (grid line '+line+'): '+m+(cell?' ['+cell+']':'');warnings.push(message);issues.push({line,column:w+4,message});};
+     if(!cell){
+      if(weeks.slice(0,w).some(Boolean)&&weeks.slice(w+1).some(Boolean))warn('blank week cell; no entry was imported. Leave blank if intentional.');
+      continue;
+     }
+     if(/^(?:no|skip|skipped|not done|—|-)$/i.test(cell))continue;
      const key=name.toLowerCase().replace(/\s+/g,' ');
-     if(names.has(key))throw Error(group.label+': repeated lift “'+name+'”. Give separate entries distinct names or combine them in the grid.');
+     if(names.has(key)){
+      const line=rowLines.get(row),message=group.label+' · '+name+' (grid line '+line+'): repeated lift. Combine the entries or give them distinct names.';
+      const error=Error(message);error.gridIssues=[{line,column:1,message}];throw error;
+     }
      names.add(key);
      const fragments=cell.split(',').map(clean),prescribed=expandScheme(scheme),sets=[];
      const expected=prescribed.length;
@@ -239,7 +265,7 @@
    }
   }
   if(results.length>(mode==='history'?3000:1500))throw Error('Too many sets. Import a smaller grid at a time.');
-  return {value:results.length?csv([fields,...results]):'',count:results.length,groups,warnings};
+  return {value:results.length?csv([fields,...results]):'',count:results.length,groups,warnings,issues};
  }
  return {prepare,maxText,readGrid,readGridTiles,gridTemplate,gridText,convertGrid};
 });

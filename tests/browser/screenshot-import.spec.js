@@ -168,3 +168,27 @@ test('reviews a pasted spreadsheet grid as program targets without importing log
  await expect(program.locator('#custom-import-info')).toContainText('3 rows extracted locally from Screenshot');
  expect(await counts(page)).toEqual([0,0,0]);
 });
+
+test('finds and jumps to a missing lift before continuing',async({page})=>{
+ await page.getByRole('button',{name:/Bring my program/}).click();
+ const dialog=await open(page);
+ await dialog.getByLabel('Screenshot layout').selectOption('grid');
+ const editor=dialog.getByLabel('Review spreadsheet grid');
+ const header='Day|Lift|Rep Scheme|Starting Weight|Week 1',source=header+'\n1||1x5||185';
+ await editor.fill(source);
+ await dialog.getByLabel('Training weekdays in Day order').fill('Tues');
+ await dialog.getByLabel('Default load unit').selectOption('lb');
+ await dialog.getByRole('button',{name:'Preview spreadsheet'}).click();
+ await expect(dialog).toContainText(/Day 1.*grid line 2.*lift name missing/);
+ const next=dialog.getByRole('button',{name:'Continue to import review'});
+ await expect(next).toBeDisabled();
+ await dialog.getByRole('button',{name:/Go to cell: Day 1/}).click();
+ await expect(editor).toBeFocused();
+ expect(await editor.evaluate(el=>el.selectionStart)).toBe(header.length+3);
+ await page.keyboard.insertText('Squat');
+ await dialog.getByRole('button',{name:'Preview spreadsheet'}).click();
+ await expect(dialog).toContainText('1 import row across 1 session');
+ await dialog.getByLabel(/I checked the exercises/).check();
+ await expect(next).toBeEnabled();
+ expect(await counts(page)).toEqual([0,0,0]);
+});
