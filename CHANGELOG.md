@@ -1,3 +1,7 @@
+# v7.16.0 — Read multiweek spreadsheet screenshots
+
+See [7.16.0](docs/releases-v7.16.md) for behavior and validation.
+
 # v7.15.0 — Import plans and workouts from screenshots
 
 See [7.15.0](docs/releases-v7.15.md) for behavior and validation.

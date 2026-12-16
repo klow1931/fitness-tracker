@@ -13,6 +13,107 @@
    document.head.append(script);
   }).catch(e=>{library=null;throw e;});
  }
+ // Suppress worksheet ruling and tinted cell backgrounds so the OCR can
+ // detect words independently. Keep the untouched image for human review.
+ function cleanGridImage(bitmap){
+  const canvas=document.createElement('canvas');
+  const scale=Math.min(1.65,3300/Math.max(bitmap.width,bitmap.height),Math.sqrt(3200000/(bitmap.width*bitmap.height)));
+  canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+  const {width:w,height:h}=canvas,ctx=canvas.getContext('2d',{willReadFrequently:true});
+  ctx.fillStyle='white';ctx.fillRect(0,0,w,h);ctx.drawImage(bitmap,0,0,w,h);
+  const pixels=ctx.getImageData(0,0,w,h),data=pixels.data;
+  const rows=new Uint32Array(h),cols=new Uint32Array(w),runs=new Uint32Array(w),bands=[],limit=112;
+  for(let y=0;y<h;y++){
+   let cyan=0,left=w,right=0,run=0;
+   for(let x=0;x<w;x++){
+    const i=(y*w+x)*4,r=data[i],g=data[i+1],b=data[i+2],light=(r*3+g*6+b)/10;
+    if(r<135&&g>140&&b>145&&g-r>55&&b-r>65){cyan++;left=Math.min(left,x);right=x;}
+    const dark=light<limit;
+    if(dark){rows[y]=Math.max(rows[y],++run);cols[x]=Math.max(cols[x],++runs[x]);}
+    else{run=0;runs[x]=0;}
+    const shade=light>=138?255:Math.max(0,(light-27)*1.75);
+    data[i]=data[i+1]=data[i+2]=shade;
+   }
+   if(cyan>w*.4){
+    const prev=bands.at(-1);
+    if(prev&&y-prev.end<3){prev.end=y;prev.left=Math.min(prev.left,left);prev.right=Math.max(prev.right,right);}
+    else bands.push({start:y,end:y,left,right});
+   }
+  }
+  let geometry;
+  const dayBands=bands.filter(b=>b.end-b.start>=6);
+  if(dayBands.length>=2&&dayBands.length<=7){
+   const first=dayBands[0],height=first.end-first.start,top=first.end+3,bottom=Math.min(h,first.end+height);
+   const borders=[];
+   for(let x=Math.max(0,first.left-6);x<=Math.min(w-1,first.right+6);x++){
+    let stroke=0;
+    for(let y=top;y<bottom;y++)if(data[(y*w+x)*4]<limit&&rows[y]<=w*.26)stroke++;
+    if(stroke<(bottom-top)*.68)continue;
+    if(borders.length&&x-borders.at(-1).end<4)borders.at(-1).end=x;
+    else borders.push({start:x,end:x});
+   }
+   const edges=borders.map(b=>(b.start+b.end)/2);
+   if(edges.length>=6&&edges.length<=16&&Math.abs(edges[0]-first.left)<12&&Math.abs(edges.at(-1)-first.right)<12&&edges.slice(1).every((x,i)=>x-edges[i]>w*.045)&&dayBands.every(b=>Math.abs(b.left-first.left)<12&&Math.abs(b.right-first.right)<12)){
+    geometry={edges,days:dayBands,headerEnd:bottom+2};
+   }
+  }
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+   if(rows[y]>.26*w||cols[x]>.3*h){const i=(y*w+x)*4;data[i]=data[i+1]=data[i+2]=255;}
+  }
+  let tiles;
+  if(geometry){
+   // Numbered bands and uniform row pitch let us erase dotted row rules
+   // even when they are too faint/discontinuous to be detected as strokes.
+   // Do not use this cleanup when neighboring bands disagree on pitch.
+   const pitch=geometry.days.slice(1).map((day,i)=>{
+    const prev=geometry.days[i],gap=day.start-prev.start,guess=prev.end-prev.start+2;
+    return gap/Math.round(gap/guess);
+   });
+   const mean=pitch.reduce((a,b)=>a+b,0)/pitch.length;
+   if(mean>=12&&pitch.every(v=>Math.abs(v-mean)<2)){
+    const {edges,days}=geometry;
+    // Dense sheet: lay individual cells on a clean canvas with breathing
+    // room. A single OCR pass can then see separated entries without rules.
+    const sourcePitch=mean/scale;
+    if(sourcePitch<24){
+     const layout=[];
+     for(let j=0;j<days.length;j++){
+      const base=days[j].start,p=pitch[j]||mean,last=days[j+1]?.start||h;
+      const count=days[j+1]?Math.round((last-base)/p):Math.floor((last-base)/p);
+      for(let k=j===0?2:1;k<count;k++)layout.push({day:j+1,top:base+k*p+2.2,bottom:base+(k+1)*p-2.5});
+     }
+     if(layout.length>=days.length&&layout.length<=55){
+      const tall=document.createElement('canvas'),pad=12,ratio=Math.min(1.9,3700/(edges.at(-1)-edges[0])),stride=Math.ceil(mean*ratio+21);
+      const x=[0];for(let c=1;c<edges.length;c++)x.push(x.at(-1)+Math.ceil((edges[c]-edges[c-1])*ratio)+pad);
+      if(x.at(-1)*stride*layout.length<=7500000){
+       tall.width=x.at(-1);tall.height=stride*layout.length;
+       const out=tall.getContext('2d');out.fillStyle='white';out.fillRect(0,0,tall.width,tall.height);
+       out.imageSmoothingEnabled=false;
+       layout.forEach((row,i)=>{
+        for(let c=1;c<edges.length;c++){
+         const left=edges[c-1]+3,right=edges[c]-3,l=(right-left)/scale,ht=(row.bottom-row.top)/scale;
+         out.drawImage(bitmap,left/scale,row.top/scale,l,ht,x[c-1]+pad/2,i*stride+8,l*scale*ratio,ht*scale*ratio);
+        }
+       });
+       tiles={canvas:tall,dayNumbers:layout.map(row=>row.day),x,stride};
+      }
+     }
+    }
+    for(let j=0;j<days.length;j++){
+     const first=days[j].start,p=pitch[j]||mean,last=days[j+1]?.start||h;
+     for(let step=2;first+step*p<last-2;step++){
+      const cross=Math.round(first+step*p);
+      for(let y=Math.max(0,cross-2);y<=Math.min(h-1,cross+1);y++){
+       for(let x=Math.ceil(edges[0]);x<Math.floor(edges.at(-1));x++){
+        const i=(y*w+x)*4;data[i]=data[i+1]=data[i+2]=255;
+       }
+      }
+     }
+    }
+   }
+  }
+  ctx.putImageData(pixels,0,0);return {canvas,geometry,tiles};
+ }
  function add(target,mode,receive){
   const launcher=document.createElement('button');
   launcher.type='button';launcher.className='btn-secondary';launcher.textContent='Import from screenshot';
@@ -28,8 +129,55 @@
    const draft=dialog.querySelector('textarea'),status=dialog.querySelector('[role=status]'),error=dialog.querySelector('[role=alert]');
    const preview=dialog.querySelector('canvas'),original=dialog.querySelector('details');
    dialog.querySelector('[data-example]').textContent=mode==='history'?'Completed workouts: use the actual date (YYYY-MM-DD) followed by one set per line, e.g. Squat 5 reps @ 225 lb RPE 7. Leave RPE off if unknown. CSV with actual values also works.':'Plans: include Week 1, Monday and lines like Squat 3x5 @ 225 lb RPE 7, or a CSV with Week, Day and Exercise headers.';
-   let worker=null,token=0,busy=false;
-   function sync(){submit.disabled=busy||!confirm.checked||!draft.value.trim();}
+   const layout=document.createElement('label');
+   layout.innerHTML='<span>Screenshot layout</span><select class="input"><option value="text">Workout text</option><option value="grid">Spreadsheet screenshot</option></select>';
+   file.closest('label').before(layout);
+   const selector=layout.querySelector('select'),format=window.LoadnoteScreenshotImport;
+   const grid=document.createElement('section');grid.hidden=true;
+   grid.innerHTML='<p class="more-hint">Include all Week and Day headings. Review the recognized grid against the original. Use tabs or | to keep cells separate; don’t remove delimiters for empty weeks.</p><label>Review spreadsheet grid<textarea class="input" rows="7" maxlength="16000" wrap="off" spellcheck="false"></textarea></label><label>Training weekdays in Day order<input class="input" placeholder="Mon,Tue,Thu,Fri,Sat"></label><label>Default load unit<select class="input"><option value="">Choose lb or kg</option><option>lb</option><option>kg</option></select></label><button class="btn-secondary" type="button">Preview spreadsheet</button><div aria-live="polite"></div>';
+   draft.closest('label').after(grid);
+   const input=grid.querySelector('textarea'),days=grid.querySelector('input'),unit=grid.querySelector('select'),gridButton=grid.querySelector('button'),review=grid.querySelector('div');
+   const options=document.createElement('div');
+   options.innerHTML=mode==='history'?'<label>Monday of Week 1<input class="input" type="date"></label><label><input type="checkbox"> For weight-only sets, I performed the prescribed reps.</label><p class="more-hint">Time-only holds are treated as unweighted. “Yes” and blank cells don’t establish actual sets or minutes.</p>':'<p class="more-hint">Program mode treats supported week entries as targets for a new plan. Use Workout History if these are past results.</p>';
+   gridButton.before(options);
+   const start=options.querySelector('input[type=date]'),assume=options.querySelector('input[type=checkbox]');
+   const help=dialog.querySelector('[data-example]');
+   let worker=null,token=0,busy=false,gridValue='';
+   function invalidate(){
+    gridValue='';review.replaceChildren();confirm.checked=false;error.textContent='';sync();
+   }
+   grid.addEventListener('input',invalidate);
+   selector.onchange=()=>{
+    stop();original.hidden=true;original.open=false;status.textContent='';file.value='';draft.value='';
+    grid.hidden=selector.value!=='grid';draft.closest('label').hidden=!grid.hidden;help.hidden=!grid.hidden;
+    input.value=format.gridTemplate;invalidate();
+   };
+   gridButton.onclick=()=>{
+    invalidate();
+    try{
+     const result=format.convertGrid(input.value,mode,{weekStart:start?.value,dayMap:days.value,unit:unit.value,useScheme:assume?.checked});
+     gridValue=result.value;
+     const summary=document.createElement('p');
+     summary.textContent=result.count?result.count+' import rows across '+result.groups.length+' sessions. Open sessions to check the values.':'No importable entries yet. Check the grid and the flagged cells.';
+     review.append(summary);
+     if(result.warnings.length){
+      const warnings=document.createElement('details');warnings.open=true;
+      const heading=document.createElement('summary');heading.textContent=result.warnings.length+' flagged cells or set counts';
+      warnings.append(heading);
+      const list=document.createElement('ul');
+      for(const warning of result.warnings){const li=document.createElement('li');li.textContent=warning;list.append(li);}
+      warnings.append(list);review.append(warnings);
+     }
+     for(const group of result.groups){
+      const session=document.createElement('details'),heading=document.createElement('summary'),list=document.createElement('ul');
+      heading.textContent=group.label;session.append(heading);
+      for(const line of group.lines){const li=document.createElement('li');li.textContent=line;list.append(li);}
+      session.append(list);review.append(session);
+     }
+    }catch(e){error.textContent=e.message;}
+    sync();
+   };
+   function sync(){submit.disabled=busy||!confirm.checked||!(selector.value==='grid'?gridValue:draft.value.trim());gridButton.disabled=busy;}
    function stop(){
     token++;busy=false;
     if(worker){worker.terminate().catch(()=>{});worker=null;}
@@ -41,11 +189,12 @@
    dialog.addEventListener('close',()=>{stop();dialog.remove();if(launcher.isConnected)launcher.focus();});
    file.onchange=async()=>{
     const image=file.files?.[0];if(!image)return;
-    stop();const id=token;
+    stop();const id=token,isGrid=selector.value==='grid';
+    if(isGrid){input.value=format.gridTemplate;invalidate();}
     original.hidden=true;original.open=false;draft.value='';confirm.checked=false;error.textContent='';
     busy=true;sync();
     const active=()=>id===token&&dialog.open;
-    let timer;
+    let timer,preparedGrid;
     try{
      if(image.size>8*1024*1024)throw Error('Choose a PNG or JPEG screenshot under 8 MB.');
      const sig=new Uint8Array(await image.slice(0,8).arrayBuffer());
@@ -61,9 +210,10 @@
       preview.width=Math.max(1,Math.round(bitmap.width*scale));
       preview.height=Math.max(1,Math.round(bitmap.height*scale));
       preview.getContext('2d').drawImage(bitmap,0,0,preview.width,preview.height);
+      if(isGrid)preparedGrid=cleanGridImage(bitmap);
      }finally{bitmap.close();}
      original.hidden=false;status.textContent='Reading the screenshot on this device…';
-     timer=setTimeout(()=>{if(active()){token++;busy=false;if(worker){worker.terminate().catch(()=>{});worker=null;}status.textContent='';error.textContent='The reader took too long. Try a smaller screenshot or paste corrected text.';sync();}},60000);
+     timer=setTimeout(()=>{if(active()){token++;busy=false;if(worker){worker.terminate().catch(()=>{});worker=null;}status.textContent='';error.textContent='The reader took too long. Try a smaller screenshot or paste corrected text.';sync();}},isGrid?95000:60000);
      const ocr=await engine();if(!active())return;
      let failWorker;
      const failure=new Promise((_,reject)=>{failWorker=reject;});
@@ -72,18 +222,39 @@
      worker=localWorker;
      await worker.setParameters({preserve_interword_spaces:'1'});
      if(!active())return;
-     const {data}=await worker.recognize(decoded);
+     if(isGrid)await worker.setParameters({tessedit_pageseg_mode:'11'});
      if(!active())return;
+     const {data}=isGrid
+      ?await worker.recognize(preparedGrid.canvas,{}, {blocks:true})
+      :await worker.recognize(decoded);
+     if(!active())return;
+     if(isGrid){
+      const gridRows=format.readGrid(data.blocks,preparedGrid.geometry);
+      const tiles=preparedGrid.tiles;
+      if(tiles&&tiles.x.length===gridRows[0].length&&tiles.dayNumbers.length>=gridRows.length-1&&gridRows.slice(1).every((row,i)=>row[0]===String(tiles.dayNumbers[i]))&&tiles.dayNumbers.slice(gridRows.length-1).every(day=>String(day)===gridRows.at(-1)[0])){
+       status.textContent='Reading the small cells separately…';
+       const closeup=await worker.recognize(tiles.canvas,{}, {blocks:true}).catch(()=>null);
+       if(!active())return;
+       const cells=format.readGridTiles(closeup?.data.blocks,tiles,gridRows[0]);
+       // Never discard a readable cell merely because the close-up omitted it.
+       if(cells.slice(1).filter(r=>r[1]).length>=gridRows.slice(1).filter(r=>r[1]).length*.8){
+        cells.slice(1,gridRows.length).forEach((row,i)=>row.forEach((cell,c)=>{if(c&&cell)gridRows[i+1][c]=cell;}));
+       }
+      }
+      input.value=format.gridText(gridRows);
+      status.textContent='Grid ready. Check the original, then preview the spreadsheet.';
+      return;
+     }
      const recognized=String(data.text||'').trim();
      if(!recognized||recognized.length>16000)throw Error('No usable text detected. Try a clearer crop.');
      draft.value=recognized;
      status.textContent='Text ready. Open the original to check it before continuing.';
     }catch(e){if(active()){error.textContent=e.message||'Could not read this screenshot.';status.textContent='';}}
-    finally{clearTimeout(timer);if(active()){if(worker){worker.terminate().catch(()=>{});worker=null;}busy=false;sync();file.value='';}}
+    finally{if(preparedGrid){preparedGrid.canvas.width=0;preparedGrid.canvas.height=0;if(preparedGrid.tiles){preparedGrid.tiles.canvas.width=0;preparedGrid.tiles.canvas.height=0;}}clearTimeout(timer);if(active()){if(worker){worker.terminate().catch(()=>{});worker=null;}busy=false;sync();file.value='';}}
    };
    submit.onclick=()=>{
     if(submit.disabled)return;
-    try{const value=window.LoadnoteScreenshotImport.prepare(draft.value,mode);receive(value);dialog.close();}
+    try{const value=selector.value==='grid'?gridValue:format.prepare(draft.value,mode);receive(value);dialog.close();}
     catch(e){error.textContent=e.message;}
    };
    document.body.append(dialog);dialog.showModal();file.focus();
