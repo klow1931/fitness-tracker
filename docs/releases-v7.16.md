@@ -1,4 +1,4 @@
-# Loadnote v7.16 — Spreadsheet screenshot import
+# Loadnote v7.16.0 — Spreadsheet screenshot import
 
 Version 7.16.0 · unsigned native build 40209.
 
