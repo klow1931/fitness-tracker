@@ -76,3 +76,95 @@ test('reads a screenshot into Program Studio without scheduling, preserving a co
  await program.getByRole('button',{name:'Save reviewed program'}).click();
  await expect.poll(()=>counts(page)).toEqual([0,1,0]);
 });
+
+async function spreadsheet(page){
+ const encoded=await page.evaluate(()=>{
+  const canvas=document.createElement('canvas');canvas.width=1850;canvas.height=950;
+  const c=canvas.getContext('2d'),start=35,widths=[278,224,236,262,262,262,262];
+  c.fillStyle='white';c.fillRect(0,0,canvas.width,canvas.height);
+  let y=25;
+  const band=(label,color)=>{
+   c.fillStyle=color;c.fillRect(start,y,1786,34);
+   c.font='bold 23px Arial';c.fillStyle='black';c.textAlign='center';c.fillText(label,925,y+25);y+=34;
+  };
+  const row=(cells,fill)=>{
+   let x=start;
+   for(let i=0;i<widths.length;i++){
+    c.fillStyle=fill;c.fillRect(x,y,widths[i],36);
+    c.strokeStyle='#9b9b9b';c.strokeRect(x,y,widths[i],36);
+    c.fillStyle='black';c.font='22px Arial';c.textAlign='center';c.fillText(cells[i]||'',x+widths[i]/2,y+25);x+=widths[i];
+   }
+   y+=36;
+  };
+  const rest=[['Support Row','3x8','RPE 7','75x8, 75x8, 75x8','','85x8, 85x8, 85x8','No'],
+   ['Side Plank','3xMax','',' :45, :35, :30','',' :45, :40, :40','No']];
+  for(let d=1;d<=5;d++){
+   band('Day '+d,'#00e4f2');
+   if(d===1)row(['Lifts','Rep Scheme','Starting Weight','Week 1','Week 2','Week 3','Week 4'],'#e0e0e0');
+   row(d===1?['Box Squat','1x5, 2x5','RPE 6.5','205, 185, 185','215, 195','','225, 205, 205']:d===2?['Flat Bench','3x6','RPE 7','105, 105, 105','','115, 115, 115','No']:['Pulldown','3x8','RPE 8','90, 90, 90','','95, 95, 95','No'],'#f5f5f5');
+   for(const r of rest)row(r,'#f8f8f8');
+  }
+  return canvas.toDataURL('image/png').split(',')[1];
+ });
+ return {name:'synthetic-grid.png',mimeType:'image/png',buffer:Buffer.from(encoded,'base64')};
+}
+
+test('reads a four-week spreadsheet screenshot as a grid, previews actuals and hands off without saving',async({page,context,baseURL})=>{
+ test.setTimeout(80000);
+ const remote=[];
+ await context.route('**/*',route=>{const url=new URL(route.request().url());if(url.origin===new URL(baseURL).origin)return route.continue();remote.push(url.href);return route.abort();});
+ await page.locator('#tab-workouts:visible,#mobile-nav [data-tab="workouts"]:visible').click();
+ await page.getByRole('button',{name:'Workout history',exact:true}).click();
+ await page.getByRole('button',{name:'Import completed workouts',exact:true}).click();
+ const history=page.getByRole('dialog',{name:'Import completed workouts',exact:true});
+ const dialog=await open(page);
+ await dialog.getByLabel('Screenshot layout').selectOption('grid');
+ await dialog.getByLabel('Choose screenshot').setInputFiles(await spreadsheet(page));
+ await expect(dialog.getByRole('status')).toContainText('Grid ready',{timeout:55000});
+ const grid=dialog.getByLabel('Review spreadsheet grid');
+ await expect(grid).toHaveValue(/Week 1\tWeek 2\tWeek 3\tWeek 4/);
+ await expect(grid).toHaveValue(/1\tBox Squat\t.*205,\s*185,\s*185\t215,\s*195\t\t225,\s*205,\s*205/);
+ await dialog.getByLabel('Training weekdays in Day order').fill('Mon,Tue,Thu,Fri,Sat');
+ await dialog.getByLabel('Monday of Week 1').fill('2025-11-03');
+ await dialog.getByLabel('Default load unit').selectOption('lb');
+ await dialog.getByLabel(/For weight-only sets/).check();
+ await dialog.getByRole('button',{name:'Preview spreadsheet'}).click();
+ await expect(dialog).toContainText(/only 2 of 3 prescribed sets/);
+ await expect(dialog).toContainText('Week 4 · Day 1 · Monday · 2025-11-24');
+ const next=dialog.getByRole('button',{name:'Continue to import review'});
+ await expect(next).toBeDisabled();
+ const confirm=dialog.getByLabel(/I checked the exercises/);
+ await confirm.check();
+ await dialog.getByLabel('Default load unit').selectOption('kg');
+ await expect(next).toBeDisabled();
+ await dialog.getByLabel('Default load unit').selectOption('lb');
+ await dialog.getByRole('button',{name:'Preview spreadsheet'}).click();
+ await confirm.check();
+ await next.click();
+ await history.getByRole('button',{name:'Preview completed workouts'}).click();
+ await expect(history).toContainText(/completed set\(s\) have no RPE/);
+ expect(await counts(page)).toEqual([0,0,0]);
+ expect(remote.filter(url=>/traineddata|ocr-worker|ocr-core/.test(url))).toEqual([]);
+});
+
+test('reviews a pasted spreadsheet grid as program targets without importing logged extras or scheduling',async({page})=>{
+ await page.getByRole('button',{name:/Bring my program/}).click();
+ const program=page.getByRole('dialog').filter({has:page.getByRole('heading',{name:'Bring my program'})});
+ const dialog=await open(page);
+ await dialog.getByLabel('Screenshot layout').selectOption('grid');
+ await dialog.getByLabel('Review spreadsheet grid').fill([
+  'Day\tLift\tRep Scheme\tStarting Weight\tWeek 1\tWeek 2',
+  '1\tBox Squat\t1x5, 2x5\tRPE 6\t205, 185, 185\tNo',
+  '2\tBike\t25 minutes\t\t25 min\tNo'
+ ].join('\n'));
+ await dialog.getByLabel('Training weekdays in Day order').fill('Mon,Wed');
+ await dialog.getByLabel('Default load unit').selectOption('lb');
+ await dialog.getByRole('button',{name:'Preview spreadsheet'}).click();
+ await expect(dialog).toContainText('3 import rows across 2 sessions');
+ await dialog.getByText('Week 1 · Day 1 · Monday',{exact:true}).click();
+ await expect(dialog).toContainText('205 lb × 5 @RPE 6');
+ await dialog.getByLabel(/I checked the exercises/).check();
+ await dialog.getByRole('button',{name:'Continue to import review'}).click();
+ await expect(program.locator('#custom-import-info')).toContainText('3 rows extracted locally from Screenshot');
+ expect(await counts(page)).toEqual([0,0,0]);
+});

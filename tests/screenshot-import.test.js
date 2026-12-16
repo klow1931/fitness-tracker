@@ -13,3 +13,65 @@ test('refuses missing table cell boundaries instead of shifting values',()=>{
  assert.throws(()=>prepare('Date  Exercise  Reps  Weight  Unit\n2025-11-09  Squat  5  315','history'),/Column boundaries/);
  assert.match(prepare('Week  Day  Exercise  Sets  Reps\n1  Monday  Squat  3  5','program'),/"1","Monday","Squat","3","5"/);
 });
+
+const {readGrid,gridText,convertGrid}=require('../src/product/screenshot-import');
+const Program=require('../src/product/custom-program-import');
+const source=gridText([
+ ['Day','Lift','Rep Scheme','Starting Weight','Week 1','Week 2','Week 3','Week 4'],
+ ['1','Box Squat','1x5, 2x5','RPE 6.5 (All Sets)','205, 185, 185','215, 195','No','225, 205, 205'],
+ ['1','Chest Supported Row','3x12','RPE 8','55x14, 55x13, 55x12 RPE 8','','55x12, 55x12, 55x12','70 + drop set'],
+ ['2','Side Plank','3xMax','','',' :35, :30, :25','',''],
+ ['2','Bike','30 minutes','','Yes','25 min','','No'],
+ ['5','Pulldown','1x12, 1x15','','','','40 kg x 12, 90 lb x 15','']
+]);
+const options={weekStart:'2025-11-03',dayMap:'Mon,Tue,Thu,Fri,Sat',unit:'lb',useScheme:true};
+
+test('keeps weeks and days aligned, recognizes actual reps and holds, and never imports prescription RPE',()=>{
+ const parsed=convertGrid(source,'history',options);
+ const raw=H.textTable(parsed.value);
+ assert.deepEqual(raw[1],['2025-11-03','Box Squat','5','205','lb','','strength','','']);
+ assert.deepEqual(raw.find(r=>r[1]==='Chest Supported Row'&&r[5]==='8').slice(2,6),['12','55','lb','8']);
+ assert.deepEqual(raw.filter(r=>r[1]==='Side Plank').map(r=>[r[0],r[6],r[7]]),[['2025-11-11','timed','35'],['2025-11-11','timed','30'],['2025-11-11','timed','25']]);
+ assert.equal(raw.find(r=>r[1]==='Bike')[8],'25');
+ assert.deepEqual(raw.filter(r=>r[1]==='Pulldown').map(r=>[r[0],r[3],r[4]]),[['2025-11-22','40','kg'],['2025-11-22','90','lb']]);
+ assert.ok(parsed.warnings.some(v=>v.includes('only 2 of 3')));
+ assert.ok(parsed.warnings.some(v=>v.includes('[Yes]')));
+ assert.ok(parsed.warnings.some(v=>v.includes('drop set')));
+ assert.equal(H.preview(raw,{workouts:[],exerciseCatalog:[]},{today:'2025-12-31'}).kind,'review');
+ assert.ok(parsed.groups.every(g=>g.lines.length));
+});
+test('weight-only cells require actual reps confirmation; history rejects missing dates and units',()=>{
+ const r=convertGrid(source,'history',{...options,useScheme:false});
+ assert.ok(!H.textTable(r.value).some(r=>r[1]==='Box Squat'));
+ assert.throws(()=>convertGrid(source,'history',{...options,weekStart:'2025-11-04'}),/Monday/);
+ assert.throws(()=>convertGrid(source,'history',{...options,unit:''}),/load unit/);
+ assert.throws(()=>convertGrid(source,'history',{...options,dayMap:'Mon,Thu,Tue,Fri,Sat'}),/weekday/);
+});
+test('program keeps planned effort and distinct sets; past actual rep overrides are not treated as prescriptions',()=>{
+ const p=Program.pasted(convertGrid(source,'program',options).value);
+ const day=p.rows.filter(r=>r.week==='1'&&r.exercise==='Box Squat');
+ assert.deepEqual(day.map(r=>[r.day,r.sets,r.reps,r.weight,r.rpe]),[['Monday','1','5','205','6.5'],['Monday','2','5','185','6.5']]);
+ assert.ok(!p.rows.some(r=>r.week==='3'&&r.exercise==='Box Squat'));
+ assert.ok(!p.rows.some(r=>r.week==='1'&&r.exercise==='Chest Supported Row'&&r.reps!=='12'));
+});
+test('recovers position instead of folding sparse OCR cells left when another week is blank',()=>{
+ const row=(y,cells)=>cells.flatMap(([x,text])=>text.split(' ').map((word,i)=>({text:word,bbox:{x0:x+i*16,x1:x+i*16+12,y0:y,y1:y+10}})));
+ const words=[...row(10,[[250,'Day 1']]),...row(35,[[60,'Lifts'],[190,'Rep Scheme'],[310,'Starting Weight'],[450,'Week 1'],[560,'Week 2'],[670,'Week 3'],[780,'Week 4']]),
+ ...row(60,[[55,'Box Squat'],[190,'3x5'],[310,'RPE 6'],[450,'195, 195, 195'],[670,'205, 205, 205']]),...row(85,[[250,'Day 2']]),...row(110,[[55,'Bench'],[190,'3x5'],[780,'100, 100, 100']])];
+ const grid=readGrid([{paragraphs:[{lines:words.reverse().map(w=>({words:[w]}))}]}]);
+ assert.deepEqual(grid[1],['1','Box Squat','3x5','RPE 6','195, 195, 195','','205, 205, 205','']);
+ assert.deepEqual(grid[2],['2','Bench','3x5','','','','','100, 100, 100']);
+ assert.throws(()=>readGrid([{paragraphs:[{lines:[{words:words.filter(w=>w.bbox.y0>35)}]}]}]),/Day labels|Week header/);
+});
+
+test('dense grid cell close-ups never move content into adjacent empty cells',()=>{
+ const {readGridTiles}=require('../src/product/screenshot-import');
+ const layout={dayNumbers:[1,3],x:[0,100,200,300,400,500],stride:40};
+ const word=(text,x,y)=>({text,bbox:{x0:x,x1:x+10,y0:y,y1:y+10}});
+ const blocks=[{paragraphs:[{lines:[
+  {words:[word('95',320,7),word('Bench',21,8),word('90,',305,8)]},
+  {words:[word('Squat',15,47),word('215',440,47)]}
+ ]}]}];
+ const header=['Day','Lift','Rep Scheme','Starting Weight','Week 1','Week 2'];
+ assert.deepEqual(readGridTiles(blocks,layout,header),[header,['1','Bench','','','90, 95',''],['3','Squat','','','','215']]);
+});
