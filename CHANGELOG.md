@@ -1,3 +1,7 @@
+# v7.17.0 — App help in Coach
+
+See [7.17.0](docs/releases-v7.17.md) for behavior and validation.
+
 # v7.16.0 — Read multiweek spreadsheet screenshots
 
 See [7.16.0](docs/releases-v7.16.md) for behavior and validation.

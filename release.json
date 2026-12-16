@@ -1,8 +1,8 @@
 {
-  "version": "7.16.0",
-  "buildNumber": 40209,
+  "version": "7.17.0",
+  "buildNumber": 40210,
   "assets": {
-    "./": "2d925b7bde6b4144661def98b65c45411803c252591de0f07fcc351edf596ad4",
+    "./": "c558565be2ca950f6b0c673713d42cb131a7a313ee27e9d2efae05c6f3ecf57c",
     "./app.js": "8241d0136f8e7eb8e0ff760c670868c941954db4013789ef43c313f1bb27edc2",
     "./appearance.css": "90b7a9f4e22a918070f5acff5877ccb0dc809438d7168de13f46b453789f63ba",
     "./apple-touch-icon.png": "31ef27e6dc357259c7830bc70c98f1d9e549463c282fede7b8a3a5e9cdac0298",
@@ -21,11 +21,11 @@
     "./energy.css": "31d6b946f60441207a1ad8d2bb84524ce15c488d7e8739853cd7a6df810f6bf3",
     "./icon-192.png": "721422a6ac708c6a221fbac82a0ac591dc6f6b522367c363c591affa17710d85",
     "./icon-512.png": "c3b3beb18338028add264ba40fdc1b69dd98ebba521685378dde1d2394d4144b",
-    "./index.html": "2d925b7bde6b4144661def98b65c45411803c252591de0f07fcc351edf596ad4",
+    "./index.html": "c558565be2ca950f6b0c673713d42cb131a7a313ee27e9d2efae05c6f3ecf57c",
     "./manifest.webmanifest": "9ce25a6a821c597fc4df12c4fe4cb5c3264dcdc57dc859f6494b294571385722",
     "./privacy.html": "ef308fdd6f19c3f1f2335db669242176b757484aba39c1398ee4aa40d54e460c",
     "./src/coach/coach-engine.js": "8b9bc98dec09cfbf781801e68501118cb1c398c24ad6aedbd11e1626ca1de353",
-    "./src/core/loadnote-core.js": "04a0538c016f21b99ddcbc690b295c284891ce949103087388614ef1e5f4868b",
+    "./src/core/loadnote-core.js": "d51d81ff735f7ad57e766a0f66c8d2a754bc4a406aa69cbad73ee9d900686e7a",
     "./src/core/ui-utils.js": "268699808033eb3abea0cd3f1cdb60d06a5016280005dd631e7d274cf66990d7",
     "./src/local-ai/coach-worker.mjs": "052a05b460ee6d19f436671433f139b6341cee837e19e3f5d8b0f2c76a01eeb4",
     "./src/product/accessory-follow-up-ui.js": "ea29c8037e9e7f2929e3494f00e8305f154cbb6028f332948a3ae24bf5b1746a",
@@ -66,8 +66,9 @@
     "./src/product/calendar-day-actions-ui.js": "afbaea52477b9385fb5838cc072230c55c4600db6e3b08bf2d1a887c87e79eac",
     "./src/product/cardio-planner-ui.js": "22c873e5d5423500bd3267fb20881e2aec058d34a6e94a0489471b1b655229c4",
     "./src/product/cardio-planner.js": "9fb34008c0177f2251a3dc558bb744c9244fafdd4601e7a3ea4f07e35a9c51d0",
-    "./src/product/coach-client.js": "7a065263e4967f31afb3aa0edabf4becc2291ebc0726bee897c18532517f3cf0",
-    "./src/product/coach-companion-ui.js": "0a7f9a5398f882d99c1f7ea989a933e925c08e10155e873dea5532cd6a09b7da",
+    "./src/product/coach-app-help.js": "6b4036ba3f55b70b70f41b4f66b99f6b41ace018c25ab8274c25e1b3098502db",
+    "./src/product/coach-client.js": "de230ba8f95715d1e998cb58fa7c7bde35589127d24a4ae00199ea99af1d19ac",
+    "./src/product/coach-companion-ui.js": "3d0149261e45d5d01392c815d6d4a4be42773b48082e4a15e3ae4067ea8349fb",
     "./src/product/coach-companion.js": "bf0fb95d67d5d820bb4830c861b4bfeaf052e19f0812e7dd724b7016a172b19c",
     "./src/product/coach-conversation-flow.js": "debc1772d2a77f696234ae7092e54526bbaa612a7a66190bf953419a9d281d01",
     "./src/product/coach-conversation-preferences-ui.js": "9ccd9b76e1693851ddfd51516b92ee2332369bf192f5daa52c81e5d82724a6b5",
@@ -193,7 +194,7 @@
     "./src/product/muscle-workload-review-ui.js": "88e53f108e007a7e0b13c4ff22239da0eda2707a12fb5eadaba06319fcd4c506",
     "./src/product/muscle-workload-review.js": "1fc2cc5eee60ecaf237a17db330bb512e3698404cb14dd86f6932779df108e5f",
     "./src/product/native-backup.js": "6b1caf8f60adfc95238be3b80f4c003c79e48d78c1ce6d0f1ba27ec481738fcd",
-    "./src/product/navigation.js": "07ae893a59e3d84492ffe9343e7c7d93daaa0b6deb9d2d9ee7d466a5ddd577c1",
+    "./src/product/navigation.js": "6baf3d9101842f304593a7194e3a23dbf192b97c619e0189874f58a6bb750145",
     "./src/product/next-block-handoff-ui.js": "9ac18971082f69fde8df9c1080f2e38227af509d1c869e466867499cffa48599",
     "./src/product/next-block-handoff.js": "30b8a1ce851e297fd9884a44664d125e5772256b11037662b7e9ea12453d324f",
     "./src/product/nutrition-forms.js": "4ca8c5fa12fb6d0bfa6e4774206d98ba41d2db52831ddc98e855298db43fa42f",
@@ -329,7 +330,7 @@
     "./src/programming-adaptive.js": "04b77fe3d8ac098592ecf2318a072052d751bd0d0aa96d140e50255ea33dbd28",
     "./src/programming-athlete.js": "b45009db5f2ece531060a62b394617fc3f3472cfe22258dcf583ca30ee4209da",
     "./src/programming-mesocycle.js": "d1c056e1847388f29ccc98b260c9efe05cb35db61e4dc667ec4146a60fabeaf9",
-    "./src/release.js": "98a482a386aebf6100040aafef38df32aa070dccc3ee4ebf9861e2c4f62302be",
+    "./src/release.js": "66cb11382ff83d9de2ca92ad49b81282020f203af145c5a2749be7791d3d7fc3",
     "./src/training/adaptive.js": "31d9fafe56f1dea6fb13ccca789f07a84ad4066b3f4806464d4902ac2257ede8",
     "./src/training/analytics.js": "d54d971278c6b405ecaf039ba7c00f6c0a77d074cd46e8f090f3cf3ca5efad86",
     "./src/training/exercises.js": "f5f8ab5214ce2216491d58c953bfc2fc89bf0f0b34a193a27d26dff23963310d",
@@ -337,6 +338,6 @@
     "./src/training/progression.js": "d9a2f08bbfc2d4abc5f86fa48cf9c34b5f9a12660a7b2ab1be88326d02bec6c5",
     "./styles.css": "1f14634a9194866db8fb27b526d7e5e6e90eec6ff2bdacf5a93a83a03b0c9047",
     "./support.html": "e9f34126deb96ec4a2cf061359011e5a4b8a5b69b9895725fe07d245e94deb52",
-    "./sw.js": "1a8e76089adb972bb74a780e274de25b12bc02f4f5b251beb3d383e08f0c4832"
+    "./sw.js": "2639a1507aa93c7c43978f5efb8d32039c1beb4c52f4986ccea6a389c1bf5d35"
   }
 }

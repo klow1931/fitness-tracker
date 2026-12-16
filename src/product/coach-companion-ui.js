@@ -160,7 +160,7 @@
   style();
   const launcher=document.createElement('button');launcher.id='coach-companion-launcher';launcher.type='button';launcher.textContent='Coach';launcher.setAttribute('aria-controls','coach-companion-panel');launcher.setAttribute('aria-expanded','false');launcher.addEventListener('click',toggle);document.body.appendChild(launcher);
   const backdrop=document.createElement('button');backdrop.id='coach-companion-backdrop';backdrop.type='button';backdrop.hidden=true;backdrop.tabIndex=-1;backdrop.setAttribute('aria-label','Close Coach Companion');backdrop.addEventListener('click',close);document.body.appendChild(backdrop);
-  const panel=document.createElement('aside');panel.id='coach-companion-panel';panel.hidden=true;panel.setAttribute('aria-label','Coach Companion');panel.setAttribute('aria-modal','true');panel.innerHTML=`<div class="cc-head"><div><b>Coach Companion</b><small id="cc-status">Available anywhere in Loadnote</small></div><button class="cc-close" type="button" aria-label="Close Coach Companion">×</button></div><div class="cc-context" id="cc-context"></div><div class="cc-messages" id="cc-messages" aria-live="polite"></div><div class="cc-quick" id="cc-quick"></div><form class="cc-form" id="cc-form"><input id="cc-input" autocomplete="off" placeholder="Ask about your training…" aria-label="Message Coach Companion"><button type="submit">Send</button></form><div class="cc-foot"><button type="button" id="cc-full">Open Coach</button><details id="cc-options" class="coach-options"><summary>Coach options</summary><div id="cc-options-body"></div></details></div>`;
+  const panel=document.createElement('aside');panel.id='coach-companion-panel';panel.hidden=true;panel.setAttribute('aria-label','Coach Companion');panel.setAttribute('aria-modal','true');panel.innerHTML=`<div class="cc-head"><div><b>Coach Companion</b><small id="cc-status">Available anywhere in Loadnote</small></div><button class="cc-close" type="button" aria-label="Close Coach Companion">×</button></div><div class="cc-context" id="cc-context"></div><div class="cc-messages" id="cc-messages" aria-live="polite"></div><div class="cc-quick" id="cc-quick"></div><form class="cc-form" id="cc-form"><input id="cc-input" autocomplete="off" placeholder="Ask about training or app help…" aria-label="Message Coach Companion"><button type="submit">Send</button></form><div class="cc-foot"><button type="button" id="cc-full">Open Coach</button><details id="cc-options" class="coach-options"><summary>Coach options</summary><div id="cc-options-body"></div></details></div>`;
   panel.querySelector('.cc-close').addEventListener('click',close);
   panel.querySelector('#cc-form').addEventListener('submit',event=>{event.preventDefault();const input=panel.querySelector('#cc-input');const text=input.value.trim();if(!text||asking)return;input.value='';void serialAsk(text);});
   panel.querySelector('#cc-full').addEventListener('click',()=>{close();document.querySelector('#sp-record-dialog[open]')?.close();try{showTab('coach');showSubTab('coach','co-chat');}catch{}});
@@ -218,7 +218,7 @@
   window.LoadnoteCoachResearchUI?.attach(message,question);
  }
  function quickButtons(context){
-  const items=context.sportWorkout?['Why this drill?','What is the stop protocol?','Weekly coaching review']:context.liveWorkout?.active?['What’s next?','Why this set?','Review my last checked set',...(context.liveWorkout.checkedStrengthSets>0?['Compare my checked set to last time']:[]),'Any RPE missing?','How did I do last time?']:['Build a program','Create a workout for today','How did this week go?'];
+  const items=context.sportWorkout?['Why this drill?','What is the stop protocol?','Weekly coaching review']:context.liveWorkout?.active?['What’s next?','Why this set?','Review my last checked set',...(context.liveWorkout.checkedStrengthSets>0?['Compare my checked set to last time']:[]),'Any RPE missing?','How did I do last time?']:['Build a program','Create a workout for today','How did this week go?','App help'];
   if(context.restTimer?.active)items.unshift('How much rest is left?');
   return items;
  }
@@ -294,7 +294,16 @@
   ensure();ensureMemoryScope();const generation=conversationGeneration;
   const stillCurrent=()=>{ensureMemoryScope();return generation===conversationGeneration;};
   append(text,'user');
-  const live=companionContext(),safety=window.LoadnoteCoachSupport?.kind(text),command=['health','urgent-support'].includes(safety)?null:Core()?.classifyCommand(text);
+  const safety=window.LoadnoteCoachSupport?.kind(text);
+  // App navigation is local and read-only, even if optional AI chat is on.
+  const appHelp=['health','urgent-support'].includes(safety)?null:window.LoadnoteCoachAppHelp?.answer(text);
+  if(appHelp){
+   append(appHelp,'assistant','Loadnote app help · offline');
+   history.push({role:'user',content:text},{role:'assistant',content:appHelp});
+   if(history.length>24)history.splice(0,history.length-24);
+   refresh();return appHelp;
+  }
+  const live=companionContext(),command=['health','urgent-support'].includes(safety)?null:Core()?.classifyCommand(text);
   if(command){const reply=execute(command);append(reply,'assistant','Local companion action');refresh();return reply;}
   let local=null;try{local=window.LoadnoteCoachConversation?.answer(data,text,{asOf:today(),unit:currentUnit(),history,live,intelligence:live.intelligence,preferences:window.LoadnoteCoachConversationPreferencesUI?.current(),memory:window.LoadnoteCoachMemoryUI?.current()});}catch{}
   const ai=window.LoadnoteLocalCoachAI,localMode=ai?.snapshot().conversationConsent===true;
