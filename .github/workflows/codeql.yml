@@ -37,18 +37,31 @@ jobs:
           # App native sources are Java; add a manual Kotlin build if Kotlin is introduced.
           - language: java-kotlin
             os: ubuntu-latest
-            build-mode: none
+            build-mode: manual
           - language: swift
             os: macos-26
             build-mode: manual
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        if: matrix.language == 'swift'
+        if: matrix.language == 'swift' || matrix.language == 'java-kotlin'
         with:
           node-version: 22
+      - uses: actions/setup-java@v4
+        if: matrix.language == 'java-kotlin'
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@v3
+        if: matrix.language == 'java-kotlin'
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: Install the existing Android SDK baseline
+        if: matrix.language == 'java-kotlin'
+        run: sdkmanager 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0'
       - name: Install Capacitor dependencies and prepare native assets
-        if: matrix.language == 'swift'
+        if: matrix.language == 'swift' || matrix.language == 'java-kotlin'
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           npm run check:native
@@ -64,6 +77,12 @@ jobs:
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
+      - name: Trace Android application and instrumentation compilation
+        if: matrix.language == 'java-kotlin'
+        working-directory: android
+        run: >-
+          bash ./gradlew clean :app:assembleRelease :app:assembleDebugAndroidTest
+          --no-daemon --no-build-cache --rerun-tasks --stacktrace
       - name: Compile the iOS app under analysis
         if: matrix.language == 'swift'
         run: >-
@@ -98,6 +117,9 @@ jobs:
           output: codeql-results
           # Analysis always runs; publication follows the explicit configuration policy.
           upload: ${{ steps.publication.outputs.upload == 'true' }}
+      - name: Require usable Java extraction evidence
+        if: matrix.language == 'java-kotlin'
+        run: node scripts/check-codeql-extraction.js codeql-results/java.sarif
       - name: Preserve analysis evidence
         if: always()
         uses: actions/upload-artifact@v4
