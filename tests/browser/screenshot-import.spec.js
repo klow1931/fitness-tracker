@@ -147,6 +147,51 @@ test('reads a four-week spreadsheet screenshot as a grid, previews actuals and h
  expect(remote.filter(url=>/traineddata|ocr-worker|ocr-core/.test(url))).toEqual([]);
 });
 
+test('automatically keeps week columns and can reread the same photo in another layout',async({page})=>{
+ test.setTimeout(90000);
+ await page.getByRole('button',{name:/Bring my program/}).click();
+ const dialog=await open(page);
+ const photo=await page.evaluate(()=>{
+  const canvas=document.createElement('canvas');canvas.width=2048;canvas.height=330;
+  const c=canvas.getContext('2d'),left=240,widths=[260,266,110,215,215,230,190];
+  const width=widths.reduce((a,b)=>a+b,0);
+  c.fillStyle='#fff';c.fillRect(0,0,2048,330);
+  let y=17;
+  function band(day){
+   c.fillStyle='#00e4ef';c.fillRect(left,y,width,26);
+   c.fillStyle='#111';c.textAlign='center';c.font='bold 18px monospace';
+   c.fillText('Day '+day,left+width/2,y+18);y+=26;
+  }
+  function row(values,head=false){
+   let x=left;
+   widths.forEach((w,i)=>{
+    c.fillStyle=head?'#bcbcbc':i<3?'#dbe4f4':'#fff';
+    c.fillRect(x,y,w,25);c.strokeStyle='#111';c.lineWidth=2.5;c.strokeRect(x,y,w,25);
+    c.fillStyle='#111';c.font=head?'bold 12px monospace':'15px monospace';c.textAlign='center';
+    c.fillText(values[i]||'',x+w/2,y+17);x+=w;
+   });
+   y+=25;
+  }
+  band(1);
+  row(['Lifts','Rep Scheme','Starting Weight','Week 1','Week 2','Week 3','Week 4'],true);
+  row(['Box Squat','1x5, 2x5','RPE 7','205, 185, 185','','215, 195, 195','225, 205, 205']);
+  row(['Chin Up','3x6','RPE 8','No','25x6, 25x6, 25x6','No','No']);
+  band(2);
+  row(['Side Plank','3xMax','',' :45, :35, :30','',' :45, :40, :40','No']);
+  row(['Bench Press','3x6','RPE 8','95, 95, 95','100, 100, 100','','105, 105, 105']);
+  return canvas.toDataURL('image/png').split(',')[1];
+ });
+ await dialog.getByLabel('Choose screenshot').setInputFiles({name:'synthetic-wide-sheet.png',mimeType:'image/png',buffer:Buffer.from(photo,'base64')});
+ await expect(dialog.getByRole('status')).toContainText('Spreadsheet layout detected',{timeout:40000});
+ await expect(dialog.getByLabel('Review spreadsheet grid')).toHaveValue(/Week 1\tWeek 2\tWeek 3\tWeek 4/);
+ await expect(dialog.getByLabel('Review spreadsheet grid')).toHaveValue(/1\tBox Squat\t.*205,\s*185,\s*185\t\t215,\s*195,\s*195/);
+ await expect(dialog.getByRole('button',{name:'Continue to import review'})).toBeDisabled();
+ await dialog.getByLabel('Screenshot layout').selectOption('grid');
+ await expect(dialog.getByRole('status')).toHaveText(/Grid ready\. Check the original/,{timeout:40000});
+ await expect(dialog.getByLabel('Review spreadsheet grid')).toHaveValue(/Box Squat/);
+ expect(await counts(page)).toEqual([0,0,0]);
+});
+
 test('reviews a pasted spreadsheet grid as program targets without importing logged extras or scheduling',async({page})=>{
  await page.getByRole('button',{name:/Bring my program/}).click();
  const program=page.getByRole('dialog').filter({has:page.getByRole('heading',{name:'Bring my program'})});

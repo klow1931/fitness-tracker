@@ -1,3 +1,7 @@
+# v7.18.1 — Automatic spreadsheet screenshot detection
+
+See [7.18.1](docs/releases-v7.18.1.md) for behavior and validation.
+
 # v7.18.0 — Pinpoint screenshot import corrections
 
 See [7.18.0](docs/releases-v7.18.md) for behavior and validation.
