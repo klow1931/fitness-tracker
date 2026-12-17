@@ -75,3 +75,23 @@ test('dense grid cell close-ups never move content into adjacent empty cells',()
  const header=['Day','Lift','Rep Scheme','Starting Weight','Week 1','Week 2'];
  assert.deepEqual(readGridTiles(blocks,layout,header),[header,['1','Bench','','','90, 95',''],['3','Squat','','','','215']]);
 });
+
+test('grid diagnostics identify the original line, day and field for every missing lift',()=>{
+ const {convertGrid}=require('../src/product/screenshot-import');
+ const grid=['Day|Lift|Rep Scheme|Starting Weight|Week 1','1|Squat|1x5||185','','1||1x5||185','2||1x5||95'].join('\n');
+ assert.throws(()=>convertGrid(grid,'program',{dayMap:'Mon,Tue',unit:'lb'}),e=>{
+  assert.deepEqual(e.gridIssues.map(({line,column})=>[line,column]),[[4,1],[5,1]]);
+  assert.match(e.gridIssues[1].message,/Day 2.*row 3.*grid line 5.*lift name missing/);
+  return true;
+ });
+});
+
+test('empty interior weeks are locatable without assuming any actual sets',()=>{
+ const {convertGrid}=require('../src/product/screenshot-import');
+ const grid=['Day|Lift|Rep Scheme|Starting Weight|Week 1|Week 2|Week 3','1|Squat|1x5||185||195','2|Bench|1x5||95|95|100'].join('\n');
+ const r=convertGrid(grid,'program',{dayMap:'Tues,Thurs',unit:'lb'});
+ assert.equal(r.count,5);
+ assert.deepEqual(r.issues.map(({line,column})=>[line,column]),[[2,5]]);
+ assert.match(r.issues[0].message,/Week 2.*Day 1.*Squat.*blank/);
+ assert.throws(()=>convertGrid(grid,'program',{dayMap:'Sun,Tues',unit:'lb'}),/Day 2 \(Tuesday\).*Day 1 \(Sunday\)/);
+});
