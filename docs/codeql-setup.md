@@ -1,5 +1,28 @@
 # CodeQL analysis and publication
 
+## Native Java extraction evidence
+
+The buildless Java analysis reported frontend/type extraction errors for the
+Android application and instrumentation tests even when its job succeeded.
+Java now uses the existing JDK 21 / Android API 36 toolchain and Gradle project.
+After CodeQL initialization it rebuilds the release application and debug
+instrumentation tests with caches disabled, so compilation is traced.
+
+The post-analysis SARIF gate requires a successful CodeQL invocation, positive
+extracted Java source-line evidence and no error diagnostics. A missing, empty
+or partial report fails the job. Findings and warnings remain in the unchanged
+SARIF artifact; passing extraction is not a claim that there are no security
+findings. Existing queries, languages, Kotlin guard, publication policy and
+Swift runner/compile settings remain in place. No production signing or native
+distribution is added.
+
+This is release tooling only: v7.17.0/build40210/schema34 and its 337-asset
+manifest remain unchanged. Branch source baseline is approved main
+`32ae50d006bf36d86a5897e04a379cd7d6395cdc`; the last independently verified live
+rollback source is v7.16.0 `94c9ae65b64c9c7cc079a81b8ed8ec9e27adfd05`.
+Actual extraction repair requires the candidate CI build and SARIF evidence;
+local policy tests alone do not establish native analysis coverage.
+
 ## Why the v5.0 main checks failed
 
 The advanced workflow completed analyses but GitHub rejected its SARIF uploads because default CodeQL setup was still enabled. GitHub does not accept competing advanced CodeQL uploads while default setup is active. This is a publication configuration conflict, not evidence of a newly detected application vulnerability.
