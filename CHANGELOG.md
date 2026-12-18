@@ -1,3 +1,7 @@
+# v7.18.4 — Import past training from a screenshot
+
+See [7.18.4](docs/releases-v7.18.4.md) for behavior and validation.
+
 # v7.18.3 — One training week preference
 
 See [7.18.3](docs/releases-v7.18.3.md) for behavior and validation.
