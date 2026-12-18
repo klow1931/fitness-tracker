@@ -35,7 +35,7 @@
   if(ex.type==='cardio')return [ex.duration?ex.duration+' min':'',ex.distance?ex.distance+' '+ex.distanceUnit:'',ex.avgHr?'HR '+ex.avgHr:''].filter(Boolean).join(' · ');
   return ex.sets.map(s=>(ex.trackBy==='duration'?s.duration+' sec':s.reps+' reps')+' @ '+ number(s.weight*(unit==='lb'?SHIFT:1))+' '+unit+(s.rpe==null?' · no RPE':' · RPE '+s.rpe)).join('; ');
  }
- function open(){
+ function open({screenshotText}={}){
   if(!Model()||window.loggerSaving||document.getElementById('workout-history-import-dialog')?.open)return;
   const model=Model(),dialog=el('dialog',null,{id:'workout-history-import-dialog',class:'card schedule-dialog custom-program-dialog','aria-labelledby':'history-import-title'});
   const title=el('h2','Import completed workouts',{id:'history-import-title'});
@@ -54,7 +54,11 @@
   const error=el('p',null,{role:'alert',id:'history-import-error'}),status=el('p',null,{role:'status',id:'history-import-status'});
   const review=el('section',null,{'aria-label':'Workout import review',id:'history-import-review'});
   dialog.append(title,intro,instructions,fileLabel,pasteLabel,form,topActions,error,status,review);
-  window.LoadnoteScreenshotImportUI?.add(fileLabel,'history',value=>{paste.value=value;paste.dispatchEvent(new Event('input'));screenshotSource=true;status.textContent='Screenshot text added. Preview completed workouts before saving.';});
+  const loadScreenshot=value=>{
+   paste.value=value;paste.dispatchEvent(new Event('input'));screenshotSource=true;
+   status.textContent='Screenshot ready. Preview and confirm your completed workouts before saving.';
+  };
+  window.LoadnoteScreenshotImportUI?.add(fileLabel,'history',loadScreenshot);
   let loaded=null,loadedSource='',loadedInfo='',busy=false,prepared=null,generation=0,screenshotSource=false;
   function reset(){
    prepared=null;review.replaceChildren();error.textContent='';
@@ -134,7 +138,23 @@
       clearTimeout(saveTimer);
       await persistNow(next.state);
       data=next.state;invalidateViews();renderWorkoutHistory();renderDashboard();updateBackupBanner();
-      dialog.close();showToast('Imported '+next.added+' completed workout'+(next.added===1?'':'s')+'.','success');
+      dialog.close();
+      const dates=fresh.novel.map(w=>w.date).sort(),first=dates[0],last=dates.at(-1);
+      const receipt=document.getElementById('history-import-receipt');
+      if(receipt&&first){
+       const view=action('Show these dates','history-import-show-dates');
+       receipt.replaceChildren(el('p','Saved '+next.added+' completed workout'+(next.added===1?'':'s')+' in Workout History: '+(first===last?first:first+' to '+last)+'.'),view);
+       receipt.hidden=false;
+       view.onclick=()=>{
+        clearHistoryFilters();
+        document.getElementById('history-from').value=first;
+        document.getElementById('history-to').value=last;
+        renderWorkoutHistory();
+        const results=document.getElementById('workout-history');
+        results.tabIndex=-1;results.focus();results.scrollIntoView({block:'start'});
+       };
+      }
+      showToast('Imported '+next.added+' completed workout'+(next.added===1?'':'s')+'.','success');
      }catch(e){error.textContent=e.message||'Could not import. Workout history was not changed.';save.disabled=!agree.checked;}
      finally{if(busy)window.loggerSaving=false;busy=false;cancel.disabled=false;}
     };
@@ -143,6 +163,7 @@
   }
   build.onclick=()=>{if(busy)return;reset();status.textContent='';try{prepared=evaluate();show(prepared);}catch(e){error.textContent=e.message;}};
   document.body.append(dialog);dialog.showModal();
+  if(typeof screenshotText==='string'&&screenshotText.trim()){loadScreenshot(screenshotText);build.focus();}
  }
  window.LoadnoteWorkoutHistoryImportUI={open};
 })();

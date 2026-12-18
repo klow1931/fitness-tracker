@@ -114,21 +114,22 @@
   }
   ctx.putImageData(pixels,0,0);return {canvas,geometry,tiles};
  }
- function add(target,mode,receive,{initialWeekday}={}){
+ function add(target,defaultMode,receive,{initialWeekday,receiveCompleted}={}){
   const launcher=document.createElement('button');
   launcher.type='button';launcher.className='btn-secondary';launcher.textContent='Import from screenshot';
   target.after(launcher);
   launcher.onclick=()=>{
    if(document.getElementById('screenshot-import-dialog'))return;
+   let mode=defaultMode;
    const dialog=document.createElement('dialog');
    dialog.id='screenshot-import-dialog';dialog.className='card schedule-dialog custom-program-dialog';
    dialog.setAttribute('aria-labelledby','screenshot-import-title');
-   dialog.innerHTML='<h2 id="screenshot-import-title">Import from screenshot</h2><p>Choose one PNG or JPEG. The image stays on this device. Loadnote checks for a spreadsheet layout. Review the result against the original before continuing.</p><label>Choose screenshot<input type="file" class="input" accept="image/png,image/jpeg,.png,.jpg,.jpeg"></label><p role="status"></p><details class="more-details" hidden><summary>View original screenshot</summary><canvas width="0" height="0" role="img" aria-label="Original import screenshot" style="max-width:100%;max-height:22rem;object-fit:contain"></canvas></details><label>Review and correct recognized text<textarea class="input" rows="6" maxlength="16000"></textarea></label><p class="more-hint" data-example></p><p role="alert"></p><label><input type="checkbox"> I checked the exercises, numbers, and units against the screenshot.</label><div class="programming-workspace-actions"><button type="button" class="btn-primary" disabled>Continue to import review</button><button type="button" class="btn-secondary">Cancel</button></div>';
+   dialog.innerHTML='<h2 id="screenshot-import-title">Import from screenshot</h2><p>Choose one PNG or JPEG. The image is read on this device and is not saved with your workouts. Loadnote checks for a spreadsheet layout. Review the result against the original before continuing.</p><label>Choose screenshot<input type="file" class="input" accept="image/png,image/jpeg,.png,.jpg,.jpeg"></label><p role="status"></p><details class="more-details" hidden><summary>View original screenshot</summary><canvas width="0" height="0" role="img" aria-label="Original import screenshot" style="max-width:100%;max-height:22rem;object-fit:contain"></canvas></details><label>Review and correct recognized text<textarea class="input" rows="6" maxlength="16000"></textarea></label><p class="more-hint" data-example></p><p role="alert"></p><label><input type="checkbox"> I checked the exercises, numbers, and units against the screenshot.</label><div class="programming-workspace-actions"><button type="button" class="btn-primary" disabled>Continue to import review</button><button type="button" class="btn-secondary">Cancel</button></div>';
    const [file,confirm]=dialog.querySelectorAll('input');
    const [submit,cancel]=dialog.querySelectorAll('button');
    const draft=dialog.querySelector('textarea'),status=dialog.querySelector('[role=status]'),error=dialog.querySelector('[role=alert]');
    const preview=dialog.querySelector('canvas'),original=dialog.querySelector('details');
-   dialog.querySelector('[data-example]').textContent=mode==='history'?'Completed workouts: use the actual date (YYYY-MM-DD) followed by one set per line, e.g. Squat 5 reps @ 225 lb RPE 7. Leave RPE off if unknown. CSV with actual values also works.':'Plans: include Week 1, Monday and lines like Squat 3x5 @ 225 lb RPE 7, or a CSV with Week, Day and Exercise headers.';
+
    const layout=document.createElement('label');
    layout.innerHTML='<span>Screenshot layout</span><select class="input"><option value="auto">Detect automatically</option><option value="text">Workout text</option><option value="grid">Spreadsheet screenshot</option></select>';
    file.closest('label').before(layout);
@@ -141,7 +142,11 @@
    weekDay.innerHTML=format.fullDays.map((name,i)=>'<option value="'+i+'">'+name+'</option>').join('');
    weekDay.value=String(weekPreference.getPreferred()??initialWeekday?.()??0);
    const options=document.createElement('div');
-   options.innerHTML=mode==='history'?'<label><span data-start-label></span><input class="input" type="date"></label><label><input type="checkbox"> For weight-only sets, I performed the prescribed reps.</label><p class="more-hint">Time-only holds are treated as unweighted. “Yes” and blank cells don’t establish actual sets or minutes.</p>':'<p class="more-hint">Program mode treats supported week entries as targets. The draft starts on the chosen weekday on or after its current start date. Review the date in Program Studio before scheduling. Use Workout History for past results.</p>';
+   const historyOptions=document.createElement('div'),programOptions=document.createElement('p');
+   historyOptions.innerHTML='<label><span data-start-label></span><input class="input" type="date"></label><label><input type="checkbox"> For weight-only sets, I performed the prescribed reps.</label><p class="more-hint">Time-only holds are treated as unweighted. “Yes” and blank cells don’t establish actual sets or minutes.</p>';
+   programOptions.className='more-hint';
+   programOptions.textContent='Future plan entries become targets. The draft starts on the selected weekday on or after its current start date. Review that date before scheduling.';
+   options.append(historyOptions,programOptions);
    gridButton.before(options);
    const start=options.querySelector('input[type=date]'),assume=options.querySelector('input[type=checkbox]');
    const startLabel=options.querySelector('[data-start-label]');
@@ -150,6 +155,32 @@
    labelWeekStart();
    const help=dialog.querySelector('[data-example]');
    let worker=null,token=0,busy=false,gridValue='',currentImage=null,gridMode=false;
+   const destination=document.createElement('p');
+   destination.className='more-hint';
+   file.closest('label').before(destination);
+   function updateMode(){
+    const history=mode==='history';
+    historyOptions.hidden=!history;programOptions.hidden=history;
+    destination.textContent=history
+     ?'Completed training goes to Workout History under the dates you actually trained. It can inform Coach and Progress. Review only work you performed.'
+     :'A future plan goes to Coach → Your program → Custom Program Studio after review. Saving a plan does not record completed workouts or put it on Calendar.';
+    help.textContent=history
+     ?'Use the actual date (YYYY-MM-DD) and one performed set per line, e.g. Squat 5 reps @ 225 lb RPE 7. Leave RPE off if unknown. For multiple dates, use the grid or Date and Exercise CSV.'
+     :'Include Week 1, a weekday, and lines like Squat 3x5 @ 225 lb RPE 7, or a CSV with Week, Day and Exercise headers.';
+   }
+   if(receiveCompleted){
+    const label=document.createElement('label'),choice=document.createElement('select');
+    label.textContent='Screenshot contains';label.htmlFor='screenshot-training-purpose';
+    choice.id=label.htmlFor;choice.className='input';
+    choice.append(new Option('A future program','program'),new Option('A past program I completed','history'));
+    choice.value=mode;
+    layout.before(label,choice);
+    choice.addEventListener('change',()=>{
+     mode=choice.value;assume.checked=false;
+     updateMode();invalidate();
+    });
+   }
+   updateMode();
    function showLayout(isGrid){
     gridMode=isGrid;grid.hidden=!isGrid;draft.closest('label').hidden=isGrid;help.hidden=isGrid;
    }
@@ -294,7 +325,16 @@
    }
    submit.onclick=()=>{
     if(submit.disabled)return;
-    try{const value=gridMode?gridValue:format.prepare(draft.value,mode);receive(value,gridMode?{weekStartsOn:Number(weekDay.value)}:undefined);if(gridMode)weekPreference.set(Number(weekDay.value));dialog.close();}
+    try{
+     const value=gridMode?gridValue:format.prepare(draft.value,mode);
+     if(mode==='history'&&receiveCompleted){
+      dialog.close();receiveCompleted(value);
+     }else{
+      receive(value,gridMode?{weekStartsOn:Number(weekDay.value)}:undefined);
+      dialog.close();
+     }
+     if(gridMode)weekPreference.set(Number(weekDay.value));
+    }
     catch(e){error.textContent=e.message;}
    };
    document.body.append(dialog);dialog.showModal();file.focus();

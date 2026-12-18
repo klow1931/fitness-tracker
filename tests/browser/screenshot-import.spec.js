@@ -279,3 +279,46 @@ test('keeps Sunday as Day 1 through program preview and remembers the choice',as
  await expect(reopened.getByLabel('Training week starts on')).toHaveValue('6');
  expect(await counts(page)).toEqual([0,0,0]);
 });
+
+test('chooses a completed program from Bring my program and finds saved workouts by their original dates',async({page})=>{
+ await page.getByRole('button',{name:/Bring my program/}).click();
+ const dialog=await open(page);
+ const purpose=dialog.getByLabel('Screenshot contains');
+ await dialog.getByLabel('Screenshot layout').selectOption('grid');
+ await dialog.getByLabel('Review spreadsheet grid').fill([
+  'Day|Lift|Rep Scheme|Starting Weight|Week 1|Week 2',
+  '1|Competition Squat|1x5|RPE 7|205x5|210x4',
+  '2|Competition Bench|1x5|RPE 8|135|No'
+ ].join('\n'));
+ await dialog.getByLabel('Training week starts on').selectOption({label:'Sunday'});
+ await dialog.getByLabel('Training weekdays in Day order').fill('Sun,Tue');
+ await dialog.getByLabel('Default load unit').selectOption('lb');
+ const preview=dialog.getByRole('button',{name:'Preview spreadsheet'});
+ const next=dialog.getByRole('button',{name:'Continue to import review'});
+ await preview.click();
+ await dialog.getByLabel(/I checked the exercises/).check();
+ await expect(next).toBeEnabled();
+ await purpose.selectOption({label:'A past program I completed'});
+ await expect(next).toBeDisabled();
+ await dialog.getByLabel('Sunday of Week 1').fill('2025-11-09');
+ await preview.click();
+ await expect(dialog).toContainText('Week 2 · Day 1 · Sunday · 2025-11-16');
+ await expect(dialog).toContainText('1 unclear entry omitted');
+ await dialog.getByLabel(/I checked the exercises/).check();
+ await next.click();
+ const history=page.getByRole('dialog',{name:'Import completed workouts',exact:true});
+ await expect(history).toBeVisible();
+ await history.getByRole('button',{name:'Preview completed workouts'}).click();
+ await expect(history).toContainText('2 new workout(s)');
+ await expect(history).toContainText('2 completed set(s) have no RPE');
+ expect(await counts(page)).toEqual([0,0,0]);
+ await history.getByLabel(/I checked these are completed workouts/).check();
+ await history.getByRole('button',{name:'Add 2 workouts'}).click();
+ await expect.poll(()=>counts(page)).toEqual([2,0,0]);
+ const receipt=page.locator('#history-import-receipt');
+ await expect(receipt).toContainText('2025-11-09 to 2025-11-16');
+ await receipt.getByRole('button',{name:'Show these dates'}).click();
+ await expect(page.locator('#history-from')).toHaveValue('2025-11-09');
+ await expect(page.locator('#history-to')).toHaveValue('2025-11-16');
+ await expect(page.locator('#workout-history')).toContainText('Competition Squat');
+});
