@@ -68,7 +68,7 @@
    try{
     if(!edited)renderEdits();
     const before=JSON.stringify(data);
-    const result=model.make(data,{...read(),exercises:edited},{asOf:today()});
+    const result=model.make(data,{...read(),exercises:edited},{asOf:today(),weekStartsOn:window.LoadnoteWeekStart?.get()??0});
     if(before!==JSON.stringify(data))throw Error('Preview unexpectedly changed saved training');
     proposal=result.proposal;signature=fingerprint();
     q('setup').hidden=true;q('back').hidden=false;q('edit-details').hidden=false;q('step').textContent='Step 2 of 3 · Review your workouts';d.scrollTop=0;
@@ -93,7 +93,7 @@
    if(busy||storedId)return;
    try{
     if(!q('confirm').checked||!proposal||signature!==fingerprint())throw Error('Review and confirm the current plan before saving');
-    const again=model.make(data,{...read(),exercises:edited},{asOf:today()});
+    const again=model.make(data,{...read(),exercises:edited},{asOf:today(),weekStartsOn:window.LoadnoteWeekStart?.get()??0});
     if(JSON.stringify(again.proposal)!==JSON.stringify(proposal))throw Error('Saved training or plan changed. Review the preview again.');
     busy=true;const next=C().save(data,proposal,{confirmed:true,source:{kind:'manual',name:'Loadnote beginner starting structure'},notes:'Athlete reviewed starter exercise choices; starting loads and RPE unspecified.'});
     clearTimeout(saveTimer);await persistNow(next);data=next;storedId=next.customPrograms.at(-1).id;invalidateViews();

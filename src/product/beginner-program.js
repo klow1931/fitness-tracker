@@ -14,9 +14,9 @@
   dumbbells:[['Goblet Squat','Dumbbell Floor Press','One Arm Dumbbell Row'],['Dumbbell Romanian Deadlift','Dumbbell Shoulder Press','Reverse Lunge'],['Split Squat','Dumbbell Floor Press','Dumbbell Row']],
   bodyweight:[['Bodyweight Squat','Wall Push-Up','Glute Bridge'],['Reverse Lunge','Push-Up','Bird Dog'],['Bodyweight Squat','Wall Push-Up','Dead Bug']]
  };
- function monday(asOf){
+ function monday(asOf,first=0){
   if(typeof asOf!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(asOf)||new Date(asOf+'T12:00:00Z').toISOString().slice(0,10)!==asOf)throw Error('Review the current date before previewing a plan');
-  const t=new Date(asOf+'T12:00:00Z');t.setUTCDate(t.getUTCDate()+(8-t.getUTCDay())%7);return t.toISOString().slice(0,10);
+  const t=new Date(asOf+'T12:00:00Z');t.setUTCDate(t.getUTCDate()+(first+8-t.getUTCDay())%7);return t.toISOString().slice(0,10);
  }
  function setup(input){
   const goal=input?.goal,equipment=input?.equipment,days=input?.days;
@@ -30,7 +30,7 @@
    name,sets:c.goal==='strength'&&n===0?3:2,reps:reps[n]
   }))}));
  }
- function make(state,input,{asOf}={}){
+ function make(state,input,{asOf,weekStartsOn=0}={}){
   const c=setup(input),base=suggested(c),edits=input?.exercises;
   const slots=base.map((d,i)=>({day:d.day,exercises:d.exercises.map((slot,j)=>{
    const e=Array.isArray(edits?.[i])?edits[i][j]:null;
@@ -44,7 +44,7 @@
    const names=day.exercises.map(e=>e.name.toLowerCase());
    if(new Set(names).size!==names.length)throw Error('Each exercise in a workout must be distinct');
   }
-  const raw={name:'My first '+GOALS[c.goal].toLowerCase()+' plan',weeks:4,startDate:monday(asOf),unit:'kg',rows:[]};
+  const raw={name:'My first '+GOALS[c.goal].toLowerCase()+' plan',weeks:4,startDate:monday(asOf,weekStartsOn),unit:'kg',rows:[]};
   for(let w=1;w<=4;w++)for(const day of slots)for(const e of day.exercises)
    raw.rows.push({week:w,day:DAY_NAMES[day.day],exercise:e.name,type:'strength',
     sets:e.sets,reps:e.reps,weight:'',rpe:'',notes:'Starter structure only. Choose your own usable load and record actual effort when you train.'});

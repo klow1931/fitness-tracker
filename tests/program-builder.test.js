@@ -5,7 +5,7 @@ let roles=[];Object.entries(lifts).forEach(([lift,l])=>roles=R.upsert(roles,{exe
 const state={exerciseRoles:roles,exerciseCatalog:Object.values(lifts).map(l=>({id:l.exerciseId,name:l.name})),workouts:[],programs:[{id:'old'}],activeProgramId:'old',reviewedPrograms:[],athleteGoals:[],scheduledSessions:[]};
 const before=JSON.stringify(state),p=P.prepare(state,c,{asOf});assert.equal(p.sessions.length,12);assert.equal(p.sessions[0].exercises[0].sets[0].weight,102.5);assert.equal(p.sessions.at(-1).exercises[0].sets.length,2);assert.equal(p.sessions[0].date,'2026-09-28');assert.equal(p.sessions.at(-1).date,'2026-10-23');assert.equal(JSON.stringify(state),before);
 assert.equal(P.build({...c,structure:'strength',days:[0,1,3,4]}).sessions.length,16);assert(P.build({...c,structure:'strength',days:[0,1,3,4]}).warnings.some(s=>s.includes('adjacent')));
-for(const bad of [{...c,days:[0,0,4]},{...c,sessionMinutes:30},{...c,equipmentConfirmed:false},{...c,incrementKg:0},{...c,startDate:'2026-09-29'}])assert.throws(()=>P.build(bad));
+for(const bad of [{...c,days:[0,0,4]},{...c,sessionMinutes:30},{...c,equipmentConfirmed:false},{...c,incrementKg:0},{...c,startDate:'2026-09-31'}])assert.throws(()=>P.build(bad));
 assert.throws(()=>P.prepare({...state,exerciseRoles:[]},c,{asOf}));assert.throws(()=>P.prepare(state,{...c,startDate:'2026-09-21'},{asOf}));assert.throws(()=>P.save(state,p,{confirmed:false},{asOf,now}));
 const saved=P.save(state,p,{confirmed:true,by:'athlete'},{asOf,now,id:'proposal'});assert.equal(saved.activeProgramId,'old');assert.equal(saved.scheduledSessions.length,0);assert.deepEqual(saved.programs,state.programs);assert.deepEqual(P.validate(JSON.parse(JSON.stringify(saved.reviewedPrograms))),saved.reviewedPrograms);
 assert.throws(()=>P.save(saved,p,{confirmed:true,by:'coach-reported'},{asOf,now,id:'coach'}));assert.throws(()=>P.validate([{...saved.reviewedPrograms[0],sessions:[]}]));
@@ -16,3 +16,7 @@ const close=G.upsert(goals,{...G.list(goals)[0],eventDate:'2026-10-10'},{id:gid,
 const lb=P.build({...c,incrementKg:5*.45359237,lifts:{...lifts,bench:{...lifts.bench,trainingMaxKg:300*.45359237}}});assert(Math.abs(lb.sessions[0].exercises[1].sets[0].weight/.45359237-195)<.02);
 const migrated=Core.normalizeState({schemaVersion:17,workouts:[{id:'w',date:asOf,exercises:[]}]});assert.equal(migrated.schemaVersion,34);assert.deepEqual(migrated.reviewedPrograms,[]);assert.equal(migrated.workouts[0].id,'w');
 console.log('Reviewed program templates, bounds, mapping, goals, calendar, duplicate guards, units and migration passed');
+
+const sunday=P.build({...c,startDate:'2026-09-27',days:[1,4,6]});
+assert.deepEqual(sunday.config.days,[6,1,4]);
+assert.deepEqual(sunday.sessions.slice(0,4).map(s=>s.date),['2026-09-27','2026-09-29','2026-10-02','2026-10-04']);

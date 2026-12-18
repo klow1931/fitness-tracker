@@ -1,13 +1,14 @@
 /* Reviewed hypertrophy prescriptions. No estimated maxes or automatic adaptations. */
 (function(root,factory){if(typeof module==='object'&&module.exports)module.exports=factory(require('../core/loadnote-core'),require('./athlete-goals'),require('./programming-profile'),require('./schedule'),require('./session-intent'),require('./training-knowledge'),require('./muscle-workload-review'),require('./program-cancellation'));else root.LoadnoteHypertrophyBuilder=factory(root.LoadnoteCore,root.LoadnoteGoals,root.LoadnoteProgrammingProfile,root.LoadnoteSchedule,root.LoadnoteIntent,root.LoadnoteTrainingKnowledge,root.LoadnoteMuscleReview,root.LoadnoteProgramCancellation);})(typeof globalThis!=='undefined'?globalThis:this,function(Core,Goals,Profile,Schedule,Intent,K,W,Cancellation){
  'use strict';
+ const offset=(start,day)=>(day+8-new Date(start+'T12:00:00Z').getUTCDay())%7;
  const clone=x=>JSON.parse(JSON.stringify(x)),same=(a,b)=>JSON.stringify(a)===JSON.stringify(b),iso=x=>typeof x==='string'&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString()===x;
  const integer=(x,a,b)=>Number.isInteger(x)&&x>=a&&x<=b,move=(d,n)=>{const t=new Date(d+'T12:00:00Z');t.setUTCDate(t.getUTCDate()+n);return t.toISOString().slice(0,10);};
  const EQUIPMENT={barbell:'Barbell',dumbbells:'Dumbbells',cable:'Cable',machine:'Machine',bodyweight:'Bodyweight'};
  const CONVENTIONS={total:'Total external load','per-hand':'Load per hand',stack:'Machine / cable displayed load',added:'Added bodyweight load'};
  const eligibleGoal=g=>g?.status==='active'&&(g.trainingContext?.primary==='hypertrophy'||g.trainingContext?.secondary?.includes('hypertrophy'));
  function config(raw){
-  if(!raw||raw.version!==1||typeof raw.name!=='string'||!raw.name.trim()||raw.name.length>120||!Schedule.date(raw.startDate)||new Date(raw.startDate+'T12:00:00Z').getUTCDay()!==1||!integer(raw.weeks,1,24))throw Error('Choose a name, Monday start and 1–24 weeks (software limits)');
+  if(!raw||raw.version!==1||typeof raw.name!=='string'||!raw.name.trim()||raw.name.length>120||!Schedule.date(raw.startDate)||!integer(raw.weeks,1,24))throw Error('Choose a name, week start and 1–24 weeks (software limits)');
   if(!Array.isArray(raw.days)||!raw.days.length||raw.days.length>6||new Set(raw.days).size!==raw.days.length||raw.days.some(d=>!integer(d,0,6))||!integer(raw.sessionMinutes,30,240))throw Error('Choose 1–6 distinct days and a 30–240 minute budget');
   if(!Array.isArray(raw.deloadWeeks)||new Set(raw.deloadWeeks).size!==raw.deloadWeeks.length||raw.deloadWeeks.length>=raw.weeks||raw.deloadWeeks.some(w=>!integer(w,1,raw.weeks)))throw Error('Choose valid lower-volume weeks and retain at least one normal week');
   if(typeof raw.sportCoordinationConfirmed!=='boolean'||!Array.isArray(raw.slots)||!raw.slots.length||raw.slots.length>24)throw Error('Choose exercises and explicitly review sport coordination');
@@ -24,7 +25,7 @@
    return {day:s.day,exerciseId:s.exerciseId,name:s.name.trim(),muscles,equipment:s.equipment,equipmentConfirmed:true,loadConvention:s.loadConvention,sets:s.sets,minReps:s.minReps,maxReps:s.maxReps,weightKg:Math.round(s.weightKg*100)/100,incrementKg:s.incrementKg,targetRpe:s.targetRpe,restSeconds:s.restSeconds,purpose:s.purpose.trim()};
   }).sort((a,b)=>a.day-b.day);
   if(raw.days.some(d=>!slots.some(s=>s.day===d)))throw Error('Every selected day needs at least one exercise');
-  return {version:1,name:raw.name.trim(),startDate:raw.startDate,weeks:raw.weeks,days:[...raw.days].sort((a,b)=>a-b),sessionMinutes:raw.sessionMinutes,deloadWeeks:[...raw.deloadWeeks].sort((a,b)=>a-b),sportCoordinationConfirmed:raw.sportCoordinationConfirmed,slots};
+  return {version:1,name:raw.name.trim(),startDate:raw.startDate,weeks:raw.weeks,days:[...raw.days].sort((a,b)=>offset(raw.startDate,a)-offset(raw.startDate,b)),sessionMinutes:raw.sessionMinutes,deloadWeeks:[...raw.deloadWeeks].sort((a,b)=>a-b),sportCoordinationConfirmed:raw.sportCoordinationConfirmed,slots};
  }
  function build(raw){
   const c=config(raw),sessions=[],weekly=[];
@@ -32,7 +33,7 @@
    const deload=c.deloadWeeks.includes(week),phase=deload?'deload':'hypertrophy';
    for(const day of c.days){const exercises=c.slots.filter(s=>s.day===day).map(s=>({exerciseId:s.exerciseId,name:s.name,type:'strength',trackBy:'reps',role:'hypertrophy',format:'straight',restSeconds:s.restSeconds,loadConvention:s.loadConvention,repRange:{min:s.minReps,max:s.maxReps},purpose:s.purpose,progression:`Use ${s.minReps}–${s.maxReps} reps with recorded actual RPE at or below ${deload?Math.min(s.targetRpe,6):s.targetRpe}. Loads stay fixed. Review the chosen ${s.incrementKg} kg increment only after two comparable full sessions reach the top of the range with complete effort and reviewed tolerance/coverage. Never auto-apply.`,sets:Array.from({length:deload?Math.max(1,Math.ceil(s.sets/2)):s.sets},()=>({weight:s.weightKg,reps:s.minReps,minReps:s.minReps,maxReps:s.maxReps,targetRpe:deload?Math.min(s.targetRpe,6):s.targetRpe}))}));
     const estimatedMinutes=Math.ceil(10+exercises.reduce((n,e)=>n+3+e.sets.length*(1+e.restSeconds/60),0));if(estimatedMinutes>c.sessionMinutes)throw Error('Plan exceeds the time budget. Reduce work, adjust rest deliberately, or increase available time; sets are never silently removed');
-    sessions.push({key:`w${week}d${day}`,date:move(c.startDate,(week-1)*7+day),week,phase,name:`Week ${week} · ${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][day]}${deload?' · Lower-volume week':''}`,estimatedMinutes,exercises});
+    sessions.push({key:`w${week}d${day}`,date:move(c.startDate,(week-1)*7+offset(c.startDate,day)),week,phase,name:`Week ${week} · ${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][day]}${deload?' · Lower-volume week':''}`,estimatedMinutes,exercises});
    }
    const catalog=[...new Map(c.slots.map(s=>[s.exerciseId,{id:s.exerciseId,muscles:s.muscles}])).values()];
    const workload=K.workload({exerciseCatalog:catalog,workouts:sessions.filter(s=>s.week===week).map(s=>({date:s.date,exercises:s.exercises}))},{asOf:move(c.startDate,week*7-1)});
@@ -60,7 +61,7 @@
   return {goalSnapshot:{id:goal.id,updatedAt:goal.updatedAt,context:Goals.context(goal)},profileSnapshot:profile,workloadSnapshot:w};
  }
  function prepare(state,raw,{goalId,asOf}={}){
-  if(!Schedule.date(asOf))throw Error('Choose a valid preview date');const plan=build(raw),c=plan.config;if(c.startDate<asOf)throw Error('Choose a current or future Monday start');
+  if(!Schedule.date(asOf))throw Error('Choose a valid preview date');const plan=build(raw),c=plan.config;if(c.startDate<asOf)throw Error('Choose a current or future week start');
   const snapshots=context(state,c,goalId,{asOf}),evidence=W.analyze(state,{asOf}),targets=snapshots.workloadSnapshot?.context.targets||{};
   const workloadComparison=plan.weekly.map(w=>({week:w.week,phase:w.phase,muscles:Object.entries(w.groups).filter(([m,g])=>g.direct||g.indirect||targets[m]).map(([muscle,g])=>({muscle,direct:g.direct,indirect:g.indirect,target:targets[muscle]||null,outside:!!targets[muscle]&&(g.direct<targets[muscle].min||g.direct>targets[muscle].max)}))}));
   const warnings=['Athlete-selected proposal, not an individually validated dose or a promise of growth. All bounds are software limits.','Starting loads and available increments are explicit inputs, never derived from 1RM or competition-lift estimates. Specify total, per-hand, stack or added load consistently.','Direct sets and indirect exposure stay separate. Muscle assignments are confirmed declarations, not measured stimulus.','Loads remain fixed across all weeks. Rep ranges and RPE caps require actual effort logging; if effort or technique deteriorates, reduce/defer work and review.','Lower-volume weeks halve sets (rounded up) and cap RPE at 6; starting loads stay fixed, so reduce them manually if needed to respect the cap.','Time uses 10 minutes warm-up, 3 minutes setup per movement and 1 minute plus the entered rest per set. It is an allowance, not a guarantee.','Program save does not schedule or activate it. Scheduling never replaces existing training.'];

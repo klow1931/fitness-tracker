@@ -1,5 +1,5 @@
 /* Loadnote — app-shell service worker */
-const CACHE = 'loadnote-v7.18.2';
+const CACHE = 'loadnote-v7.18.3';
 const ASSETS = [
   './src/product/coach-workspace.js',
   './src/product/coach-workspace-ui.js',
@@ -13,6 +13,7 @@ const ASSETS = [
   './src/product/workout-history-import.js',
   './src/product/screenshot-import.js',
   './src/product/screenshot-import-ui.js',
+  './src/product/training-week-start.js',
   './assets/vendor/tesseract.min.js',
   './assets/vendor/ocr-worker.min.js',
   './assets/vendor/ocr-core.wasm.js',

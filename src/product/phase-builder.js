@@ -6,7 +6,8 @@
   const LIFTS=['squat','bench','deadlift'],TYPES=['accumulation','strength','deload'],POLICY='phase-builder-v1';
   const clone=x=>JSON.parse(JSON.stringify(x));
   const iso=x=>typeof x==='string'&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString()===x;
-  const move=(day,n)=>{const d=new Date(day+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
+  const offset=(start,day)=>(day+8-new Date(start+'T12:00:00Z').getUTCDay())%7;
+ const move=(day,n)=>{const d=new Date(day+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
   // Establish athlete-confirmed identities without inventing workout evidence.
   function registerCompetitionLifts(input,names,{confirmed=false,now=new Date().toISOString()}={}){
     if(!confirmed)throw Error('Confirm your three competition lifts before continuing.');
@@ -26,7 +27,7 @@
   }
   function exercise(raw){if(!raw||typeof raw.exerciseId!=='string'||!raw.exerciseId||raw.exerciseId.length>160||typeof raw.name!=='string'||!raw.name.trim()||raw.name.length>160||!Number.isFinite(raw.trainingMaxKg)||raw.trainingMaxKg<10||raw.trainingMaxKg>1000)throw Error('Every selected exercise needs an identity and explicit 10–1000 kg training max');return {exerciseId:raw.exerciseId,name:raw.name.trim(),trainingMaxKg:raw.trainingMaxKg};}
   function config(raw){
-    if(!raw||raw.version!==1||typeof raw.name!=='string'||!raw.name.trim()||raw.name.length>100||!Schedule.date(raw.startDate)||new Date(raw.startDate+'T12:00:00Z').getUTCDay()!==1)throw Error('Choose a name and Monday start date');
+    if(!raw||raw.version!==1||typeof raw.name!=='string'||!raw.name.trim()||raw.name.length>100||!Schedule.date(raw.startDate))throw Error('Choose a name and valid start date');
     const days=raw.days;if(!Array.isArray(days)||days.length<2||days.length>5||days.some(d=>!Number.isInteger(d)||d<0||d>6)||new Set(days).size!==days.length)throw Error('Choose 2–5 distinct training days');
     if(!Number.isInteger(raw.sessionMinutes)||raw.sessionMinutes<30||raw.sessionMinutes>240||!Number.isFinite(raw.incrementKg)||raw.incrementKg<.1||raw.incrementKg>10)throw Error('Choose 30–240 minutes and a 0.1–10 kg load increment');
     if(!Array.isArray(raw.phases)||raw.phases.length!==3||raw.phases.some((p,i)=>p.type!==TYPES[i]||!Number.isInteger(p.weeks)||p.weeks<(i===2?1:2)||p.weeks>(i===2?1:6)))throw Error('Use accumulation (2–6 weeks), strength (2–6 weeks), then one deload week');
@@ -43,7 +44,7 @@
     if(days.some(d=>!used.has(d)))throw Error('Each selected training day needs at least one lift exposure');
     if(raw.periodization==='undulating'&&!LIFTS.some(l=>lifts[l].exposures.some(e=>e.role==='light')))throw Error('Daily-undulating loading needs primary and light competition practice on two different days');
     const accessories=Accessories.normalize(raw.accessories,days,all);
-    return {...(['wave','undulating','weekly-undulating'].includes(raw.periodization)?{periodization:raw.periodization}:{}),...(accessories.length?{accessories}:{}),version:1,name:raw.name.trim(),startDate:raw.startDate,days:[...days].sort((a,b)=>a-b),sessionMinutes:raw.sessionMinutes,incrementKg:raw.incrementKg,phases:raw.phases.map(p=>({type:p.type,weeks:p.weeks})),lifts};
+    return {...(['wave','undulating','weekly-undulating'].includes(raw.periodization)?{periodization:raw.periodization}:{}),...(accessories.length?{accessories}:{}),version:1,name:raw.name.trim(),startDate:raw.startDate,days:[...days].sort((a,b)=>offset(raw.startDate,a)-offset(raw.startDate,b)),sessionMinutes:raw.sessionMinutes,incrementKg:raw.incrementKg,phases:raw.phases.map(p=>({type:p.type,weeks:p.weeks})),lifts};
   }
   function build(raw){
     const c=config(raw),sessions=[],weekly=[],warnings=['Rule-based phase proposal, not an individually validated coaching prescription.','Percentages refer to separately chosen training maxes, not measured 1RMs or estimated capacity.','RPE values are caps, not predictions. Review actual effort before progressing; no increase is automatically earned.','No meet taper, max test or attempt selection is included. Accessories require athlete selection and review.','Existing four-week review/adjustment rules do not apply to phase programs. Review these manually in Calendar and training history.'];let week=0;
@@ -69,8 +70,8 @@
         const extra=Accessories.exercises(c.accessories||[],day,phase.type);
         const estimatedMinutes=15+exercises.reduce((n,e)=>n+6*e.sets.length,0)+Math.max(0,exercises.length-1)*5+Accessories.minutes(extra);
         exercises.push(...extra);
-        if(estimatedMinutes>c.sessionMinutes)throw Error(`Week ${week}, day ${day+1} needs about ${estimatedMinutes} minutes. Reduce sets, redistribute exposures or review your time budget.`);
-        sessions.push({...((c.accessories||[]).length?{accessoryWorkload:Accessories.workload(extra)}:{}),...(c.periodization==='wave'&&phase.type!=='deload'?{wave:Math.floor(pw/3)+1,waveWeek:pw%3+1}:{}),key:`w${week}d${day}`,date:move(c.startDate,(week-1)*7+day),week,phase:phase.type,phaseWeek:pw+1,name:`Week ${week} · ${phase.type} · Day ${day+1}`,estimatedMinutes,exercises});
+        if(estimatedMinutes>c.sessionMinutes)throw Error(`Week ${week}, day ${offset(c.startDate,day)+1} needs about ${estimatedMinutes} minutes. Reduce sets, redistribute exposures or review your time budget.`);
+        sessions.push({...((c.accessories||[]).length?{accessoryWorkload:Accessories.workload(extra)}:{}),...(c.periodization==='wave'&&phase.type!=='deload'?{wave:Math.floor(pw/3)+1,waveWeek:pw%3+1}:{}),key:`w${week}d${day}`,date:move(c.startDate,(week-1)*7+offset(c.startDate,day)),week,phase:phase.type,phaseWeek:pw+1,name:`Week ${week} · ${phase.type} · Day ${offset(c.startDate,day)+1}`,estimatedMinutes,exercises});
       }
       for(const lift of LIFTS){metrics[lift].volumeKg=Math.round(metrics[lift].volumeKg*100)/100;const previous=weekly.at(-1)?.lifts[lift];if(previous&&metrics[lift].volumeKg>previous.volumeKg*1.2)warnings.push(`Week ${week} ${lift}: prescribed tonnage rises more than 20% from the prior week. Review the transition; tonnage is not capacity or recovery.`);}
       weekly.push({...((c.accessories||[]).length?{accessoryWorkload:Accessories.workload(sessions.filter(s=>s.week===week).flatMap(s=>s.exercises))}:{}),week,phase:phase.type,lifts:metrics});
