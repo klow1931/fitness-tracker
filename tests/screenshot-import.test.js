@@ -95,3 +95,23 @@ test('empty interior weeks are locatable without assuming any actual sets',()=>{
  assert.match(r.issues[0].message,/Week 2.*Day 1.*Squat.*blank/);
  assert.throws(()=>convertGrid(grid,'program',{dayMap:'Sun,Tues',unit:'lb'}),/Day 2 \(Tuesday\).*Day 1 \(Sunday\)/);
 });
+
+test('each weekday can anchor a training week without changing labeled days or leaking into the next week',()=>{
+ const Custom=require('../src/product/custom-program');
+ const names=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+ const exactDates=['2025-11-03','2025-11-04','2025-11-05','2025-11-06','2025-11-07','2025-11-08','2025-11-09'];
+ const grid=gridText([['Day','Lift','Rep Scheme','Starting Weight','Week 1','Week 2'],['1','Squat','1x5','','225x5','230x5'],['2','Bench','1x5','','135x5','140x5']]);
+ for(const [i,weekStart] of exactDates.entries()){
+  const dayMap=[names[i],names[(i+2)%7]].join(',');
+  const opts={dayMap,unit:'lb',weekStartsOn:i,weekStart};
+  const history=H.textTable(convertGrid(grid,'history',opts).value).slice(1);
+  const rows=Program.pasted(convertGrid(grid,'program',opts).value).rows;
+  const proposal=Custom.build({},{name:'Demo',weeks:2,startDate:weekStart,rows,unit:'lb'});
+  const dates=[0,2,7,9].map(offset=>new Date(+new Date(weekStart+'T12:00:00Z')+offset*86400000).toISOString().slice(0,10));
+  assert.deepEqual(history.map(row=>row[0]),dates);
+  assert.deepEqual(proposal.sessions.map(row=>row.date),dates);
+  assert.doesNotThrow(()=>Custom.validate(Custom.save({customPrograms:[]},proposal,{confirmed:true}).customPrograms));
+ }
+ assert.throws(()=>convertGrid(grid,'program',{unit:'lb',weekStartsOn:6,dayMap:'Sun,Sun'}),/Sunday–Saturday/);
+ assert.throws(()=>convertGrid(grid,'history',{unit:'lb',weekStartsOn:6,dayMap:'Sun,Tue',weekStart:'2025-11-03'}),/Sunday date/);
+});

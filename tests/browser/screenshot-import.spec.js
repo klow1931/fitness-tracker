@@ -237,3 +237,40 @@ test('finds and jumps to a missing lift before continuing',async({page})=>{
  await expect(next).toBeEnabled();
  expect(await counts(page)).toEqual([0,0,0]);
 });
+
+test('keeps Sunday as Day 1 through program preview and remembers the choice',async({page})=>{
+ await page.getByRole('button',{name:/Bring my program/}).click();
+ const program=page.getByRole('dialog').filter({has:page.getByRole('heading',{name:'Bring my program'})});
+ await program.getByLabel('Week 1 start date').fill('2026-11-02');
+ const dialog=await open(page);
+ await dialog.getByLabel('Screenshot layout').selectOption('grid');
+ const weekStart=dialog.getByLabel('Training week starts on');
+ await weekStart.selectOption({label:'Sunday'});
+ await dialog.getByLabel('Review spreadsheet grid').fill([
+  'Day|Lift|Rep Scheme|Starting Weight|Week 1|Week 2',
+  ...['Squat','Bench','Row','Deadlift','Press'].map((lift,i)=>[i+1,lift,'1x5','','185','190'].join('|'))
+ ].join('\n'));
+ await dialog.getByLabel('Training weekdays in Day order').fill('Sun,Tue,Wed,Thur,Fri');
+ await dialog.getByLabel('Default load unit').selectOption('lb');
+ const preview=dialog.getByRole('button',{name:'Preview spreadsheet'});
+ await preview.click();
+ await expect(dialog).toContainText('Week 1 · Day 1 · Sunday');
+ await expect(dialog).toContainText('Week 2 · Day 2 · Tuesday');
+ const reviewed=dialog.getByLabel(/I checked the exercises/);
+ const next=dialog.getByRole('button',{name:'Continue to import review'});
+ await reviewed.check();
+ await weekStart.selectOption({label:'Monday'});
+ await expect(next).toBeDisabled();
+ await preview.click();
+ await expect(dialog).toContainText(/Day 2 \(Tuesday\).*Day 1 \(Sunday\)/);
+ await weekStart.selectOption({label:'Sunday'});
+ await preview.click();
+ await reviewed.check();
+ await next.click();
+ await expect(program.getByLabel('Week 1 start date')).toHaveValue('2026-11-08');
+ await program.getByRole('button',{name:'Preview program and conflicts'}).click();
+ await expect(program).toContainText('2026-11-08 · Week 1 · Sunday');
+ const reopened=await open(page);
+ await expect(reopened.getByLabel('Training week starts on')).toHaveValue('6');
+ expect(await counts(page)).toEqual([0,0,0]);
+});

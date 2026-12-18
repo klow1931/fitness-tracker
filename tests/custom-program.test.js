@@ -30,7 +30,7 @@ assert.equal(p.sessions[0].exercises[0].sets.length,4);
 assert.equal(p.sessions[0].exercises[0].sets[0].weight,142.88);
 assert.equal(p.sessions[1].exercises[0].type,'cardio');
 assert.equal(p.sessions[1].exercises[0].duration,20);
-assert.throws(()=>Custom.build(savedState,{...cfg,startDate:'2026-11-03'}),/Monday/);
+assert.throws(()=>Custom.build(savedState,{...cfg,startDate:'2026-11-31'}),/valid Week 1/);
 assert.throws(()=>Custom.build(savedState,{...cfg,rows:[{week:1,day:'Monday',exercise:'Bench',sets:3,reps:5,weight:225,unit:'unknown'}]}),/unit/);
 assert.throws(()=>Custom.build(savedState,{...cfg,rows:[{week:1,day:'Monday',exercise:'Bench',sets:3,reps:5,rpe:11}]}),/RPE/);
 assert.throws(()=>Custom.save(savedState,p,{confirmed:false}),/Review/);
