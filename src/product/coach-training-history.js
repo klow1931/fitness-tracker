@@ -135,16 +135,200 @@
     if(!first)earliest.set(key,row);
     else if(first.date!==row.date&&(!pair||row.date>pair[1].date||row.date===pair[1].date&&first.date<pair[0].date))pair=[first,row];
    }
-   return {name:selection?.name||'All recorded strength work',sessions:ids.size,imported,first:day[0]||null,last:day.at(-1)||null,sets:rows.length,rpeSets:rpeRows.length,unmarked:rows.filter(x=>!x.confirmed).length,skipped,pair};
+   return {name:selection?.name||'All recorded strength work',sessions:ids.size,imported,first:day[0]||null,last:day.at(-1)||null,sets:rows.length,rpeSets:rpeRows.length,confirmedTally:stats(rows.filter(x=>x.confirmed).map(x=>({...x,weight:x.kg}))),unmarked:rows.filter(x=>!x.confirmed).length,skipped,pair};
   }
   const detail=(named.length?named:[null]).map(review),shownUnit=unit==='lb'?'lb':'kg';
   const lines=detail.map(d=>{
    if(!d.sessions)return d.name+': no matching recorded strength sets in this window.';
    const summary=d.name+': '+d.sessions+' workout(s), '+d.sets+' recorded strength set(s), '+d.rpeSets+' with RPE ('+(d.sets-d.rpeSets)+' missing), '+d.imported+' spreadsheet workout(s). Recorded dates: '+d.first+' through '+d.last+'.'+(d.unmarked?' '+d.unmarked+' set(s) had no explicit completion mark.':'');
-   if(d.pair){const [a,b]=d.pair;return summary+' Same reps and logged RPE example: '+a.date+' '+formatWeight(a.kg,shownUnit)+' → '+b.date+' '+formatWeight(b.kg,shownUnit)+' ('+a.reps+' reps @ RPE '+a.rpe+').';}
-   return summary+(named.length?' No explicitly completed, positive-load pair matched both reps and logged RPE on different days.':'');
+   const tally=d.confirmedTally, loads=' Confirmed work: '+tally.sets+' sets, '+tally.reps+' reps'+(tally.weightedSets?', '+formatWeight(tally.volumeKg,shownUnit)+' load × reps':', no loaded tonnage recorded')+'.';
+   if(d.pair){const [a,b]=d.pair;return summary+loads+' Same reps and logged RPE example: '+a.date+' '+formatWeight(a.kg,shownUnit)+' → '+b.date+' '+formatWeight(b.kg,shownUnit)+' ('+a.reps+' reps @ RPE '+a.rpe+').';}
+   return summary+loads+(named.length?' No explicitly completed, positive-load pair matched both reps and logged RPE on different days.':'');
   });
   return reply('Last '+weeks+' weeks ('+start+' through '+asOf+'). '+lines.join(' ')+' This summarizes recorded work only; missing history is not proof of inactivity, and logged comparisons are not a tested max or a new training target.',[{weeks,start,asOf,exercises:detail}]);
  }
- return {resolve,inspect,answer,answerPeriod};
+ // Tonnage is the sum of entered external load × performed reps, not a
+ // measure of exertion. Storage is kg even when the source used pounds.
+ const shift=(day,n)=>new Date(Date.parse(day+'T12:00:00Z')+n*86400000).toISOString().slice(0,10);
+ const validDay=day=>/^\d{4}-\d{2}-\d{2}$/.test(day||'')&&Number.isFinite(Date.parse(day))&&shift(day,0)===day;
+ const liftNames=['squat','bench','deadlift'];
+ const volumeWord=/\b(volume|tonnage|workload|sets and reps|sets reps|working sets per week|how many sets)\b/i;
+ const progressWord=/\b(improv\w*|progress\w*|moving forward|getting stronger|flatlin\w*|stagnat\w*|stall\w*|plateau\w*|how did)\b/i;
+ const importedWord=/\b(import(?:ed)? (?:training |workout )?(?:block|history|program|workouts?)|(?:block|history|program|workouts?) i imported|(?:last|latest) (?:screenshot|import))\b/i;
+ const followUp=q=>/^(?:what about|and (?:what about )?)\s*(?:my\s+)?([\w -]+)\??[.!]?$/i.exec(q);
+ function scopedRequest(question,history){
+  const q=clean(question), turns=(history||[]).filter(h=>h.role==='user').slice(-8).map(h=>clean(h.content));
+  const explicit=(s)=>(volumeWord.test(s)||/\b(?:add|cut|reduce|increase|keep)\b.{0,50}\bsets\b/i.test(s))&&(/\b(my|our|logged|recorded|squat|bench|deadlift|accessor\w*|last|past|weekly|review)\b/i.test(s))&&
+   !(/^(?:what (?:is|are|does)|define|explain)\b/i.test(s)&&!/\b(?:my|our|logged|recorded)\b/i.test(s));
+  const anchor=s=>explicit(s)||importedWord.test(s)&&progressWord.test(s)||
+    /\bthat block\b/i.test(s)&&progressWord.test(s)&&turns.some(t=>importedWord.test(t));
+  const f=followUp(q);
+  if(f&&!anchor(q)){
+   for(let i=turns.length-1;i>=0;i--){
+    if(Support.health(turns[i]))break;
+    if(anchor(turns[i]))return {q:turns[i],focus:f[1].trim(),imported:importedWord.test(turns[i])||/\bthat block\b/i.test(turns[i]),volume:explicit(turns[i]),follow:true};
+    if(!followUp(turns[i]))break;
+   }
+  }
+  if(!anchor(q))return null;
+  return {q,focus:q,imported:importedWord.test(q)||/\bthat block\b/i.test(q),volume:explicit(q)};
+ }
+ const stats=rows=>({
+  sets:rows.length,reps:rows.reduce((n,r)=>n+(r.reps??0),0),
+  unknownReps:rows.filter(r=>r.reps===null).length,
+  volumeKg:rows.reduce((n,r)=>n+(r.weight>0&&r.reps!=null?r.weight*r.reps:0),0),
+  weightedSets:rows.filter(r=>r.weight>0&&r.reps!=null).length,
+  rpeSets:rows.filter(r=>r.rpe!==null).length
+ });
+ function volumeDirection(earlier,recent,startRecent){
+  const leg=(rows,end)=>rows.filter(r=>r.date<end);
+  const earlySplit=earlier.length?shift(startRecent,-7):startRecent;
+  const lateSplit=shift(startRecent,7);
+  const weekly=[leg(earlier,earlySplit),earlier.filter(r=>r.date>=earlySplit),leg(recent,lateSplit),recent.filter(r=>r.date>=lateSplit)];
+  if(weekly.some(rows=>!rows.some(r=>r.rpe!==null&&r.weight>0&&r.reps!==null))||
+    recent.some(r=>r.rpe===null||r.reps===null||r.weight===null)){
+   return {direction:'insufficient',reason:'Need comparable work with actual RPE in each of four completed weeks and complete recent set evidence. Missing history is not zero.'};
+  }
+  const compare=(rows,predicate)=>new Set(rows.filter(predicate).map(r=>r.date)).size;
+  const comparable=r=>r.weight>0&&r.reps!==null&&r.rpe!==null;
+  const matches=(r,p)=>earlier.some(a=>comparable(a)&&a.reps===r.reps&&p(a,r));
+  const sameLoad=(a,b)=>Math.abs(a.weight-b.weight)<=0.5;
+  const harder=compare(recent,r=>comparable(r)&&matches(r,(a,b)=>sameLoad(a,b)&&b.rpe-a.rpe>=1)&&
+    !matches(r,(a,b)=>sameLoad(a,b)&&b.rpe-a.rpe<1));
+  const improved=compare(recent,r=>comparable(r)&&matches(r,(a,b)=>b.rpe===a.rpe&&b.weight>a.weight+0.5)&&
+    !matches(r,(a,b)=>b.rpe===a.rpe&&b.weight<a.weight-0.5));
+  const comparableDays=compare(recent,r=>comparable(r)&&matches(r,(a,b)=>sameLoad(a,b)&&Math.abs(a.rpe-b.rpe)<=0.5));
+  if(harder>=2&&recent.length>=earlier.length&&!improved)return {direction:'reduce',reason:'On multiple recent days, the same load and reps took at least one more RPE point and set count did not fall. Review removing a small amount of work if this was not a planned hard week.'};
+  if(improved>=2&&!harder)return {direction:'hold',reason:'Load improved at the same reps and logged RPE on multiple days. The current workload is producing progress; no case to add sets yet.'};
+  if(comparableDays>=2&&recent.length===earlier.length&&!harder&&!improved&&recent.every(r=>r.rpe<=7.5)&&
+     weekly.every(rows=>rows.length===weekly[0].length)&&new Set(recent.map(r=>r.date)).size===new Set(earlier.map(r=>r.date)).size)
+   return {direction:'increase',reason:'Set count and matched work were steady, with all recent sets at RPE 7.5 or lower. If recovery is good and the current phase calls for more work, trial one extra set, then reassess.'};
+  if(comparableDays>=2&&!harder&&!improved&&recent.length>=earlier.length)return {direction:'hold',reason:'Matched work and effort were broadly steady, without clear evidence to add or cut sets.'};
+  return {direction:'insufficient',reason:'The logged efforts, loads or set counts do not give a consistent signal. Keep the plan unchanged until you can compare similar sessions.'};
+ }
+ function answerVolume(state,question,{asOf,unit='kg',history=[],weekStart=globalThis.LoadnoteWeekStart?.get?.()??0}={}){
+  const request=scopedRequest(question,history);
+  if(!request||!validDay(asOf)||Support.health(question)||/\b(?:save|apply|rewrite|delete|schedule|replace)\b/i.test(question))return null;
+  const result=(text,evidence=[],followUps=[])=>({text,source:'Offline Coach · logged training volume and progress',readOnly:true,exactLoggedVolume:true,
+   evidence,intent:{topic:request.volume?'logged-volume':'imported-progress'},followUps});
+  const catalog=state.exerciseCatalog||[], mappings=Readiness.list(state.exerciseRoles||[]);
+  let workouts=Readiness.workoutsAt(state,asOf,null,true).workouts;
+  let ranges,title;
+  const specified=request.q.match(/\b(?:last|past|previous)\s+(\d{1,3})\s+weeks?\b/i);
+  const requestedWeeks=specified?Number(specified[1]):null;
+  if(requestedWeeks!==null&&(requestedWeeks<1||requestedWeeks>52))return result('Choose a volume window between 1 and 52 completed training weeks.');
+  const historical=request.imported||(requestedWeeks!==null&&requestedWeeks!==4);
+  const todayIndex=(new Date(asOf+'T12:00:00Z').getUTCDay()+6)%7;
+  const current=shift(asOf,-((todayIndex-(Number.isInteger(weekStart)&&weekStart>=0&&weekStart<7?weekStart:0)+7)%7));
+  if(request.imported){
+   const imported=workouts.filter(w=>w.historyImport?.kind==='spreadsheet'&&Number.isFinite(Date.parse(w.createdAt)));
+   const batch=imported.map(w=>w.createdAt).sort().at(-1);
+   if(!batch)return result('No dated import batch was found. Save completed workouts from the import preview, then ask about your imported block.');
+   workouts=imported.filter(w=>w.createdAt===batch);
+   ranges=[workouts[0].date,workouts.at(-1).date];
+   title='Latest saved import ('+ranges.join(' to ')+'). Only workouts in this import batch are counted.';
+  }else if(historical){
+   ranges=[shift(current,-7*requestedWeeks),shift(current,-1)];
+   title='Last '+requestedWeeks+' completed training weeks ('+ranges.join(' to ')+').';
+  }else{
+   ranges=[shift(current,-28),shift(current,-15),shift(current,-14),shift(current,-1)];
+   title='Completed training weeks: '+ranges[0]+' to '+ranges[1]+' vs. '+ranges[2]+' to '+ranges[3]+'. The current partial week is excluded.';
+  }
+  const keyOf=e=>e?.id!=null?String(e.id):null;
+  const named=matches(state,request.focus).filter((row,_,all)=>!all.some(other=>other!==row&&normalize(other.name)!==normalize(row.name)&&phrase(other.name,row.name)));
+  const groups=new Map();
+  const roleById=new Map(mappings.map(r=>[String(r.exerciseId),r]));
+  const eligible=w=>w.date>=ranges[0]&&w.date<=ranges.at(-1);
+  for(const w of workouts.filter(eligible))for(const e of w.exercises||[]){
+   if(!e||['cardio','practice'].includes(e.type)||e.trackBy==='duration')continue;
+   const owners=catalog.filter(c=>[c.name,...(c.aliases||[])].some(n=>normalize(n)===normalize(e.name)));
+   const id=e.exerciseId!=null?String(e.exerciseId):owners.length===1?keyOf(owners[0]):null;
+   const name=catalog.find(c=>keyOf(c)===id)?.name||clean(e.name);
+   if(!name)continue;
+   const key=id?'id:'+id:'label:'+normalize(name),role=roleById.get(id);
+   const suggested=Readiness.suggestion(name);
+   const group=groups.get(key)||{id,name,role:role||suggested,mapped:!!role,ambiguous:id===null&&owners.length>1,rows:[],unmarked:0};
+   for(const s of e.sets||[]){
+    if(!done(s))continue;
+    if(s.done!==true&&s.completed!==true)group.unmarked++;
+    const numeric=(v)=>v==null||v===''||typeof v==='boolean'||!Number.isFinite(Number(v))?null:Number(v);
+    const reps=numeric(s.reps),weight=numeric(s.weight),rpe=numeric(s.rpe);
+    if(reps===null&&weight===null)continue;
+    group.rows.push({date:w.date,reps:Number.isInteger(reps)&&reps>0?reps:null,weight:weight!==null&&weight>=0?weight:null,rpe:rpe!==null&&rpe>=1&&rpe<=10?rpe:null});
+   }
+   groups.set(key,group);
+  }
+  const entries=[...groups.values()], access=entries.filter(e=>!e.ambiguous&&(!e.role||['supplemental','assistance','isolation-rehab'].includes(e.role.role)));
+  const specificLifts=liftNames.filter(l=>new RegExp('\\b'+l+'\\b','i').test(request.focus));
+  const accessories=/\baccessor\w*\b/i.test(request.focus),scopeAll=request.volume&&!accessories&&!specificLifts.length&&!named.length;
+  const selected=[];
+  if(!named.length&&specificLifts.length&&/\b(?:front|pause[d]?|incline|decline|sumo|conventional|romanian|dumbbell|safety bar|close grip|box)\b/i.test(request.focus))
+   return result(title+' Use the exact saved exercise name for that variation. I will not substitute a competition lift.');
+  if(named.length)for(const n of named){
+   const entry=entries.find(e=>e.id===keyOf(n));
+   if(entry)selected.push(entry);
+   else selected.push({name:n.name,rows:[],unmarked:0});
+  }
+  const main=scopeAll?liftNames:specificLifts.filter(l=>!named.some(n=>phrase(n.name,l)));
+  for(const lift of main){
+   const mapped=mappings.filter(r=>r.role==='competition'&&r.competitionLift===lift);
+   const candidates=entries.filter(e=>!e.ambiguous&&e.role?.role==='competition'&&e.role.competitionLift===lift&&
+    (mapped.length?mapped.some(m=>String(m.exerciseId)===e.id):!e.mapped));
+   if(mapped.length>1||candidates.length>1)selected.push({name:lift,rows:[],unmarked:0,clarify:'Multiple distinct exercises matched. Name the exact lift or confirm its competition mapping.'});
+   else selected.push(candidates[0]||{name:lift,rows:[],unmarked:0});
+  }
+  if(accessories||scopeAll){
+   selected.push({name:'All accessory work',aggregate:true,rows:access.flatMap(e=>e.rows),unmarked:access.reduce((n,e)=>n+e.unmarked,0)});
+   selected.push(...access.filter(e=>!selected.includes(e)).sort((a,b)=>b.rows.length-a.rows.length||a.name.localeCompare(b.name)).slice(0,10));
+  }
+  if(scopeAll){
+   const variations=entries.filter(e=>e.role?.role==='close-variation');
+   if(variations.length)selected.push({name:'Close lift variations (separate)',aggregate:true,rows:variations.flatMap(e=>e.rows),unmarked:variations.reduce((n,e)=>n+e.unmarked,0)});
+  }
+  if(!selected.length)return result(title+' Name the exercise you want to review, or ask for squat, bench, deadlift or accessory volume.');
+  const shownUnit=unit==='lb'?'lb':'kg',fmt=x=>Number((x*(shownUnit==='lb'?2.2046226218:1)).toFixed(1)).toLocaleString('en-US')+' '+shownUnit;
+  const tally=s=>s.sets+' sets / '+s.reps+(s.unknownReps?' known':'')+' reps / '+(s.weightedSets?fmt(s.volumeKg)+' load × reps':'no loaded tonnage recorded')+
+   (s.sets-s.weightedSets?' ('+(s.sets-s.weightedSets)+' sets without calculable external tonnage)':'');
+  const lines=[title],evidence=[];
+  for(const e of [...new Set(selected)]){
+   if(e.clarify||!e.rows.length){
+    lines.push(e.name+': '+(e.clarify||'No confirmed working sets in this window.' )+(e.unmarked?' '+e.unmarked+' saved set(s) did not retain a completion flag.':''));
+    continue;
+   }
+   const total=stats(e.rows);
+   const unknown=e.rows.length-total.rpeSets, note=(unknown?' '+unknown+' set(s) missing actual RPE.':'')+(e.unmarked?' '+e.unmarked+' saved set(s) did not retain a completion flag.':'');
+   if(historical){
+    let matched=null,sameReps=null;
+    if(!e.aggregate){
+     const byRep=new Map(),byEffort=new Map();
+     for(const row of e.rows)if(row.weight>0&&row.reps!==null){
+      const earlier=byRep.get(row.reps);
+      if(earlier&&earlier.date<row.date)sameReps=[earlier,row];
+      else if(!earlier)byRep.set(row.reps,row);
+      if(row.rpe!==null){
+       const key=row.reps+':'+row.rpe, first=byEffort.get(key);
+       if(first&&first.date<row.date&&(!matched||row.date>=matched[1].date))matched=[first,row];
+       else if(!first)byEffort.set(key,row);
+      }
+     }
+    }
+    const pair=matched||sameReps;
+    lines.push(e.name+': '+tally(total)+'.'+note+(pair?' '+pair[0].date+' '+fmt(pair[0].weight)+' → '+pair[1].date+' '+fmt(pair[1].weight)+' for '+pair[0].reps+' reps'+
+      (matched?' at the same logged RPE '+pair[0].rpe+'. '+(pair[1].weight>pair[0].weight?'Logged performance improved in this comparison.':'This comparison does not show a heavier load.'):'; effort did not match or was missing, so no like-for-like trend is established.'):' No like-for-like performance pair in this window.'));
+    evidence.push({name:e.name,total,matched,sameReps});
+   }else{
+    const earlier=e.rows.filter(r=>r.date<ranges[2]),recent=e.rows.filter(r=>r.date>=ranges[2]);
+    const prior=stats(earlier),latest=stats(recent);
+    const decision=e.aggregate?null:volumeDirection(earlier,recent,ranges[2]);
+    lines.push(e.name+': '+tally(prior)+' → '+tally(latest)+'.'+note+
+      (decision?' '+({reduce:'Consider reducing',hold:'Keep the same',increase:'Consider increasing',insufficient:'Not enough evidence'}[decision.direction])+': '+decision.reason:' Decide per exercise, not from the combined tonnage.'));
+    evidence.push({name:e.name,prior,latest,decision});
+   }
+  }
+  if(access.length>10&&(accessories||scopeAll))lines.push('Accessory total includes all '+access.length+' exercises; the ten with most logged sets are listed. Ask by exercise name for the rest.');
+  if(entries.some(e=>e.ambiguous))lines.push('Ambiguous exercise names were excluded; resolve them in Exercises.');
+  lines.push(historical?'This is a historical comparison, not a current volume recommendation. No workout or program changed.':'Recommendations use logged sets, comparable work and actual effort, not tonnage alone. Check recovery and planned deloads, tapers or peaks before adjusting. No workout or program changed.');
+  return result(lines.join('\n\n'),[{ranges,unit:shownUnit,exercises:evidence}],request.imported?['What about bench?','What about deadlift?']:['What about accessories?','What about squat?']);
+ }
+ return {resolve,inspect,answer,answerPeriod,answerVolume};
 });

@@ -187,6 +187,7 @@
  }
  function attachReply(message,reply,question){
   for(const host of [message,message?.fullView]){
+   if(host&&reply?.exactLoggedVolume)host.style.whiteSpace='pre-line';
    if(host&&reply?.clarity&&reply?.readOnly!==false){
     const c=reply.clarity;if(['happened','meaning','next'].every(key=>typeof c[key]==='string'&&c[key].trim())){
      host.replaceChildren();const box=document.createElement('div');box.className='cc-clarity';
@@ -315,7 +316,7 @@
   let modelUnavailable=false;
   // An optional on-device model must never prevent a deterministic reply.
   // Keep local conversation consent selected during a model failure.
-  if(localMode&&!toolReply&&!local?.planning&&!local?.applicationReview&&local?.source!=='Shared coaching · approved memories'&&!local?.liveDraftReview&&!local?.liveSavedHistoryBridge&&ai.eligible?.(text,local,history)!==false){
+  if(localMode&&!toolReply&&!local?.exactLoggedVolume&&!local?.planning&&!local?.applicationReview&&local?.source!=='Shared coaching · approved memories'&&!local?.liveDraftReview&&!local?.liveSavedHistoryBridge&&ai.eligible?.(text,local,history)!==false){
    try{
     const resolved=window.LoadnoteCoachingLibrary?.query(text,history)||text,cards=window.LoadnoteCoachingLibrary?.retrieve(resolved)||[];
     const context=window.LoadnoteLocalCoachContext?.build(data,{asOf:today(),live,unit:currentUnit()});

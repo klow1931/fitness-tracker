@@ -1,0 +1,9 @@
+# Loadnote v7.18.5 — Offline Coach volume and imported progress
+
+Version 7.18.5 · unsigned native build 40216. Previous release: 7.18.4.
+
+- In Coach, ask “Review my weekly training volume” for two successive two-week windows aligned to your preferred training week. The partial current week is excluded. Review competition squat, bench and deadlift separately from related variations, plus a combined accessory subtotal and per-exercise totals. Ask about any saved accessory by name.
+- Volume includes saved working sets and recorded reps. External tonnage is recorded loads × reps, converted from stored kg to the display unit; warm-ups, explicitly incomplete entries and timed work do not count. Saved sets without a retained completion flag are counted and disclosed; unsaved drafts are not used. Unloaded sets can contribute reps, not external tonnage. A missing week or missing actual RPE is not zero.
+- Per-exercise suggestions consider comparable reps, loads, logged effort and set counts. They can suggest considering a reduction, holding, or testing a small increase, or report insufficient evidence. These are conservative rules, not a validated optimal training dose or a measure of recovery. They never change a workout or program.
+- “Did my squat improve in my imported block?” reviews the latest saved workout import batch by its original dates. “What about bench?” keeps that scope until the topic changes. Coach separates heavier equal-rep work from same-rep, same-effort performance, does not guess missing RPE, and keeps old imports out of current-week recommendations unless their original dates fall in the compared weeks.
+- No model, network or extra download is needed. Unit regression uses synthetic imports and covers all recommendation outcomes; cached mobile browser coverage exercises the Coach entry point. Physical-device airplane-mode validation is a separate release check.

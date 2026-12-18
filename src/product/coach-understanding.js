@@ -5,6 +5,12 @@
  function classify(question){
   const raw=String(question??'');
   if(Support.health(raw)||Support.kind(raw)==='urgent-support')return {intent:'safety',accepted:false,reason:'safety'};
+  // Bounded first-person competition-lift phrasing, not general text rewriting.
+  const simple=raw.trim().replace(/[?.!]+$/,'');
+  if(/^(?:is|are) my (?:squat|bench|deadlift)(?: numbers)? (?:moving forward|improving|getting better)$/i.test(simple))
+   return {intent:'progress',accepted:true,reason:'explicit-progress-question'};
+  if(/^my (?:squat|bench|deadlift)(?: (?:improvement|progress|numbers))? (?:has |have |seems? to be )?(?:flatlined|flatlining|stagnated|stagnating)$/i.test(simple))
+   return {intent:'plateau',accepted:true,reason:'explicit-stagnation-report'};
   const terms=F.features(raw),known=terms.filter(t=>index.has(t)),unigrams=F.words(raw),coverage=unigrams.length?unigrams.filter(t=>index.has(t)).length/unigrams.length:0;
   const scores=Object.entries(Model.weights).map(([intent,w])=>({intent,score:known.reduce((s,f)=>s+w[index.get(f)],0)})).sort((a,b)=>b.score-a.score);
   const first=scores[0],margin=first.score-scores[1].score;
@@ -19,7 +25,7 @@
   if(!hint.accepted||q.length>160||/\d|\b(?:and|but|or|no|not|never|cannot|\w+n't|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|hundred|thousand|save|build|create|draft|change|increase|decrease|replace|swap|delete|cancel|remember|incline|decline|dumbbell|pause|paused|front|safety|romanian|sumo|overhead|timer|remaining|left|current|target|prescribed|today)\b/i.test(q))return {question:q,hint,changed:false};
   // Unknown lift qualifiers can name an unrecognized variation. Statistical
   // coverage is insufficient authority to erase them from an exercise query.
-  if(lifts.length&&F.words(q).some(w=>!index.has(w)&&w!=='competition'))return {question:q,hint,changed:false};
+  if(hint.reason==='supported-language'&&lifts.length&&F.words(q).some(w=>!index.has(w)&&w!=='competition'))return {question:q,hint,changed:false};
   let canonical=null;
   // A plateau route must retain an actual stagnation report. Word overlap
   // with a negated training example must not turn improvement into a stall.

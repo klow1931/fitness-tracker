@@ -1,3 +1,7 @@
+# v7.18.5 — Offline Coach volume and imported progress
+
+See [7.18.5](docs/releases-v7.18.5.md) for behavior and validation.
+
 # v7.18.4 — Import past training from a screenshot
 
 See [7.18.4](docs/releases-v7.18.4.md) for behavior and validation.
