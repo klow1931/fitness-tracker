@@ -268,9 +268,14 @@ test('keeps Sunday as Day 1 through program preview and remembers the choice',as
  await reviewed.check();
  await next.click();
  await expect(program.getByLabel('Week 1 start date')).toHaveValue('2026-11-08');
- await program.getByRole('button',{name:'Preview program and conflicts'}).click();
- await expect(program).toContainText('2026-11-08 · Week 1 · Sunday');
+ await program.getByRole('button',{name:/Preview week one/}).click();
+ const sessions=program.locator('#custom-preview-result');
+ await expect(sessions.getByText('2026-11-08 · Week 1 · Sunday',{exact:true})).toBeVisible();
+ await expect(sessions.getByText('2026-11-10 · Week 1 · Tuesday',{exact:true})).toBeVisible();
+ await expect(sessions).toContainText('2026-11-15 · Week 2 · Sunday');
+ await program.getByLabel('Week 1 start date').fill('2026-11-02');
  const reopened=await open(page);
+ await reopened.getByLabel('Screenshot layout').selectOption('grid');
  await expect(reopened.getByLabel('Training week starts on')).toHaveValue('6');
  expect(await counts(page)).toEqual([0,0,0]);
 });
