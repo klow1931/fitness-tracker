@@ -114,7 +114,7 @@
   }
   ctx.putImageData(pixels,0,0);return {canvas,geometry,tiles};
  }
- function add(target,mode,receive){
+ function add(target,mode,receive,{initialWeekday}={}){
   const launcher=document.createElement('button');
   launcher.type='button';launcher.className='btn-secondary';launcher.textContent='Import from screenshot';
   target.after(launcher);
@@ -134,13 +134,22 @@
    file.closest('label').before(layout);
    const selector=layout.querySelector('select'),format=window.LoadnoteScreenshotImport;
    const grid=document.createElement('section');grid.hidden=true;
-   grid.innerHTML='<p class="more-hint">Include all Week and Day headings. Review the recognized grid against the original. Use tabs or | to keep cells separate; don’t remove delimiters for empty weeks.</p><label>Review spreadsheet grid<textarea class="input" rows="7" maxlength="16000" wrap="off" spellcheck="false"></textarea></label><label>Training weekdays in Day order<input class="input" placeholder="Mon,Tue,Thu,Fri,Sat"></label><label>Default load unit<select class="input"><option value="">Choose lb or kg</option><option>lb</option><option>kg</option></select></label><button class="btn-secondary" type="button">Preview spreadsheet</button><div aria-live="polite"></div>';
+   grid.innerHTML='<p class="more-hint">Include all Week and Day headings. Review the recognized grid against the original. Use tabs or | to keep cells separate; don’t remove delimiters for empty weeks.</p><label>Review spreadsheet grid<textarea class="input" rows="7" maxlength="16000" wrap="off" spellcheck="false"></textarea></label><label>Training week starts on<select class="input" data-week-start></select></label><label>Training weekdays in Day order<input class="input" placeholder="Mon,Tue,Thu,Fri,Sat"></label><label>Default load unit<select class="input"><option value="">Choose lb or kg</option><option>lb</option><option>kg</option></select></label><button class="btn-secondary" type="button">Preview spreadsheet</button><div aria-live="polite"></div>';
    draft.closest('label').after(grid);
-   const input=grid.querySelector('textarea'),days=grid.querySelector('input'),unit=grid.querySelector('select'),gridButton=grid.querySelector('button'),review=grid.querySelector('div');
+   const input=grid.querySelector('textarea'),days=grid.querySelector('input'),unit=grid.querySelector('select:not([data-week-start])'),weekDay=grid.querySelector('[data-week-start]'),gridButton=grid.querySelector('button'),review=grid.querySelector('div');
+   const prefKey='loadnote-screenshot-week-start';
+   let remembered=null;
+   try{remembered=localStorage.getItem(prefKey);}catch{}
+   weekDay.innerHTML=format.fullDays.map((name,i)=>'<option value="'+i+'">'+name+'</option>').join('');
+   weekDay.value=String(remembered!==null&&/^[0-6]$/.test(remembered)?Number(remembered):initialWeekday?.()??0);
    const options=document.createElement('div');
-   options.innerHTML=mode==='history'?'<label>Monday of Week 1<input class="input" type="date"></label><label><input type="checkbox"> For weight-only sets, I performed the prescribed reps.</label><p class="more-hint">Time-only holds are treated as unweighted. “Yes” and blank cells don’t establish actual sets or minutes.</p>':'<p class="more-hint">Program mode treats supported week entries as targets for a new plan. Use Workout History if these are past results.</p>';
+   options.innerHTML=mode==='history'?'<label><span data-start-label></span><input class="input" type="date"></label><label><input type="checkbox"> For weight-only sets, I performed the prescribed reps.</label><p class="more-hint">Time-only holds are treated as unweighted. “Yes” and blank cells don’t establish actual sets or minutes.</p>':'<p class="more-hint">Program mode treats supported week entries as targets. The draft starts on the chosen weekday on or after its current start date. Review the date in Program Studio before scheduling. Use Workout History for past results.</p>';
    gridButton.before(options);
    const start=options.querySelector('input[type=date]'),assume=options.querySelector('input[type=checkbox]');
+   const startLabel=options.querySelector('[data-start-label]');
+   const labelWeekStart=()=>{if(startLabel)startLabel.textContent=format.fullDays[Number(weekDay.value)]+' of Week 1';};
+   weekDay.addEventListener('input',labelWeekStart);
+   labelWeekStart();
    const help=dialog.querySelector('[data-example]');
    let worker=null,token=0,busy=false,gridValue='',currentImage=null,gridMode=false;
    function showLayout(isGrid){
@@ -182,7 +191,7 @@
    gridButton.onclick=()=>{
     invalidate();
     try{
-     const result=format.convertGrid(input.value,mode,{weekStart:start?.value,dayMap:days.value,unit:unit.value,useScheme:assume?.checked});
+     const result=format.convertGrid(input.value,mode,{weekStart:start?.value,dayMap:days.value,unit:unit.value,useScheme:assume?.checked,weekStartsOn:Number(weekDay.value)});
      gridValue=result.value;
      const summary=document.createElement('p');
      summary.textContent=result.count?result.count+(result.count===1?' import row across ':' import rows across ')+result.groups.length+(result.groups.length===1?' session.':' sessions.')+' Open sessions to check the values.':'No importable entries yet. Check the grid and the flagged cells.';
@@ -287,7 +296,7 @@
    }
    submit.onclick=()=>{
     if(submit.disabled)return;
-    try{const value=gridMode?gridValue:format.prepare(draft.value,mode);receive(value);dialog.close();}
+    try{const value=gridMode?gridValue:format.prepare(draft.value,mode);receive(value,gridMode?{weekStartsOn:Number(weekDay.value)}:undefined);if(gridMode){try{localStorage.setItem(prefKey,weekDay.value);}catch{}}dialog.close();}
     catch(e){error.textContent=e.message;}
    };
    document.body.append(dialog);dialog.showModal();file.focus();

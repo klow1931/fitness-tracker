@@ -7,7 +7,7 @@
  const copy=x=>JSON.parse(JSON.stringify(x));
  const iso=x=>typeof x==='string'&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString()===x;
  const day=x=>Schedule.date(x);
- const monday=x=>day(x)&&new Date(x+'T12:00:00Z').getUTCDay()===1;
+ const startWeekday=x=>(new Date(x+'T12:00:00Z').getUTCDay()+6)%7;
  const move=(d,n)=>{const x=new Date(d+'T12:00:00Z');x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10);};
  const dayNames=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
  const REASONS={recovery:'Fatigue or recovery',performance:'Training performance',schedule:'Time or scheduling',equipment:'Equipment or access',preference:'Personal preference',coaching:'Coach or programming review',other:'Other'};
@@ -59,7 +59,7 @@
  function config(raw){
    const name=String(raw?.name||'').trim(),weeks=number(raw?.weeks,'Program length',{min:1,max:52,integer:true}),startDate=raw?.startDate;
    if(!name||name.length>120)throw Error('Enter a program name (up to 120 characters)');
-   if(!monday(startDate))throw Error('Choose a Monday as the first program week start');
+   if(!day(startDate))throw Error('Choose a valid Week 1 start date');
    return {name,weeks,startDate};
  }
  function normalizeRows(rows,unit,weeks){
@@ -72,7 +72,7 @@
  }
  function build(state,raw){
    const cfg=config(raw),entries=normalizeRows(raw.rows,raw.unit,cfg.weeks),groups=new Map(),warnings=[];
-   for(const entry of entries){const key=entry.week+':'+entry.weekday;const group=groups.get(key)||{key:'w'+entry.week+'d'+entry.weekday,week:entry.week,weekday:entry.weekday,date:move(cfg.startDate,(entry.week-1)*7+entry.weekday),name:'Week '+entry.week+' · '+dayNames[entry.weekday],exercises:[]};
+   for(const entry of entries){const key=entry.week+':'+entry.weekday;const group=groups.get(key)||{key:'w'+entry.week+'d'+entry.weekday,week:entry.week,weekday:entry.weekday,date:move(cfg.startDate,(entry.week-1)*7+(entry.weekday-startWeekday(cfg.startDate)+7)%7),name:'Week '+entry.week+' · '+dayNames[entry.weekday],exercises:[]};
      const catalog=Integrity.resolveExercise(state.exerciseCatalog||[],entry.name);
      const target={name:entry.name,exerciseId:catalog?.id||null,type:entry.type,notes:entry.notes};
      if(entry.type==='cardio')target.duration=entry.minutes;

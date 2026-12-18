@@ -179,7 +179,7 @@
   const reps=groups.flatMap(g=>Array(Number(g[1])).fill(g[2]));
   return reps.length<=24?reps:[];
  }
- function convertGrid(value,mode,{weekStart='',dayMap='',unit='',useScheme=false}={}){
+ function convertGrid(value,mode,{weekStart='',dayMap='',unit='',useScheme=false,weekStartsOn=0}={}){
   if(!['history','program'].includes(mode))throw Error('Choose Program or Workout History.');
   if(!['lb','kg'].includes(unit))throw Error('Choose the default load unit; explicit units in cells take precedence.');
   const {head,rows,rowLines}=gridRows(value);
@@ -189,19 +189,21 @@
   if(map.length!==maxDay)throw Error('Training weekdays: enter '+maxDay+' weekdays, one for each Day. Found '+map.length+'.');
   const badDay=map.findIndex(d=>d<0);
   if(badDay!==-1)throw Error('Training weekdays: Day '+(badDay+1)+' needs a weekday such as Mon, Tue, or Sun.');
-  const badOrder=map.findIndex((d,i)=>i&&d<=map[i-1]);
-  if(badOrder!==-1)throw Error('Training weekdays: Day '+(badOrder+1)+' ('+fullDays[map[badOrder]]+') must come after Day '+badOrder+' ('+fullDays[map[badOrder-1]]+') in a Monday–Sunday week. Check the Day mapping before continuing.');
+  if(!Number.isInteger(weekStartsOn)||weekStartsOn<0||weekStartsOn>6)throw Error('Choose a valid training week start.');
+  const offsets=map.map(d=>(d-weekStartsOn+7)%7);
+  const badOrder=offsets.findIndex((d,i)=>i&&d<=offsets[i-1]);
+  if(badOrder!==-1)throw Error('Training weekdays: Day '+(badOrder+1)+' ('+fullDays[map[badOrder]]+') must come after Day '+badOrder+' ('+fullDays[map[badOrder-1]]+') in a '+fullDays[weekStartsOn]+'–'+fullDays[(weekStartsOn+6)%7]+' week. Check the training week start and Day mapping.');
   let start;
   if(mode==='history'){
    start=new Date(weekStart+'T12:00:00Z');
-   if(!/^\d{4}-\d{2}-\d{2}$/.test(weekStart)||!Number.isFinite(+start)||start.toISOString().slice(0,10)!==weekStart||start.getUTCDay()!==1)throw Error('Enter the Monday date of Week 1.');
+   if(!/^\d{4}-\d{2}-\d{2}$/.test(weekStart)||!Number.isFinite(+start)||start.toISOString().slice(0,10)!==weekStart||(start.getUTCDay()+6)%7!==weekStartsOn)throw Error('Enter the '+fullDays[weekStartsOn]+' date of Week 1.');
   }
   const fields=mode==='history'?['Date','Exercise','Actual reps','Actual weight','Unit','Actual RPE','Type','Actual hold sec','Cardio minutes']:['Week','Day','Exercise','Sets','Reps','Weight','Unit','RPE','Type','Minutes'];
   const results=[],groups=[],warnings=[],issues=[];
   for(let w=0;w<head.length-4;w++){
    for(let day=1;day<=maxDay;day++){
     const weekday=map[day-1];
-    const date=start?new Date(+start+((w*7+weekday)*86400000)).toISOString().slice(0,10):'';
+    const date=start?new Date(+start+((w*7+offsets[day-1])*86400000)).toISOString().slice(0,10):'';
     const group={label:'Week '+(w+1)+' · Day '+day+' · '+fullDays[weekday]+(date?' · '+date:''),lines:[]};
     const names=new Set();
     for(const row of rows.filter(r=>Number(r[0])===day)){
@@ -267,5 +269,5 @@
   if(results.length>(mode==='history'?3000:1500))throw Error('Too many sets. Import a smaller grid at a time.');
   return {value:results.length?csv([fields,...results]):'',count:results.length,groups,warnings,issues};
  }
- return {prepare,maxText,readGrid,readGridTiles,gridTemplate,gridText,convertGrid};
+ return {prepare,maxText,readGrid,readGridTiles,gridTemplate,gridText,convertGrid,fullDays:Object.freeze(fullDays)};
 });
