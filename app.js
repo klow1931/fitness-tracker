@@ -698,13 +698,10 @@
       if (!grid || !label) return;
       const week = window.LoadnoteWeekStart;
       const weekStart = week?.get() ?? 0;
-      const header = grid.previousElementSibling;
+      const header = document.querySelector('#panel-calendar .calendar-weekdays');
       if (header?.classList.contains('calendar-weekdays')) {
         const names = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
         [...header.children].forEach((cell, i) => { cell.textContent = names[(i + weekStart) % 7]; });
-        if (week && !document.getElementById('calendar-week-start')) {
-          header.before(week.renderPicker({id:'calendar-week-start'}));
-        }
       }
 
       const year = calCursor.getFullYear();

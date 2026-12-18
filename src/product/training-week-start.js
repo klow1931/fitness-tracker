@@ -41,7 +41,7 @@
  }
  function renderPicker({id,label='Training week starts on',onChange}={}){
   const doc=root.document,field=doc.createElement('div'),caption=doc.createElement('label'),select=doc.createElement('select'),status=doc.createElement('p');
-  field.className='training-week-picker';caption.textContent=label+' ';
+  field.className='training-week-picker';caption.textContent=label;caption.htmlFor=id;
   select.id=id;select.className='input';select.dataset.trainingWeekPreference='';
   days.forEach((name,i)=>select.append(new root.Option(name,String(i))));
   select.value=String(get());
@@ -51,12 +51,13 @@
    status.textContent=saved?'':'Changed for this session. This browser could not remember it.';
    onChange?.(get());
   });
-  caption.append(select);field.append(caption,status);
+  field.append(caption,select,status);
   return field;
  }
  if(root){
   root.addEventListener?.('storage',event=>{if(event.key!==key)return;current=null;announce();});
   root.document.addEventListener('DOMContentLoaded',()=>{
+   root.document.getElementById('calendar-week-start-slot')?.append(renderPicker({id:'calendar-week-start'}));
    root.document.getElementById('tools-week-start')?.append(renderPicker({id:'device-week-start'}));
   });
  }
