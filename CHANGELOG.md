@@ -1,3 +1,7 @@
+# v7.18.3 — One training week preference
+
+See [7.18.3](docs/releases-v7.18.3.md) for behavior and validation.
+
 # v7.18.2 — Flexible training week starts
 
 See [7.18.2](docs/releases-v7.18.2.md) for behavior and validation.

@@ -61,3 +61,22 @@ test('meet profile uses one guided meet-prep path and treats profile event date 
   await expect(page.locator('#phase-squat-tm')).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
 });
+
+test('program designer uses the shared Sunday anchor for a new standalone plan',async({page})=>{
+  await page.locator('#programming-workspace-primary').click();
+  const dialog=page.locator('#phase-dialog');
+  await dialog.locator('[data-wizard-toggle]').click();
+  await dialog.locator('#phase-start').fill('2026-10-03');
+  await dialog.getByLabel('Training week starts on').selectOption({label:'Sunday'});
+  await expect(dialog.locator('#phase-start')).toHaveValue('2026-10-04');
+  await expect(dialog.locator('#phase-start-hint')).toContainText('Sunday');
+  await dialog.locator('#phase-start').fill('2026-10-10');
+  for(const [i,lift] of ['squat','bench','deadlift'].entries()){
+    await dialog.locator('.phase-lift > summary').nth(i).click();
+    await dialog.locator('#phase-'+lift+'-tm').fill(String([160,120,220][i]));
+  }
+  await dialog.locator('button[type="submit"]').click();
+  await expect(dialog.locator('#phase-start')).toHaveValue('2026-10-11');
+  await expect(dialog.locator('#phase-preview')).toContainText('Review the complete sequence');
+  await expect(dialog.locator('#phase-error')).toBeEmpty();
+});

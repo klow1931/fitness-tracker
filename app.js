@@ -696,15 +696,20 @@
       const grid = document.getElementById('calendar-grid');
       const label = document.getElementById('cal-month-label');
       if (!grid || !label) return;
+      const week = window.LoadnoteWeekStart;
+      const weekStart = week?.get() ?? 0;
+      const header = document.querySelector('#panel-calendar .calendar-weekdays');
+      if (header?.classList.contains('calendar-weekdays')) {
+        const names = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+        [...header.children].forEach((cell, i) => { cell.textContent = names[(i + weekStart) % 7]; });
+      }
 
       const year = calCursor.getFullYear();
       const month = calCursor.getMonth();
       label.textContent = calCursor.toLocaleString(undefined, { month: 'long', year: 'numeric' });
 
-      // Monday-start grid
       const first = new Date(year, month, 1);
-      let startDow = first.getDay(); // 0 Sun
-      startDow = startDow === 0 ? 6 : startDow - 1; // Mon=0
+      const startDow = (first.getDay() + 13 - weekStart) % 7;
       const start = new Date(year, month, 1 - startDow);
       const byDate = workoutsByDateMap();
       const restSet = new Set(data.restDays || []);
@@ -748,6 +753,11 @@
       grid.innerHTML = html;
       if (calSelectedDate) showCalDayDetail(calSelectedDate);
     }
+
+    window.addEventListener?.('loadnote-training-week-start', () => {
+      invalidateViews();
+      if (LoadnoteNavigation.active === 'calendar') renderCalendar();
+    });
 
     function selectCalDay(iso) {
       calSelectedDate = iso;

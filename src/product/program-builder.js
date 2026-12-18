@@ -2,9 +2,10 @@
  'use strict';
  const clone=x=>JSON.parse(JSON.stringify(x)),stamp=s=>typeof s==='string'&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString()===s;
  const structures={return:{label:'Return / base · 3 days',days:3,split:[['squat','bench'],['deadlift','bench'],['squat','bench']],percent:[.65,.675,.70,.60],rpe:[6,6.5,7,6]},strength:{label:'Strength · 4 days',days:4,split:[['squat','deadlift'],['bench'],['deadlift','squat'],['bench']],percent:[.70,.725,.75,.60],rpe:[7,7.5,8,6]}};
+ const offset=(start,day)=>(day+8-new Date(start+'T12:00:00Z').getUTCDay())%7;
  const move=(day,n)=>{const d=new Date(day+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
  function config(v){
-  if(!v||v.version!==1||!Object.hasOwn(structures,v.structure)||!Schedule.date(v.startDate)||new Date(v.startDate+'T12:00:00Z').getUTCDay()!==1)throw Error('Choose a structure and a Monday start date');
+  if(!v||v.version!==1||!Object.hasOwn(structures,v.structure)||!Schedule.date(v.startDate))throw Error('Choose a structure and a valid start date');
   if(typeof v.name!=='string'||!v.name.trim()||v.name.length>120||!Array.isArray(v.days)||v.days.length!==structures[v.structure].days||v.days.some(d=>!Number.isInteger(d)||d<0||d>6)||new Set(v.days).size!==v.days.length)throw Error('Choose a name and the required distinct training days');
   if(!Number.isInteger(v.sets)||v.sets<2||v.sets>4||!Number.isInteger(v.sessionMinutes)||v.sessionMinutes<30||v.sessionMinutes>240)throw Error('Use 2–4 working sets and 30–240 available minutes');
   if(v.equipmentConfirmed!==true)throw Error('Confirm access to a barbell, plates, rack and bench');
@@ -12,7 +13,7 @@
   const lifts={};for(const lift of ['squat','bench','deadlift']){const x=v.lifts?.[lift];if(!x||typeof x.exerciseId!=='string'||!x.exerciseId||typeof x.name!=='string'||!x.name.trim()||x.name.length>160||typeof x.trainingMaxKg!=='number'||!Number.isFinite(x.trainingMaxKg)||x.trainingMaxKg<10||x.trainingMaxKg>1000)throw Error('Confirm all three lift identities and positive training maxes (10–1000 kg)');lifts[lift]={exerciseId:x.exerciseId,name:x.name.trim(),trainingMaxKg:x.trainingMaxKg};}
   if(new Set(Object.values(lifts).map(x=>x.exerciseId)).size!==3)throw Error('Each competition lift needs its own exercise identity');
   const accessories=Accessories.normalize(v.accessories,v.days,Object.values(lifts).map(e=>e.exerciseId));
-  return {...(accessories.length?{accessories}:{}),version:1,name:v.name.trim(),structure:v.structure,startDate:v.startDate,days:[...v.days].sort((a,b)=>a-b),sets:v.sets,sessionMinutes:v.sessionMinutes,equipmentConfirmed:true,incrementKg:v.incrementKg,lifts};
+  return {...(accessories.length?{accessories}:{}),version:1,name:v.name.trim(),structure:v.structure,startDate:v.startDate,days:[...v.days].sort((a,b)=>offset(v.startDate,a)-offset(v.startDate,b)),sets:v.sets,sessionMinutes:v.sessionMinutes,equipmentConfirmed:true,incrementKg:v.incrementKg,lifts};
  }
  function build(raw){const c=config(raw),s=structures[c.structure],sessions=[];
   for(let w=0;w<4;w++)for(let d=0;d<s.days;d++){
@@ -22,10 +23,11 @@
     return {lift,exerciseId:c.lifts[lift].exerciseId,name:c.lifts[lift].name,type:'strength',trackBy:'reps',percentOfTrainingMax:Math.round(pct*1000)/10,sets:Array.from({length:sets},()=>({weight:Math.round(weight*100)/100,reps:deload||w===2?3:5,targetRpe:s.rpe[w]-(lighter&&!deload?.5:0)}))};});
    const extra=Accessories.exercises(c.accessories||[],c.days[d],deload?'deload':c.structure==='return'?'accumulation':'strength');
    const estimatedMinutes=15+exercises.reduce((n,e)=>n+e.sets.length*5,0)+Accessories.minutes(extra);exercises.push(...extra);if(estimatedMinutes>c.sessionMinutes)throw Error('This structure exceeds your time budget. Reduce sets or increase available minutes.');
-   sessions.push({...((c.accessories||[]).length?{accessoryWorkload:Accessories.workload(extra)}:{}),key:`w${w+1}d${d+1}`,date:move(c.startDate,w*7+c.days[d]),week:w+1,name:`Week ${w+1} · Day ${d+1}${deload?' · Deload':''}`,estimatedMinutes,exercises});
+   sessions.push({...((c.accessories||[]).length?{accessoryWorkload:Accessories.workload(extra)}:{}),key:`w${w+1}d${d+1}`,date:move(c.startDate,w*7+offset(c.startDate,c.days[d])),week:w+1,name:`Week ${w+1} · Day ${d+1}${deload?' · Deload':''}`,estimatedMinutes,exercises});
   }
   const warnings=['Template proposal, not an individually validated coaching prescription.','Percentages use your chosen training max, not a known 1RM or estimated capacity.','RPE targets are effort caps, not a prediction. If effort exceeds the cap or technique changes, reduce load or stop and review.','Weeks 2–3 are proposed loading steps, not automatic permission to progress. Review actual training before each week.','Week 4 is a planned lower-volume week. No meet taper, test singles or attempt selection is generated.','Session time is a rough planning allowance, not a guarantee. Warm-up and rest needs vary.'];
-  if(c.days.some((d,i)=>i&&d-c.days[i-1]===1)||c.days[0]+7-c.days.at(-1)===1)warnings.push('Some sessions are on adjacent days. Review recovery and the combined squat/deadlift workload.');
+  const orderedWeekdays=[...c.days].sort((a,b)=>a-b);
+  if(orderedWeekdays.some((d,i)=>i&&d-orderedWeekdays[i-1]===1)||orderedWeekdays[0]+7-orderedWeekdays.at(-1)===1)warnings.push('Some sessions are on adjacent days. Review recovery and the combined squat/deadlift workload.');
   warnings.push(...Accessories.warnings(c.accessories||[]));return {config:c,sessions,warnings};
  }
  function prepare(state,raw,{goalId,asOf}={}){

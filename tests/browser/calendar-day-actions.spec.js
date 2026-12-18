@@ -82,3 +82,31 @@ test.describe('calendar in a timezone ahead of UTC',()=>{
   await choose(page,'2026-10-12','workout');await expect(page.locator('#wo-date')).toHaveValue('2026-10-12');
  });
 });
+
+test('one week start rotates Calendar and carries into a new program without changing dated training',async({page})=>{
+ const calendar=page.locator('#panel-calendar'),grid=calendar.locator('#calendar-grid .cal-cell');
+ const headers=calendar.locator('.calendar-weekdays > div');
+ const setting=calendar.getByLabel('Training week starts on',{exact:true});
+ await expect(headers.first()).toHaveText('Mon');
+ await expect(grid.first()).toHaveAttribute('aria-label',/^2026-09-28/);
+ const before=await page.evaluate(()=>JSON.stringify(data));
+ await setting.selectOption({label:'Sunday'});
+ await expect(headers).toHaveText(['Sun','Mon','Tue','Wed','Thu','Fri','Sat']);
+ await expect(grid.first()).toHaveAttribute('aria-label',/^2026-09-27/);
+ expect(await page.evaluate(()=>JSON.stringify(data))).toBe(before);
+ await choose(page,'2026-10-11','workout');
+ await expect(page.locator('#wo-date')).toHaveValue('2026-10-11');
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.evaluate(()=>showTab('calendar'));
+ await expect(setting).toHaveValue('6');
+ await expect(headers.first()).toHaveText('Sun');
+ await page.evaluate(()=>showTab('dashboard'));
+ await page.getByRole('button',{name:/Bring my program/}).click();
+ const program=page.getByRole('dialog').filter({has:page.getByRole('heading',{name:'Bring my program'})});
+ await expect(program.getByLabel('Week 1 start date')).toHaveValue('2026-10-18');
+ await program.getByRole('button',{name:'Import from screenshot',exact:true}).click();
+ const screenshot=page.getByRole('dialog',{name:'Import from screenshot',exact:true});
+ await screenshot.getByLabel('Screenshot layout').selectOption('grid');
+ await expect(screenshot.getByLabel('Training week starts on')).toHaveValue('6');
+ expect(await page.evaluate(()=>[data.workouts.length,data.customPrograms.length,data.scheduledSessions.length])).toEqual([0,0,0]);
+});
