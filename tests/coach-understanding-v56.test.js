@@ -16,7 +16,7 @@ assert.match(C.answer(state,'My pressing is not moving',opts).text,/Which exact 
 assert.equal(U.classify('gobbledygook xyzzq').accepted,false);
 assert(C.answer(state,'How can I build a consistent training habit?',opts).openDialogue,'Building a habit is not a request to build a program');
 assert(C.answer(state,'Explain dynamic effort',opts).knowledgeIds.includes('dynamic-effort'),'Existing educational concepts must precede the statistical fallback');
-assert.equal(U.interpret('Are my squat numbers moving forward').changed,false,'A statistical plateau error cannot turn a positive question into a stall report');
+assert.equal(U.interpret('Are my squat numbers moving forward').question,'How is my squat progress?','Positive progress phrasing must not become a stall report');
 for(const q of ['My knee hurts and my bench is stuck','I feel dizzy and want to talk'])assert.equal(C.answer(state,q,opts).intent.topic,'health');
 assert.equal(U.classify('My bench hurts').intent,'safety');
 const together=C.answer(state,'Explain RPE and how long should I rest between sets?',opts);assert.equal(together.parts.length,2);assert.match(together.text,/RPE means/);assert.match(together.text,/rest/);assert(together.citations.length);assert.equal(AI.eligible('Explain those two topics',together),false);

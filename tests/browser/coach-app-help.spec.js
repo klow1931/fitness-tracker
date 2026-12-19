@@ -51,3 +51,40 @@ test('full Coach keeps app help local even when optional online chat is on',asyn
  expect(await page.evaluate(()=>window.remoteCalls)).toBe(0);
  expect(await page.evaluate(()=>JSON.stringify(data))).toBe(before);
 });
+
+test('cached Coach reviews imported progress and accessory tonnage without a model or network',async({browser,browserName})=>{
+ const host=await require('./helpers/offline-origin').start();
+ const context=await browser.newContext({serviceWorkers:'allow',viewport:{width:390,height:844}});
+ const page=await context.newPage();
+ try{
+  await page.goto(host.origin);
+  await waitForOfflineReady(page);
+  await host.stop();
+  if(browserName!=='webkit')await context.setOffline(true);
+  expect((await page.reload()).fromServiceWorker()).toBe(true);
+  await page.clock.install({time:new Date('2026-12-20T12:00:00Z')});
+  await page.evaluate(()=>{
+   LoadnoteWeekStart.set(6);
+   const catalog=[['s','Competition Squat'],['b','Competition Bench'],['a','Cable Row']].map(([id,name])=>({id:'volume-'+id,name,aliases:[]}));
+   data.exerciseCatalog.push(...catalog);
+   data.workouts.push(...['2026-11-22','2026-11-29','2026-12-06','2026-12-13'].map((date,i)=>({
+    id:'volume-'+i,date,createdAt:'2026-12-19T18:00:00.000Z',historyImport:{kind:'spreadsheet',source:'screenshot'},
+    exercises:catalog.map((e,j)=>({exerciseId:e.id,name:e.name,sets:[{weight:j===0?100+i*2.5:j===1?70:30,reps:5,rpe:j===1?null:7,done:true}]}))
+   })));
+  });
+  const before=await page.evaluate(()=>JSON.stringify(data.workouts));
+  await page.locator('#coach-companion-launcher').click();
+  async function ask(text){
+   await page.locator('#cc-input').fill(text);
+   await page.locator('#cc-form button').click();
+   return page.locator('#cc-messages .assistant').last();
+  }
+  await expect(await ask('Did my squat improve in my imported block?')).toContainText('Logged performance improved in this comparison');
+  await expect(await ask('What about bench?')).toContainText('effort did not match or was missing');
+  const volume=await ask('Review my accessory volume');
+  await expect(volume).toContainText('All accessory work');
+  await expect(volume).toContainText('2 sets / 10 reps');
+  await expect(volume).toContainText('Consider increasing');
+  expect(await page.evaluate(()=>JSON.stringify(data.workouts))).toBe(before);
+ }finally{await context.close();await host.stop();}
+});

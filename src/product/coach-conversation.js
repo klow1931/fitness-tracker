@@ -61,6 +61,7 @@
   const communication=Communication?.answer(question,{preferences});if(communication)return communication;
   if(memoryReply)return memoryReply;
   const programmingLanguage=KnowledgeLinks?.programmingLanguage(question);if(programmingLanguage)return programmingLanguage;
+  const volume=(typeof module==='object'&&module.exports?require('./coach-training-history'):globalThis.LoadnoteCoachTrainingHistory)?.answerVolume(state,question,{asOf,unit,history});if(volume)return volume;
   const dateRange=(typeof module==='object'&&module.exports?require('./coach-training-history'):globalThis.LoadnoteCoachTrainingHistory)?.answerPeriod(state,question,{asOf,unit});if(dateRange)return dateRange;
   // An explicitly opened reflection workspace can discuss everyday topics.
   // Direct factual/training requests exit it inside the dialogue module.
@@ -212,7 +213,7 @@
   if(!plan)return answerCanonical(state,question,options);
   // Established compound-evidence follow-ups keep their own source and date rules.
   const established=answerCanonical(state,question,options);
-  if(established?.source==='Offline Coach · combined validated evidence')return established;
+  if(established?.source==='Offline Coach · combined validated evidence'||established?.source==='Offline Coach · logged training volume and progress')return established;
   const fresh=answerCanonical(state,plan.anchor,{...options,history:plan.history});
   return fresh?.readOnly===true?Dialogue.present(fresh,plan):established;
  }
