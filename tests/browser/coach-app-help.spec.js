@@ -88,3 +88,46 @@ test('cached Coach reviews imported progress and accessory tonnage without a mod
   expect(await page.evaluate(()=>JSON.stringify(data.workouts))).toBe(before);
  }finally{await context.close();await host.stop();}
 });
+
+test('offline Coach checks draft numbers and only changes an empty exercise after confirmation',async({browser,browserName})=>{
+ const host=await require('./helpers/offline-origin').start();
+ const context=await browser.newContext({serviceWorkers:'allow',viewport:{width:390,height:844}});
+ const page=await context.newPage();
+ try{
+  await page.goto(host.origin);await waitForOfflineReady(page);
+  await host.stop();if(browserName!=='webkit')await context.setOffline(true);
+  expect((await page.reload()).fromServiceWorker()).toBe(true);
+  await page.evaluate(()=>{
+   showTab('workouts');showSubTab('workouts','wo-log');setUnit('kg');
+   const row=document.querySelector('#exercise-rows .ex-name');row.value='Competition Bench Test';
+   data.exerciseCatalog.push({id:'test-swap',name:'Dumbbell Bench Test',aliases:[]});
+   document.querySelector('#exercise-rows .set-weight').value='100';
+   document.querySelector('#exercise-rows .set-reps').value='5';
+  });
+  const prior=await page.evaluate(()=>JSON.stringify(data.workouts));
+  await page.locator('#logger-unit-lb').click();
+  await expect(page.locator('#logger-unit-lb')).toHaveAttribute('aria-pressed','true');
+  await expect(page.locator('#exercise-rows .set-weight').first()).toHaveValue('220.46');
+  await page.locator('#coach-companion-launcher').click();
+  const bot=page.locator('#cc-messages .assistant');
+  async function ask(text){await page.locator('#cc-input').fill(text);await page.locator('#cc-form button').click();return bot.last();}
+  await expect(await ask('Check my entered numbers for Competition Bench Test')).toContainText('5 reps · 220.46 lb · RPE blank');
+  const command='Swap Competition Bench Test for Dumbbell Bench Test';
+  await expect(await ask(command)).toContainText('already has entered');
+  await page.evaluate(()=>{for(const i of document.querySelectorAll('#exercise-rows input[type=number]'))i.value='';});
+  await expect(await ask(command)).toContainText('The set rows will stay blank');
+  await expect(page.locator('#exercise-rows .ex-name').first()).toHaveValue('Competition Bench Test');
+  await bot.last().getByRole('button',{name:'Cancel',exact:true}).click();
+  await expect(bot.last()).toContainText('Nothing changed');
+  await expect(await ask(command)).toContainText('The set rows will stay blank');
+  await page.evaluate(()=>{document.querySelector('#exercise-rows .set-reps').value='3';});
+  await bot.last().getByRole('button',{name:'Confirm swap'}).click();
+  await expect(bot.last()).toContainText('I didn’t swap anything');
+  await page.evaluate(()=>{document.querySelector('#exercise-rows .set-reps').value='';});
+  await ask(command);
+  await bot.last().getByRole('button',{name:'Confirm swap'}).click();
+  await expect(page.locator('#exercise-rows .ex-name').first()).toHaveValue('Dumbbell Bench Test');
+  await expect(page.locator('#exercise-rows .set-weight').first()).toHaveValue('');
+  expect(await page.evaluate(()=>JSON.stringify(data.workouts))).toBe(prior);
+ }finally{await context.close();await host.stop();}
+});

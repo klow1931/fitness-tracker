@@ -1,6 +1,6 @@
 # Loadnote
 
-**v7.18.5 · Development build.**
+**v7.18.6 · Development build.**
 
 [Spreadsheet training import](docs/releases-v7.14.md): Import completed sets into Workout History or review future work in Program Studio. Offline Coach explains common spreadsheet shorthand without changing records.
 

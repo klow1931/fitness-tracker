@@ -93,7 +93,10 @@ test('last weights protects entered sets and clears historical RPE',async({page}
 });
 test('validation blocks bad RPE and unit switching converts draft loads',async({page})=>{
  await enter(page);await page.locator('.set-rpe').fill('11');await review(page);expect(await page.evaluate(()=>data.workouts.length)).toBe(0);
- await page.evaluate(()=>setUnit('lb'));await expect(page.locator('.set-weight')).toHaveValue('220.46');await page.evaluate(()=>setUnit('kg'));await expect(page.locator('.set-weight')).toHaveValue('100');
+ await page.locator('#logger-unit-lb').click();await expect(page.locator('#logger-unit-lb')).toHaveAttribute('aria-pressed','true');
+ await expect(page.locator('.set-weight')).toHaveValue('220.46');await expect(page.locator('.set-rpe')).toHaveValue('11');
+ await page.locator('#logger-unit-kg').click();await expect(page.locator('#logger-unit-kg')).toHaveAttribute('aria-pressed','true');
+ await expect(page.locator('.set-weight')).toHaveValue('100');expect(await page.evaluate(()=>data.workouts.length)).toBe(0);
 });
 
 test('quick RPE completion advances to the next entered set and survives reload',async({page})=>{
