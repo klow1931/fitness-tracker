@@ -2197,3 +2197,6 @@ body.dark .review-recording-notice{background:#172033}
 /* Keep the Simple Home target stable and reachable during touch/keyboard activation. */
 .simple-home-preference>div{min-width:0;flex:1}
 #profile-simple-view{flex:0 0 auto;min-width:64px;min-height:44px}
+
+/* First-run and persistent switchers share one accessible slot at a time. */
+#first-workout-units:not([hidden]) ~ #logger-weight-units{display:none}

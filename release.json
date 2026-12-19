@@ -2,7 +2,7 @@
   "version": "7.18.6",
   "buildNumber": 40217,
   "assets": {
-    "./": "b0b227190d712408adbdec4f2636ace85b675b3ed7d2c74507d7123cf8b5486f",
+    "./": "4cff41e86d70bddb4a37014ace51a4ee99c71da1a028dff93a349db873c9454e",
     "./app.js": "6d1fe9dfef47fd77241e0283b6f67f522916515ec4f56ac90ea5d293cb63127c",
     "./appearance.css": "90b7a9f4e22a918070f5acff5877ccb0dc809438d7168de13f46b453789f63ba",
     "./apple-touch-icon.png": "31ef27e6dc357259c7830bc70c98f1d9e549463c282fede7b8a3a5e9cdac0298",
@@ -21,7 +21,7 @@
     "./energy.css": "31d6b946f60441207a1ad8d2bb84524ce15c488d7e8739853cd7a6df810f6bf3",
     "./icon-192.png": "721422a6ac708c6a221fbac82a0ac591dc6f6b522367c363c591affa17710d85",
     "./icon-512.png": "c3b3beb18338028add264ba40fdc1b69dd98ebba521685378dde1d2394d4144b",
-    "./index.html": "b0b227190d712408adbdec4f2636ace85b675b3ed7d2c74507d7123cf8b5486f",
+    "./index.html": "4cff41e86d70bddb4a37014ace51a4ee99c71da1a028dff93a349db873c9454e",
     "./manifest.webmanifest": "9ce25a6a821c597fc4df12c4fe4cb5c3264dcdc57dc859f6494b294571385722",
     "./privacy.html": "ef308fdd6f19c3f1f2335db669242176b757484aba39c1398ee4aa40d54e460c",
     "./src/coach/coach-engine.js": "8b9bc98dec09cfbf781801e68501118cb1c398c24ad6aedbd11e1626ca1de353",
@@ -337,7 +337,7 @@
     "./src/training/exercises.js": "f5f8ab5214ce2216491d58c953bfc2fc89bf0f0b34a193a27d26dff23963310d",
     "./src/training/fatigue.js": "465a865c6a433655e338c2fcfb60124416b93503b592ed5e714722c2385dd85f",
     "./src/training/progression.js": "d9a2f08bbfc2d4abc5f86fa48cf9c34b5f9a12660a7b2ab1be88326d02bec6c5",
-    "./styles.css": "1f14634a9194866db8fb27b526d7e5e6e90eec6ff2bdacf5a93a83a03b0c9047",
+    "./styles.css": "9918275d8859c4dd92246d1b5f5d965c2ddc47a54576189091ef9e5d5b153923",
     "./support.html": "e9f34126deb96ec4a2cf061359011e5a4b8a5b69b9895725fe07d245e94deb52",
     "./sw.js": "be59e4ab0a14acd679d18934aead08b124d154e7c80f19cf29ea7812064abb13"
   }
