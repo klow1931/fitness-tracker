@@ -51,5 +51,26 @@
   text+='A checked draft set is not saved history. These entries alone cannot establish whether the target was achieved, your recovery, or the correct next load.';
   return result(text);
  }
- return {intent,answer};
+ // These are literal on-device commands, not generated text or implicit approval.
+ function draftRequest(question){
+  const q=String(question??'').trim().replace(/[’‘]/g,"'");
+  if(!q||q.length>240||/[\r\n;]/.test(q))return null;
+  const text=q.replace(/[?.!]+$/,'').trim().replace(/^(?:(?:can|could|would) you |please )/i,'');
+  const swap=text.match(/^(?:swap|replace|change) (?:my )?(.+?) (?:to|with|for) (.+)$/i);
+  if(swap&&!/\b(?:weight|load|sets?|reps|rpe|timer|rest|units?|kg|lbs?|pounds)\b/i.test(swap[1]))return {kind:'swap',exercise:swap[1].trim(),replacement:swap[2].trim()};
+  const audit=text.match(/^(?:check|review|show|verify) (?:my |the )?(?:entered |inputted |logged )?(?:numbers|entries|set values) (?:for|on) (.+)$/i);
+  if(audit)return {kind:'audit',exercise:audit[1].trim()};
+  if(/^(?:check|review|show|verify) (?:my |the )?(?:current |entered |inputted )?(?:draft workout numbers|workout numbers|numbers|entered sets)$/i.test(text))return {kind:'audit',exercise:null};
+  return null;
+ }
+ function describeDraftSet(row,unit){
+  const measure=row.duration?'Duration':'Reps',suffix=row.duration?' sec':' reps';
+  const positive=Number.isInteger(row.amount)&&row.amount>0;
+  const weight=typeof row.weight==='number'&&Number.isFinite(row.weight)&&row.weight>=0;
+  const validRpe=typeof row.rpe==='number'&&Number.isFinite(row.rpe)&&row.rpe>=1&&row.rpe<=10;
+  return (positive?row.amount+suffix:row.amount==null?measure+' blank':measure+' invalid')+' · '+
+   (weight?row.weight+' '+(unit==='lb'?'lb':'kg'):row.weight==null?'load blank':'load invalid')+' · '+
+   (validRpe?'RPE '+row.rpe:row.rpe==null?'RPE blank':'RPE outside 1–10')+(row.done?' · checked':'');
+ }
+ return {intent,answer,draftRequest,describeDraftSet};
 });

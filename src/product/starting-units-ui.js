@@ -1,8 +1,8 @@
 /* v7.2 — first-run display choice; conversion and persistence stay in units.js. */
 (function(){
  'use strict';
- const selector='[data-start-unit],[data-first-workout-unit]';
- function unitOf(button){return button.dataset.startUnit||button.dataset.firstWorkoutUnit;}
+ const selector='[data-start-unit],[data-first-workout-unit],[data-logger-unit]';
+ function unitOf(button){return button.dataset.startUnit||button.dataset.firstWorkoutUnit||button.dataset.loggerUnit;}
  function refresh(){
   if(typeof currentUnit!=='function')return;
   for(const button of document.querySelectorAll(selector)){

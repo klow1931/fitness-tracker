@@ -1,6 +1,6 @@
 /* v2.82.1 — persistent Coach Companion surface.
  * Text-first foundation for realtime voice. The companion reads live workout
- * state and may control only reversible rest-timer actions here.
+ * state, controls rest timers, and previews explicit draft-only exercise swaps.
  */
 (function(){
  'use strict';
@@ -11,6 +11,7 @@
  let refreshTimer=null,queued=false,asking=false,onlineConversation=false,modeRequest=0;
  let memoryScope=null,memoryScopeInitialized=false,conversationGeneration=0;
  const memoryShown=new Set();
+ let pendingDraftSwap=null;
  function ensureMemoryScope(){
   const next=window.LoadnoteCoachMemoryUI?.scope?.()??null;
   if(!memoryScopeInitialized){memoryScopeInitialized=true;memoryScope=next;return;}
@@ -283,6 +284,102 @@
   if(command.kind==='rest_stop'){if(!snap.active)return 'No rest timer is running.';timer.stop?.();return 'Rest timer stopped.';}
   return 'That action is not available yet.';
  }
+ const draftName=row=>row.querySelector('.ex-name')?.value.trim()||'';
+ const nameKey=value=>String(value||'').trim().toLowerCase().replace(/\s+/g,' ');
+ function workoutMode(){
+  if(typeof workoutEdit!=='undefined'&&workoutEdit)return 'saved-edit';
+  if((typeof pendingPrescription!=='undefined'&&pendingPrescription)||(typeof pendingScheduledSession!=='undefined'&&pendingScheduledSession)||(typeof pendingProgramSession!=='undefined'&&pendingProgramSession))return 'linked-plan';
+  return 'free-draft';
+ }
+ const workoutDate=()=>document.getElementById('wo-date')?.value||'';
+ const draftFields='.set-weight,.set-reps,.set-duration,.set-rpe';
+ function populated(row){
+  return setRows(row).some(s=>setComplete(s)||[...s.querySelectorAll(draftFields)].some(i=>i.value!==''||i.validity?.badInput));
+ }
+ function draftMatches(rows,name){
+  if(!name||/^(?:the )?current (?:exercise|lift)$|^(?:this exercise|this lift)$/i.test(name)){
+   const current=document.querySelector('#exercise-rows .logger-active-set')?.closest('#exercise-rows > div');
+   return current&&rows.includes(current)?[current]:rows.length===1?rows:[];
+  }
+  const key=nameKey(name),exact=rows.filter(r=>nameKey(draftName(r))===key);
+  if(exact.length)return exact;
+  const matches=(data.exerciseCatalog||[]).filter(e=>[e.name,...(e.aliases||[])].some(n=>nameKey(n)===key));
+  if(matches.length!==1)return [];
+  return rows.filter(r=>nameKey(draftName(r))===nameKey(matches[0].name));
+ }
+ function clearDraftSwap(){
+  if(!pendingDraftSwap)return;
+  for(const b of pendingDraftSwap.buttons)b.disabled=true;
+  pendingDraftSwap=null;
+ }
+ function confirmDraftSwap(ticket){
+  ensureMemoryScope();
+  if(pendingDraftSwap!==ticket)return;
+  clearDraftSwap();
+  const {row,from,to,date}=ticket,rows=strengthRows();
+  if(window.loggerSaving||date!==workoutDate()||!rows.includes(row)||draftName(row)!==from||populated(row)||workoutMode()!=='free-draft'){
+   append('The draft changed or now contains entered sets. I didn’t swap anything.','assistant','Coach · on-device');return;
+  }
+  const dest=(data.exerciseCatalog||[]).filter(e=>nameKey(e.name)===nameKey(to));
+  if(dest.length!==1||rows.some(r=>r!==row&&nameKey(draftName(r))===nameKey(to))){
+   append('The replacement no longer matches one available exercise. I didn’t swap anything.','assistant','Coach · on-device');return;
+  }
+  // Do not dispatch the exercise input's change event: it would auto-fill
+  // historical weights, which is not authorized by an exercise-only swap.
+  row.querySelector('.ex-name').value=to;
+  const note=row.querySelector('.ex-note');if(note)note.value=data.exerciseNotes?.[to]||'';
+  if(typeof saveLoggerDraft==='function')saveLoggerDraft();
+  const unsaved=window.LoadnoteDraftSaveHealth==='failed';
+  append('Swapped '+from+' for '+to+' in this draft. No weights were copied, and no saved workout or program changed.'+(unsaved?' The draft could not be saved on this device; keep Train open and retry.':''),'assistant','Coach · on-device');
+  refresh();
+ }
+ function handleDraftRequest(request){
+  const rows=strengthRows().filter(row=>draftName(row));
+  const say=text=>{const m=append(text,'assistant','Coach · on-device workout draft');for(const host of [m,m?.fullView])if(host)host.style.whiteSpace='pre-line';return text;};
+  if(!rows.length)return say('Open or resume a strength workout in Train first. I can only read the open draft here.');
+  if(request.kind==='audit'){
+   let chosen=request.exercise?draftMatches(rows,request.exercise):rows;
+   if(chosen.length!==1&&request.exercise)return say('I couldn’t identify one open row for '+request.exercise+'. Use the exact name shown in Train. No entries were changed.');
+   const read=(set,selector)=>{
+    const input=set.querySelector(selector);
+    return input?.validity?.badInput?NaN:!input||input.value===''?null:Number(input.value);
+   };
+   const output=[];let count=0,omitted=0;
+   for(const row of chosen)for(const [i,set] of setRows(row).entries()){
+    if(count>=14){omitted++;continue;}
+    const duration=row.dataset.trackBy==='duration';
+    output.push(draftName(row)+' · set '+(i+1)+': '+window.LoadnoteCoachSetReview.describeDraftSet({
+     duration,amount:read(set,duration?'.set-duration':'.set-reps'),weight:read(set,'.set-weight'),
+     rpe:read(set,'.set-rpe'),done:setComplete(set)
+    },displayUnit()));
+    count++;
+   }
+   return say('Entered numbers in the open draft ('+workoutDate()+'):\n'+(output.join('\n')||'No set rows.')+
+    (omitted?'\n'+omitted+' more rows; ask for one exercise at a time.':'')+
+    '\nThis checks what’s entered, not whether you performed it or whether the load is right. A blank RPE is okay if you don’t know it. Nothing changed.');
+  }
+  if(workoutMode()!=='free-draft')return say('I can’t swap a row while editing saved history or a linked workout. Use Train’s exercise controls to review the change; nothing was changed here.');
+  const found=draftMatches(rows,request.exercise);
+  if(found.length!==1)return say('Name one exercise row exactly as it appears in Train. I won’t guess which one to swap.');
+  const row=found[0],from=draftName(row);
+  if(populated(row))return say(from+' already has entered or checked sets. I won’t relabel that work. Add the replacement as a separate exercise in Train.');
+  const key=nameKey(request.replacement);
+  const dest=(data.exerciseCatalog||[]).filter(e=>[e.name,...(e.aliases||[])].some(n=>nameKey(n)===key));
+  if(dest.length!==1)return say('I couldn’t match '+request.replacement+' to one exercise in your catalog. Use its exact name or add it in Train first.');
+  if(rows.some(r=>nameKey(draftName(r))===nameKey(dest[0].name)))return say(dest[0].name+' is already in this draft. No exercise was swapped.');
+  const to=dest[0].name,text='Swap '+from+' for '+to+' in this draft? The set rows will stay blank; no saved workout or program will change.';
+  const message=append(text,'assistant','Coach · swap preview');
+  const ticket={row,from,to,date:workoutDate(),buttons:[]};pendingDraftSwap=ticket;
+  for(const host of [message,message?.fullView]){
+   if(!host)continue;
+   const actions=document.createElement('div');actions.className='cc-quick';
+   for(const [label,fn] of [['Confirm swap',()=>confirmDraftSwap(ticket)],['Cancel',()=>{if(pendingDraftSwap!==ticket)return;clearDraftSwap();append('Swap canceled. Nothing changed.');}]]){
+    const button=document.createElement('button');button.type='button';button.textContent=label;button.addEventListener('click',fn);actions.append(button);ticket.buttons.push(button);
+   }
+   host.append(actions);host.parentElement.scrollTop=host.parentElement.scrollHeight;
+  }
+  return text;
+ }
  function stripHtml(value){const tmp=document.createElement('div');tmp.innerHTML=String(value||'');return tmp.textContent||tmp.innerText||'';}
  function formatOnline(snapshot){
   if(!snapshot)return 'I could not build a coaching response.';
@@ -294,8 +391,11 @@
  async function ask(text){
   ensure();ensureMemoryScope();const generation=conversationGeneration;
   const stillCurrent=()=>{ensureMemoryScope();return generation===conversationGeneration;};
+  clearDraftSwap();
   append(text,'user');
   const safety=window.LoadnoteCoachSupport?.kind(text);
+  const draftRequest=!['health','urgent-support'].includes(safety)?window.LoadnoteCoachSetReview?.draftRequest(text):null;
+  if(draftRequest)return handleDraftRequest(draftRequest);
   // App navigation is local and read-only, even if optional AI chat is on.
   const appHelp=['health','urgent-support'].includes(safety)?null:window.LoadnoteCoachAppHelp?.answer(text);
   if(appHelp){
@@ -371,7 +471,7 @@
  function init(){ensure();window.addEventListener('scroll',syncLauncherPosition,{passive:true});window.addEventListener('resize',syncLauncherPosition,{passive:true});}
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
  async function serialAsk(text){if(asking||!String(text??'').trim())return null;asking=true;const buttons=[document.querySelector('#cc-form button'),document.getElementById('chat-send-btn')];for(const b of buttons)if(b)b.disabled=true;try{return await ask(String(text).trim().slice(0,500));}finally{asking=false;for(const b of buttons)if(b)b.disabled=false;}}
- function resetConversation(){window.LoadnoteCoachResearch?.cancel();conversationGeneration++;modeRequest++;history.length=0;onlineConversation=false;onlineHistory.length=0;updateConversationMode();document.getElementById('cc-messages')?.replaceChildren();document.getElementById('chat-messages')?.replaceChildren();append('Conversation cleared. Ask about training or choose Talk it through.');}
+ function resetConversation(){clearDraftSwap();window.LoadnoteCoachResearch?.cancel();conversationGeneration++;modeRequest++;history.length=0;onlineConversation=false;onlineHistory.length=0;updateConversationMode();document.getElementById('cc-messages')?.replaceChildren();document.getElementById('chat-messages')?.replaceChildren();append('Conversation cleared. Ask about training or choose Talk it through.');}
  function clearConversation(){if(asking)return;resetConversation();}
  function appendTranscript(text,role='assistant',meta='Voice Companion'){if(['user','assistant'].includes(role)){history.push({role,content:String(text??'').slice(0,role==='user'?500:2000)});if(history.length>24)history.splice(0,history.length-24);}return append(text,role,meta);}
  window.LoadnoteCoachCompanionUI={open,close,toggle,refresh,syncLauncherPosition,ask:serialAsk,toggleOnlineConversation,append:appendTranscript,clearConversation,history:()=>history.map(r=>({...r})),context:coachContext,liveContext:companionContext,suggestedQuestions:()=>[...quickButtons(companionContext()),'Give me encouragement']};

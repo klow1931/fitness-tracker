@@ -1,3 +1,7 @@
+# v7.18.6 — Workout unit switch and offline Coach draft review
+
+See [7.18.6](docs/releases-v7.18.6.md) for behavior and validation.
+
 # v7.18.5 — Offline Coach volume and imported progress
 
 See [7.18.5](docs/releases-v7.18.5.md) for behavior and validation.
