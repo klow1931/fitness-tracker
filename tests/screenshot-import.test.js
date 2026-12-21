@@ -155,3 +155,14 @@ test('fills just the selected actual reps, preserving weight, effort, date and s
  assert.equal(result.groups.length,1);
  assert.throws(()=>applyActualReps(updated,[[2,4]]),/actual reps/);
 });
+
+test('flags unrecognized photo labels without guessing or blocking known aliases',()=>{
+ const {checkGridNames,reviewKey}=require('../src/product/screenshot-import');
+ const text=['Day|Lift|Rep Scheme|Starting Weight|Week 1|Week 2','1|Rear Nelt Flu|2x10||30x10|',
+  '1|Competition Sumo Deadlift|1x3||400x3|','2|Coach’s Row|1x6||65x6|','2|Garbled Empty|1x6||No|'].join('\n');
+ const catalog=[{name:'Rear Delt Fly'},{name:'Sumo Deadlift',aliases:['Competition Sumo Deadlift']}];
+ const issues=checkGridNames(text,catalog);
+ assert.deepEqual(issues.map(x=>[x.line,x.name,x.suggestions]),[[2,'Rear Nelt Flu',['Rear Delt Fly']],[4,'Coach’s Row',[]]]);
+ assert.deepEqual(checkGridNames(text,catalog,new Set([reviewKey(4,'Coach’s Row')])).map(x=>x.line),[2]);
+ assert.match(text,/Rear Nelt Flu\|2x10\|\|30x10\|/);
+});
