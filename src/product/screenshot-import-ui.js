@@ -191,7 +191,9 @@
    function invalidate(){
     gridValue='';review.replaceChildren();confirm.checked=false;error.textContent='';sync();
    }
-   grid.addEventListener('input',invalidate);
+   // Editing a proposed cell value must not remove its own editor.
+   // Apply explicitly rebuilds the preview after committing it.
+   grid.addEventListener('input',event=>{if(!review.contains(event.target))invalidate();});
    selector.onchange=()=>{
     if(currentImage){readImage(currentImage);return;}
     recovery.hidden=true;acceptRecovery.checked=false;
