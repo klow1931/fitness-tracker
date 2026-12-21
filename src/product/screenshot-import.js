@@ -69,10 +69,15 @@
     return (inside[0]?.w.x0+inside.at(-1)?.w.x1)/2;
    });
   };
+  const readDay=line=>Number(lineWords(line).match(/^(?:\d+\s+)?day\s*#?\s*([1-7])\s*[:.]?$/i)?.[1]||0);
+  const firstDay=lines.findIndex(readDay);
+  const leadingDayTwo=firstDay>=0&&readDay(lines[firstDay])===2;
+  const firstBand=geometry?.days?.[0];
+  const croppedBand=leadingDayTwo&&firstBand&&lines[firstDay].y>=firstBand.start&&lines[firstDay].y<=firstBand.end+1;
   // Some blue-banded grids have readable borders but small aliased labels.
   // Only use geometry when OCR independently sees at least two numbered
   // Week labels at the expected positions. Known Day labels must agree.
-  if(geometry){
+  if(geometry&&!croppedBand){
    const {edges,days,headerEnd}=geometry,labels=[];
    for(const line of lines.filter(l=>l.y>days[0].end&&l.y<headerEnd)){
     const row=edges.slice(1).map(()=>[]);
@@ -106,35 +111,52 @@
     if(found.length)return [['Day','Lift','Rep Scheme','Starting Weight',...edges.slice(4).map((_,i)=>'Week '+(i+1))],...found];
    }
   }
-  let anchors,day=0,lastDay=0,seenHeader=false;
-  const rows=[];
+  let anchors,day=0,lastDay=0,leadingDayCount=0;
+  const rows=[],beforeFirst=[];
+  const missingDays=()=>Error('Day labels are missing or out of order. Include every Day heading or correct the source grid manually.');
   for(const line of lines){
-   const label=lineWords(line);
-   const section=label.match(/^(?:\d+\s+)?day\s*#?\s*([1-7])\s*[:.]?$/i);
-   if(section){
-    const next=Number(section[1]);
-    if(next!==lastDay+1)throw Error('Day labels are missing or out of order. Include every Day heading or correct the source grid manually.');
+   const next=readDay(line);
+   if(next){
+    if(next===2&&!lastDay&&anchors&&beforeFirst.some(r=>/\p{L}/u.test(r[0])&&r.slice(1).some(Boolean))){
+     // A complete Week header, exercise rows, and a visible Day 2 anchor
+     // support a tentative Day 1 grouping. The UI requires confirmation.
+     lastDay=1;
+     leadingDayCount=beforeFirst.length;
+     rows.push(...beforeFirst.map(row=>['1',...row]));
+    }
+    if(next!==lastDay+1)throw missingDays();
     day=lastDay=next;continue;
    }
    const detected=findHeader(line);
    if(detected){
     if(anchors&&anchors.length!==detected.length)throw Error('Week columns aren’t consistent. Crop around the complete grid.');
-    anchors=detected;seenHeader=true;continue;
+    anchors=detected;continue;
    }
-   if(!day||!seenHeader)continue;
+   if(!anchors||(!day&&!leadingDayTwo))continue;
+   const edges=croppedBand&&geometry.edges.length===anchors.length+1?geometry.edges:null;
    const cells=anchors.map(()=>[]);
    for(const word of line.words){
-    // Ignore row-number gutters outside the table. Never move a word from
-    // a week cell into an adjacent week to fill a gap.
-    if(word.x<anchors[0]-(anchors[1]-anchors[0])*.58||word.x>anchors.at(-1)+(anchors.at(-1)-anchors.at(-2))*.57)continue;
-    let col=0;while(col+1<anchors.length&&word.x>(anchors[col]+anchors[col+1])/2)col++;
-    cells[col].push(word.text);
+    // Ignore row-number gutters outside the table. Never fill a gap by
+    // moving an entry to a different Week column.
+    if(edges){
+     const col=edges.slice(1).findIndex((right,i)=>word.x>=edges[i]&&word.x<right);
+     if(col>=0)cells[col].push(word.text);
+    }else{
+     if(word.x<anchors[0]-(anchors[1]-anchors[0])*.58||word.x>anchors.at(-1)+(anchors.at(-1)-anchors.at(-2))*.57)continue;
+     let col=0;while(col+1<anchors.length&&word.x>(anchors[col]+anchors[col+1])/2)col++;
+     cells[col].push(word.text);
+    }
    }
    const row=cells.map(parts=>parts.join(' '));
-   if(row.some(Boolean))rows.push([String(day),...row]);
+   if(row.some(Boolean)){
+    if(day)rows.push([String(day),...row]);
+    else beforeFirst.push(row);
+   }
   }
   if(!anchors||!lastDay||!rows.length)throw Error('Could not find a Week header and numbered Day sections. Crop to the table or enter the source grid manually.');
-  return [['Day','Lift','Rep Scheme','Starting Weight',...anchors.slice(3).map((_,i)=>'Week '+(i+1))],...rows];
+  const grid=[['Day','Lift','Rep Scheme','Starting Weight',...anchors.slice(3).map((_,i)=>'Week '+(i+1))],...rows];
+  if(leadingDayCount)Object.defineProperty(grid,'leadingDayCount',{value:leadingDayCount});
+  return grid;
  }
  function readGridTiles(blocks,{dayNumbers,x,stride},head){
   const cells=dayNumbers.map(day=>[String(day),...x.slice(1).map(()=>[])]);

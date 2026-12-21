@@ -147,7 +147,11 @@
    programOptions.className='more-hint';
    programOptions.textContent='Future plan entries become targets. The draft starts on the selected weekday on or after its current start date. Review that date before scheduling.';
    options.append(historyOptions,programOptions);
-   gridButton.before(options);
+   const recovery=document.createElement('label');
+   recovery.hidden=true;
+   recovery.innerHTML='<input type="checkbox"> <span></span>';
+   const acceptRecovery=recovery.querySelector('input');
+   gridButton.before(options,recovery);
    const start=options.querySelector('input[type=date]'),assume=options.querySelector('input[type=checkbox]');
    const startLabel=options.querySelector('[data-start-label]');
    const labelWeekStart=()=>{if(startLabel)startLabel.textContent=format.fullDays[Number(weekDay.value)]+' of Week 1';};
@@ -187,9 +191,12 @@
    function invalidate(){
     gridValue='';review.replaceChildren();confirm.checked=false;error.textContent='';sync();
    }
-   grid.addEventListener('input',invalidate);
+   // Editing a proposed cell value must not remove its own editor.
+   // Apply explicitly rebuilds the preview after committing it.
+   grid.addEventListener('input',event=>{if(!review.contains(event.target))invalidate();});
    selector.onchange=()=>{
     if(currentImage){readImage(currentImage);return;}
+    recovery.hidden=true;acceptRecovery.checked=false;
     showLayout(selector.value==='grid');input.value=format.gridTemplate;invalidate();
    };
    function jumpToCell(issue){
@@ -213,7 +220,29 @@
      const item=document.createElement('li'),message=document.createElement('span'),button=document.createElement('button');
      message.textContent=issue.message+' ';button.type='button';button.className='btn-secondary';button.textContent='Go to cell';
      button.setAttribute('aria-label','Go to cell: '+issue.message);button.onclick=()=>jumpToCell(issue);
-     item.append(message,button);list.append(item);
+     const edit=document.createElement('button');
+     edit.type='button';edit.className='btn-secondary';edit.textContent='Edit only this cell';
+     edit.setAttribute('aria-label','Edit only this cell: '+issue.message);
+     edit.onclick=()=>{
+      const lines=input.value.split('\n'),index=issue.line-1;
+      if(index<1||index>=lines.length)return;
+      const sep=lines[index].includes('\t')?'\t':'|';
+      const cells=lines[index].split(sep);
+      const label=document.createElement('label'),field=document.createElement('input'),apply=document.createElement('button');
+      label.textContent='Cell value';field.className='input';field.value=cells[issue.column]||'';
+      label.append(field);
+      apply.type='button';apply.className='btn-primary';apply.textContent='Apply and preview';
+      apply.onclick=()=>{
+       if(/[|\t\r\n]/.test(field.value)){field.setCustomValidity('Enter the value for just this cell, without column separators.');field.reportValidity();return;}
+       while(cells.length<=issue.column)cells.push('');
+       cells[issue.column]=field.value;
+       lines[index]=cells.join(sep);input.value=lines.join('\n');
+       invalidate();gridButton.focus();gridButton.click();
+      };
+      field.oninput=()=>field.setCustomValidity('');
+      edit.replaceWith(label,apply);field.focus();
+     };
+     item.append(message,button,edit);list.append(item);
     }
     details.append(list);review.append(details);
    }
@@ -238,7 +267,7 @@
     }
     sync();
    };
-   function sync(){submit.disabled=busy||!confirm.checked||!(gridMode?gridValue:draft.value.trim());gridButton.disabled=busy;}
+   function sync(){submit.disabled=busy||!confirm.checked||!(gridMode?gridValue:draft.value.trim());gridButton.disabled=busy||(!recovery.hidden&&!acceptRecovery.checked);}
    function stop(){
     token++;busy=false;
     if(worker){worker.terminate().catch(()=>{});worker=null;}
@@ -252,6 +281,7 @@
    async function readImage(image){
     stop();const id=token,choice=selector.value;
     let isGrid=choice==='grid';
+    recovery.hidden=true;acceptRecovery.checked=false;
     input.value=format.gridTemplate;showLayout(isGrid);invalidate();
     original.hidden=true;original.open=false;draft.value='';
     busy=true;status.textContent='Opening the screenshot…';sync();
@@ -311,6 +341,10 @@
        }
       }
       input.value=format.gridText(gridRows);
+      if(gridRows.leadingDayCount){
+       recovery.querySelector('span').textContent='The Day 1 heading is missing. I confirm the '+gridRows.leadingDayCount+' exercise rows before Day 2 belong to Day 1.';
+       recovery.hidden=false;
+      }
       status.textContent=choice==='auto'
        ?'Grid ready. Spreadsheet layout detected. Check the original, then preview the spreadsheet.'
        :'Grid ready. Check the original, then preview the spreadsheet.';
