@@ -390,11 +390,13 @@
      if(isGrid){
       const gridRows=format.readGrid(data.blocks,preparedGrid.geometry);
       const tiles=preparedGrid.tiles;
+      let checkedCloseup=false;
       if(tiles&&tiles.x.length===gridRows[0].length&&tiles.dayNumbers.length>=gridRows.length-1&&gridRows.slice(1).every((row,i)=>row[0]===String(tiles.dayNumbers[i]))&&tiles.dayNumbers.slice(gridRows.length-1).every(day=>String(day)===gridRows.at(-1)[0])){
        status.textContent='Reading the small cells separately…';
        const closeup=await worker.recognize(tiles.canvas,{}, {blocks:true}).catch(()=>null);
        if(!active())return;
-       const cells=format.readGridTiles(closeup?.data.blocks,tiles,gridRows[0]);
+       checkedCloseup=Boolean(closeup?.data?.blocks?.length);
+       const cells=checkedCloseup?format.readGridTiles(closeup.data.blocks,tiles,gridRows[0]):[];
        conflicts=format.compareGridReadings(gridRows,cells.slice(0,gridRows.length)).map(issue=>{
         const row=tiles.layout[issue.line-2],c=issue.column;
         const x=tiles.edges[c-1]*preview.width/tiles.width;
@@ -409,9 +411,9 @@
        recovery.querySelector('span').textContent='The Day 1 heading is missing. I confirm the '+gridRows.leadingDayCount+' exercise rows before Day 2 belong to Day 1.';
        recovery.hidden=false;
       }
-      status.textContent=choice==='auto'
-       ?'Grid ready. Spreadsheet layout detected. Check the original, then preview the spreadsheet.'
-       :'Grid ready. Check the original, then preview the spreadsheet.';
+      status.textContent=(choice==='auto'?'Grid ready. Spreadsheet layout detected. ':'Grid ready. ')+
+       (checkedCloseup?'Check the original, then preview the spreadsheet.':
+        'Full-image read only. The close-up could not be checked. Compare weights and reps with the original before previewing.');
       return;
      }
      const recognized=String(data.text||'').trim();

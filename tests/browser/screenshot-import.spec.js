@@ -155,6 +155,8 @@ test('recovers a cropped Day 1 and requires confirmation before preview',async({
  await dialog.getByLabel('Choose screenshot').setInputFiles(await spreadsheet(page,true));
  const recovered=dialog.getByRole('checkbox',{name:/rows before Day 2 belong to Day 1/});
  await expect(recovered).toBeVisible({timeout:55000});
+ await expect(dialog.getByRole('status')).toContainText('Full-image read only.');
+ await expect(dialog.getByText(/screenshot cells to confirm before preview/)).toHaveCount(0);
  await expect(dialog.getByLabel('Review spreadsheet grid')).toHaveValue(/1\tBox Squat\t.*205,\s*185,\s*185\t215,\s*195\t\t225/);
  await dialog.getByLabel('Training weekdays in Day order').fill('Mon,Tue,Thu,Fri,Sat');
  await dialog.getByLabel('Default load unit').selectOption('lb');
@@ -208,7 +210,7 @@ test('automatically keeps week columns and can reread the same photo in another 
  await expect(dialog.getByLabel('Review spreadsheet grid')).toHaveValue(/1\tBox Squat\t.*205,\s*185,\s*185\t\t215,\s*195,\s*195/);
  await expect(dialog.getByRole('button',{name:'Continue to import review'})).toBeDisabled();
  await dialog.getByLabel('Screenshot layout').selectOption('grid');
- await expect(dialog.getByRole('status')).toHaveText(/Grid ready\. Check the original/,{timeout:40000});
+ await expect(dialog.getByRole('status')).toHaveText(/Grid ready\./,{timeout:40000});
  await expect(dialog.getByLabel('Review spreadsheet grid')).toHaveValue(/Box Squat/);
  expect(await counts(page)).toEqual([0,0,0]);
 });
@@ -219,7 +221,7 @@ test('shows conflicting OCR values and the original cell, then asks for only mis
   const rows=()=>[head,['1','Box Squat','1x5, 2x5','','303','','125 kg x 4','No'],['1','Chin Up','3x6','','No','','No','No'],
    ['2','Side Plank','3xMax','','No','','No','No'],['2','Bench Press','3x6','','No','','No','No']];
   // Geometry and crop are real; OCR outputs are injected to force a known digit conflict.
-  window.Tesseract={createWorker:async()=>({setParameters:async()=>{},recognize:async()=>({data:{blocks:[]}}),terminate:async()=>{}})};
+  window.Tesseract={createWorker:async()=>({setParameters:async()=>{},recognize:async()=>({data:{blocks:[{}]}}),terminate:async()=>{}})};
   format.readGrid=rows;
   format.readGridTiles=()=>{
    const detail=rows();detail[1][4]='383';return detail;
@@ -256,6 +258,42 @@ test('shows conflicting OCR values and the original cell, then asks for only mis
  await expect(dialog).toContainText('303 lb × 3');
  await expect(dialog).not.toContainText('383 lb');
  await expect(dialog.getByText('Week 2 · Day 1 · Sunday · 2026-11-15',{exact:true})).toHaveCount(0);
+ expect(await counts(page)).toEqual([0,0,0]);
+});
+
+test('does not align a dense close-up to Day 1 when the first visible band is Day 2',async({page})=>{
+ await page.evaluate(()=>{
+  const format=window.LoadnoteScreenshotImport;
+  const rows=[['Day','Lift','Rep Scheme','Starting Weight','Week 1','Week 2','Week 3','Week 4'],
+   ['1','Squat','1x3','','303','','308','No'],...['Bench','Row','Deadlift','Press'].map((lift,i)=>[String(i+2),lift,'1x3','','205','','210','No'])];
+  Object.defineProperty(rows,'leadingDayCount',{value:1});
+  format.readGrid=()=>rows;
+  window.fixtureScreenshotPasses=0;
+  window.Tesseract={createWorker:async()=>({setParameters:async()=>{},recognize:async()=>{
+   window.fixtureScreenshotPasses++;return {data:{blocks:[{}]}};
+  },terminate:async()=>{}})};
+  format.readGridTiles=()=>[rows[0],['1','Squat','1x3','','383','','308','No']];
+ });
+ await page.getByRole('button',{name:/Bring my program/}).click();
+ const dialog=await open(page);
+ const photo=await page.evaluate(()=>{
+  const canvas=document.createElement('canvas');canvas.width=1600;canvas.height=231;
+  const ctx=canvas.getContext('2d'),left=75,edges=[0,200,400,600,800,1000,1200,1400];
+  ctx.fillStyle='white';ctx.fillRect(0,0,1600,231);
+  for(const base of [46,86,126,166]){
+   ctx.fillStyle='#00e4ef';ctx.fillRect(left,base,1400,20);
+   ctx.fillStyle='#111';for(const x of edges)ctx.fillRect(left+x,base+20,2,20);
+  }
+  return canvas.toDataURL('image/png').split(',')[1];
+ });
+ await dialog.getByLabel('Screenshot layout').selectOption('grid');
+ await dialog.getByLabel('Choose screenshot').setInputFiles({name:'dense-missing-day-1.png',mimeType:'image/png',buffer:Buffer.from(photo,'base64')});
+ await expect(dialog.getByRole('status')).toContainText('Full-image read only.');
+ await expect(dialog.getByLabel(/rows before Day 2 belong to Day 1/)).toBeVisible();
+ await expect(dialog.getByRole('button',{name:'Preview spreadsheet'})).toBeDisabled();
+ await expect(dialog.getByLabel('Review spreadsheet grid')).toHaveValue(/303\t\t308/);
+ await expect(dialog.getByLabel('Review spreadsheet grid')).not.toHaveValue(/383/);
+ expect(await page.evaluate(()=>window.fixtureScreenshotPasses)).toBe(1);
  expect(await counts(page)).toEqual([0,0,0]);
 });
 

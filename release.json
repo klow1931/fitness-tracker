@@ -261,7 +261,7 @@
     "./src/product/saved-records-ui.js": "df96b5d8b500f03c5e5cd780e842008a5d194453bc88858216acba87f86181bf",
     "./src/product/schedule-ui.js": "8673f1a5cd21f7b5f35a1ddff5d5a2f1ad6ca48fcdbcd085e5c9e88a8dc841b3",
     "./src/product/schedule.js": "40be418d38d309c5ea64325a49c12fbd048aaac5e7a327b7caed39806d54feb6",
-    "./src/product/screenshot-import-ui.js": "10770b7179e67fc55ceb506b20153ce4c03a392b977141c1c64e9929926282a9",
+    "./src/product/screenshot-import-ui.js": "c7c6d2410108df16e464955265e1762c2722638e537d7798e1662aa748d4a729",
     "./src/product/screenshot-import.js": "d21c86fceb2c27bc7bc98deb44d0adfb9af47e0775530f569d2dd796685782ae",
     "./src/product/session-intent-ui.js": "a40187351bf3d7feea9719dd94bd6975c29e8053f451a0a8a1a06296ed6e5973",
     "./src/product/session-intent.js": "50070c13149a7ac7517d03844fc484365dd7612d1e4f36b2a3f45e544dc6e226",

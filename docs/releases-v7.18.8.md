@@ -8,3 +8,5 @@ Version 7.18.8 · unsigned native build 40219.
 - Images and corrections stay on the device. The import still requires a separate confirmation before any training is saved.
 
 The rollback baseline is v7.18.7. Parser tests cover conflicting cells, partial sets, explicit units, blanks and dates. The phone-sized flow uses a synthetic grid with deterministic OCR disagreement; it does not substitute for testing an actual iPhone photo picker or measuring OCR accuracy across real spreadsheets.
+
+If the close-up cannot be aligned, including some clipped Day 1 grids, the preview explicitly reports a full-image-only read and leaves the values unchanged.
