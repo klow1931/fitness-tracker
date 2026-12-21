@@ -26,7 +26,7 @@
         if (!r || !['cardio','strength'].includes(r.type)) throw Error('Invalid row');
         if (r.type === 'cardio') return {type:'cardio',cardioDone:!!r.cardioDone,name:string(r.name),duration:string(r.duration),distance:string(r.distance),distanceUnit:['km','mi','m'].includes(r.distanceUnit)?r.distanceUnit:'km',avgHr:string(r.avgHr)};
         if (!Array.isArray(r.sets) || r.sets.length > 200) throw Error('Invalid sets');
-        return {type:'strength', name:string(r.name),note:string(r.note),trackBy:r.trackBy === 'duration'?'duration':'reps',sets:r.sets.map(s=>({reps:string(s.reps),duration:string(s.duration),weight:string(s.weight),rpe:string(s.rpe),done:!!s.done,showCompletion:!!s.showCompletion}))};
+        return {type:'strength', name:string(r.name),note:string(r.note),trackBy:r.trackBy === 'duration'?'duration':'reps',sets:r.sets.map(s=>({reps:string(s.reps),duration:string(s.duration),weight:string(s.weight),rpe:string(s.rpe),done:s.done===true,showCompletion:!!s.showCompletion,...(s.recordedIncomplete===true?{recordedIncomplete:true}:{})}))};
       });
       const edit=input.edit && input.edit.id!=null && input.edit.original && String(input.edit.id)===String(input.edit.original.id) && Array.isArray(input.edit.original.exercises)
         ? {id:input.edit.id,original:input.edit.original}:null;

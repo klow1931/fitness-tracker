@@ -29,6 +29,8 @@
    exercise.sets.forEach((set,index)=>{
     const item=add(list,'li','');add(item,'span','Set '+setNumbers[index]);add(item,'strong',formatStrengthSet(set));
     if(set.rpe==null)add(item,'span','RPE not recorded').className='review-rpe-missing';
+    if(set.done===true)add(item,'span','Marked complete').className='review-rpe-missing';
+    else if(set.done===false)add(item,'span','Previously marked incomplete').className='review-rpe-missing';
    });
   }
  }

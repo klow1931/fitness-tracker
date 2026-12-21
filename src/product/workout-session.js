@@ -58,7 +58,14 @@
         const sets=(row.sets || []).filter(s=>Number(s[measure])>0 && (!completedOnly || s.done===true)).map(s=>{
           const weight=(Number(s.weight)||0)*factor;
           const set={[measure]:Number(s[measure]),weight:options.template && draft.unit!=='lb'?weight:Math.round(weight*100)/100};
-          if(!options.template && s.rpe!=='' && Number(s.rpe)>=1 && Number(s.rpe)<=10)set.rpe=Number(s.rpe);
+          if(!options.template){
+            if(s.rpe!=='' && Number(s.rpe)>=1 && Number(s.rpe)<=10)set.rpe=Number(s.rpe);
+            // An explicit check is evidence of performed work. Manual unchecked
+            // entries still save, but their completion remains unknown. Only an
+            // edited record may carry previously recorded negative evidence.
+            if(s.done===true)set.done=true;
+            else if(draft.edit&&s.recordedIncomplete===true)set.done=false;
+          }
           return set;
         });
         if(sets.length)exercises.push({name,type:'strength',trackBy,sets});

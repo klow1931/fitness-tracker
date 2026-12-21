@@ -54,3 +54,38 @@ for(const unit of ['kg','lb'])for(const trackBy of ['reps','duration']){
  assert.equal(saved.exercises[0].sets.length,1);assert.equal(JSON.stringify(draft),before);
 }
 console.log('Blank continuation rows remain draft-only across weight units and tracking modes');
+
+// v7.18.10: only an actual checkbox confirmation is positive evidence.
+// Unchecked manually logged sets remain recorded, but unknown, not incomplete.
+const CoachHistory=require('../src/product/coach-training-history');
+const {normalize:normalizeDraft}=require('../src/product/draft-model');
+const completionRows=[{name:'Bench Press',type:'strength',trackBy:'reps',sets:[
+ {reps:'5',weight:'135',rpe:'7',done:true,showCompletion:true},
+ {reps:'4',weight:'135',rpe:'',done:false,showCompletion:true},
+ {reps:'',weight:'',rpe:'',done:true,showCompletion:true}
+]}];
+const completionDraft={version:3,date:'2026-12-21',unit:'lb',notes:'',rows:completionRows};
+const work=S.fromDraft(completionDraft,'checked');
+assert.deepEqual(work.exercises[0].sets.map(s=>s.done),[true,undefined]);
+assert.equal(work.exercises[0].sets[0].rpe,7);
+assert.equal(work.exercises[0].sets[1].rpe,undefined);
+const saved=S.apply({workouts:[],prs:[]},work,null,null,estimate,id);
+const bench=saved.workouts[0].exercises[0];
+const selected={name:bench.name,exerciseId:bench.exerciseId,aliases:[bench.name]};
+const evidence=CoachHistory.inspect(saved,selected,{asOf:completionDraft.date,unit:'lb'}).sessions[0];
+assert.equal(evidence.confirmed,1);assert.equal(evidence.unmarked,1);
+assert.equal(evidence.sets[0].weight,'135 lb');
+assert.equal(evidence.sets[0].rpe,7);
+assert.equal(evidence.sets[1].rpe,null);
+const template=S.fromDraft(completionDraft,'template',{template:true});
+assert(template.exercises[0].sets.every(s=>!Object.hasOwn(s,'done')&&!Object.hasOwn(s,'rpe')));
+const correctedDraft={...completionDraft,edit:{id:work.id,original:work},rows:[{...completionRows[0],sets:[
+ {...completionRows[0].sets[0],done:true},
+ {...completionRows[0].sets[1],recordedIncomplete:true},
+ {...completionRows[0].sets[1],recordedIncomplete:true,done:true}
+]}]};
+const recovered=normalizeDraft(JSON.parse(JSON.stringify(correctedDraft)));
+assert.deepEqual(S.fromDraft(recovered,'checked').exercises[0].sets.map(s=>s.done),[true,false,true]);
+const unchecked=S.fromDraft({...completionDraft,rows:[{...completionRows[0],sets:[{...completionRows[0].sets[0],done:false,recordedIncomplete:true}]}]},'new');
+assert.equal(unchecked.exercises[0].sets[0].done,undefined,'Prior negative evidence never leaks into a new session');
+console.log('v7.18.10 completion evidence survives saving, history recall, draft recovery and editing; unknowns and templates stay unconfirmed');
