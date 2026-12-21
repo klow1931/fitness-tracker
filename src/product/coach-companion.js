@@ -111,7 +111,7 @@
   if(seconds!=null&&seconds>=5&&seconds<=1800)return {kind:'rest_start',risk:'reversible',args:{seconds}};
   if(/\b(pause|hold)\b.*\brest\b|\brest\b.*\b(pause|hold)\b/.test(q))return {kind:'rest_pause',risk:'reversible',args:{}};
   if(/\b(resume|continue)\b.*\brest\b|\brest\b.*\b(resume|continue)\b/.test(q))return {kind:'rest_resume',risk:'reversible',args:{}};
-  if(/\b(add|plus)\b\s*(?:another\s*)?30\s*(?:seconds?|secs?|sec|s)?\b/.test(q))return {kind:'rest_add_30',risk:'reversible',args:{seconds:30}};
+  if(/\b(?:add|plus)\s*(?:another\s*)?30\s*(?:seconds?|secs?|sec|s)\b|^(?:please\s+)?(?:add|plus)\s*(?:another\s*)?30(?:\s+please)?[?!.]*$/.test(q))return {kind:'rest_add_30',risk:'reversible',args:{seconds:30}};
   if(/\b(stop|cancel|end)\b.*\brest\b|\brest\b.*\b(stop|cancel|end)\b/.test(q))return {kind:'rest_stop',risk:'reversible',args:{}};
   return null;
  }

@@ -33,6 +33,9 @@ assert.equal(Companion.classifyCommand('log 405 for 4 at 8.5'),null,'workout mut
 assert.equal(Companion.classifyCommand('pause rest').kind,'rest_pause');
 assert.equal(Companion.classifyCommand('resume rest').kind,'rest_resume');
 assert.equal(Companion.classifyCommand('add 30 seconds').kind,'rest_add_30');
+assert.equal(Companion.classifyCommand('add 30').kind,'rest_add_30');
+assert.equal(Companion.classifyCommand('Should I add 30 lb next time?'),null);
+assert.equal(Companion.classifyCommand('Should I add 30.5 kg next time?'),null);
 assert.equal(Companion.classifyCommand('stop rest').kind,'rest_stop');
 
 const normalized=Gateway.normalizeContext({version:'0.6',unit:'lb',companion:live});

@@ -65,3 +65,29 @@ test('optional welcome choices stay on Home and do not obstruct other destinatio
  for(const panel of ['workouts','prs','coach','profile']){await page.evaluate(panel=>showTab(panel),panel);await expect(page.locator('#onboarding-card')).toBeHidden();}
  await page.evaluate(()=>showTab('dashboard'));await expect(page.locator('#onboarding-card')).toBeVisible();expect(await page.evaluate(()=>JSON.stringify(data))).toBe(before);
 });
+
+test('saved-training conversation handles compound questions and offline load follow-ups across Coach views',async({page,context})=>{
+ let posts=0;await page.route('**/api/coach',r=>{posts++;return r.abort();});
+ await boot(page);await page.evaluate(()=>{
+  setUnit('lb');
+  const bench=data.exerciseCatalog.find(e=>e.name==='Bench Press')||{id:'v719-bench',name:'Bench Press'};
+  if(!data.exerciseCatalog.some(e=>e.id===bench.id))data.exerciseCatalog.push(bench);
+  const date=today(),prior=new Date(Date.parse(date+'T12:00:00Z')-4*86400000).toISOString().slice(0,10);
+  const make=(id,date,weight)=>({id,date,exercises:[{name:bench.name,exerciseId:bench.id,sets:[{weight:weight/2.2046226218,reps:5,rpe:7,done:true}]}]});
+  data.workouts.push(make('v719-prior',prior,130),make('v719-latest',date,135));invalidateViews();
+ });
+ const before=await page.evaluate(()=>JSON.stringify(data));
+ await ask(page,'What did I bench today, and what should I do next time?');
+ let last=page.locator('#chat-messages .assistant').last();await expect(last).toContainText('135 lb');await expect(last).toContainText('Next time:');await expect(last).toContainText('No workout or program changed.');
+ await context.setOffline(true);await page.evaluate(()=>window.dispatchEvent(new Event('offline')));
+ await ask(page,'Should I add five pounds next time?');
+ last=page.locator('#chat-messages .assistant').last();await expect(last).toContainText('proposed 5 lb increase');await expect(last).toContainText('Bench Press');expect(await page.evaluate(()=>JSON.stringify(data))).toBe(before);
+ await context.setOffline(false);
+ await page.evaluate(()=>{data.workouts.find(w=>w.id==='v719-latest').exercises[0].sets[0].weight=137/2.2046226218;showTab('dashboard');});
+ const corrected=await page.evaluate(()=>JSON.stringify(data));
+ await page.locator('#coach-companion-launcher').click();await page.locator('#cc-input').fill('Why?');await page.locator('#cc-form button').click();await expect(page.locator('#cc-form button')).toBeEnabled();
+ last=page.locator('#cc-messages .assistant').last();await expect(last).toContainText('137 lb');await expect(last).not.toContainText('135 lb');expect(await page.evaluate(()=>JSON.stringify(data))).toBe(corrected);
+ await page.evaluate(()=>LoadnoteCoachCompanionUI.clearConversation());
+ await page.locator('#cc-input').fill('Should I add five pounds next time?');await page.locator('#cc-form button').click();await expect(page.locator('#cc-form button')).toBeEnabled();
+ last=page.locator('#cc-messages .assistant').last();await expect(last).toContainText('Which exercise');await expect(last).not.toContainText('137 lb');expect(posts).toBe(0);
+});

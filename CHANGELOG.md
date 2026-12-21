@@ -1,3 +1,7 @@
+# v7.19.0 — Offline Coach training conversation
+
+See [7.19.0](docs/releases-v7.19.md) for behavior and validation.
+
 # v7.18.10 — Preserve workout completion evidence for Coach
 
 See [7.18.10](docs/releases-v7.18.10.md) for behavior and validation.

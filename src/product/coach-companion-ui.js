@@ -188,7 +188,7 @@
  }
  function attachReply(message,reply,question){
   for(const host of [message,message?.fullView]){
-   if(host&&reply?.exactLoggedVolume)host.style.whiteSpace='pre-line';
+   if(host&&(reply?.exactLoggedVolume||reply?.intent?.topic==='training-conversation'))host.style.whiteSpace='pre-line';
    if(host&&reply?.clarity&&reply?.readOnly!==false){
     const c=reply.clarity;if(['happened','meaning','next'].every(key=>typeof c[key]==='string'&&c[key].trim())){
      host.replaceChildren();const box=document.createElement('div');box.className='cc-clarity';
@@ -395,7 +395,8 @@
   append(text,'user');
   const safety=window.LoadnoteCoachSupport?.kind(text);
   const draftRequest=!['health','urgent-support'].includes(safety)?window.LoadnoteCoachSetReview?.draftRequest(text):null;
-  if(draftRequest)return handleDraftRequest(draftRequest);
+  const rememberLocalAction=reply=>{history.push({role:'user',content:text.slice(0,500)},{role:'assistant',content:String(reply||'').slice(0,2000)});if(history.length>24)history.splice(0,history.length-24);return reply;};
+  if(draftRequest)return rememberLocalAction(handleDraftRequest(draftRequest));
   // App navigation is local and read-only, even if optional AI chat is on.
   const appHelp=['health','urgent-support'].includes(safety)?null:window.LoadnoteCoachAppHelp?.answer(text);
   if(appHelp){
@@ -405,7 +406,7 @@
    refresh();return appHelp;
   }
   const live=companionContext(),command=['health','urgent-support'].includes(safety)?null:Core()?.classifyCommand(text);
-  if(command){const reply=execute(command);append(reply,'assistant','Local companion action');refresh();return reply;}
+  if(command){const reply=execute(command);append(reply,'assistant','Local companion action');refresh();return rememberLocalAction(reply);}
   let local=null;try{local=window.LoadnoteCoachConversation?.answer(data,text,{asOf:today(),unit:currentUnit(),history,live,intelligence:live.intelligence,preferences:window.LoadnoteCoachConversationPreferencesUI?.current(),memory:window.LoadnoteCoachMemoryUI?.current()});}catch{}
   const ai=window.LoadnoteLocalCoachAI,localMode=ai?.snapshot().conversationConsent===true;
   let toolReply=false;
