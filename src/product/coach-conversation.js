@@ -14,6 +14,7 @@
  const Understanding=typeof module==='object'&&module.exports?require('./coach-understanding'):globalThis.LoadnoteCoachUnderstanding;
  const OpenDialogue=typeof module==='object'&&module.exports?require('./coach-open-dialogue'):globalThis.LoadnoteCoachOpenDialogue;
  const Flow=typeof module==='object'&&module.exports?require('./coach-conversation-flow'):globalThis.LoadnoteCoachFlow;
+ const TrainingConversation=typeof module==='object'&&module.exports?require('./coach-training-conversation'):globalThis.LoadnoteCoachTrainingConversation;
  const KnowledgeLinks=typeof module==='object'&&module.exports?require('./coach-knowledge-links'):globalThis.LoadnoteCoachKnowledgeLinks;
  const clean=x=>String(x??'').replace(/\s+/g,' ').trim().slice(0,500);
  const liftOf=q=>/\b(bench|press)\b/i.test(q)?'bench':/\b(deadlift|sumo)\b/i.test(q)?'deadlift':/\b(squat)\b/i.test(q)?'squat':null;
@@ -222,6 +223,8 @@
   // A supported conversational act can be handled without training evidence.
   // Safety and exact training questions retain their authoritative routes.
   if(!Support.health(raw)&&Support.kind(raw)!=='urgent-support'){
+   const trainingConversation=TrainingConversation?.answer(state,question,options);
+   if(trainingConversation)return Communication.present(trainingConversation,options.preferences);
    const conversational=Flow?.answer(question,{history:options.history||[]});
    if(conversational)return Communication.present(conversational,options.preferences);
   }
