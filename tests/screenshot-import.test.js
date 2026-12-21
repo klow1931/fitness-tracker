@@ -62,6 +62,20 @@ test('recovers position instead of folding sparse OCR cells left when another we
  assert.deepEqual(grid[1],['1','Box Squat','3x5','RPE 6','195, 195, 195','','205, 205, 205','']);
  assert.deepEqual(grid[2],['2','Bench','3x5','','','','','100, 100, 100']);
  assert.throws(()=>readGrid([{paragraphs:[{lines:[{words:words.filter(w=>w.bbox.y0>35)}]}]}]),/Day labels|Week header/);
+ const from=words=>[{paragraphs:[{lines:[{words}]}]}];
+ const cropped=words.filter(w=>w.bbox.y0>=35);
+ const recovered=readGrid(from(cropped));
+ assert.equal(recovered.leadingDayCount,1);
+ assert.deepEqual(recovered,grid);
+ assert.equal(grid.leadingDayCount,undefined);
+ assert.throws(()=>readGrid(from(cropped.filter(w=>w.bbox.y0!==60))),/Day labels/);
+ const mislabeled=cropped.map(w=>w.bbox.y0===85&&w.text==='2'?{...w,text:'3'}:w);
+ assert.throws(()=>readGrid(from(mislabeled)),/Day labels/);
+ const verified=convertGrid(gridText(recovered),'history',{...options,dayMap:'Mon,Tue'});
+ const first=H.textTable(verified.value).filter(r=>r[1]==='Box Squat');
+ assert.deepEqual([...new Set(first.map(r=>r[0]))],['2025-11-03','2025-11-17']);
+ assert.equal(first.length,6);
+
 });
 
 test('dense grid cell close-ups never move content into adjacent empty cells',()=>{

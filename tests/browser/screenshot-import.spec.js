@@ -77,8 +77,8 @@ test('reads a screenshot into Program Studio without scheduling, preserving a co
  await expect.poll(()=>counts(page)).toEqual([0,1,0]);
 });
 
-async function spreadsheet(page){
- const encoded=await page.evaluate(()=>{
+async function spreadsheet(page,cropped=false){
+ const encoded=await page.evaluate(cropped=>{
   const canvas=document.createElement('canvas');canvas.width=1850;canvas.height=950;
   const c=canvas.getContext('2d'),start=35,widths=[278,224,236,262,262,262,262];
   c.fillStyle='white';c.fillRect(0,0,canvas.width,canvas.height);
@@ -99,13 +99,13 @@ async function spreadsheet(page){
   const rest=[['Support Row','3x8','RPE 7','75x8, 75x8, 75x8','','85x8, 85x8, 85x8','No'],
    ['Side Plank','3xMax','',' :45, :35, :30','',' :45, :40, :40','No']];
   for(let d=1;d<=5;d++){
-   band('Day '+d,'#00e4f2');
+   if(d!==1||!cropped)band('Day '+d,'#00e4f2');
    if(d===1)row(['Lifts','Rep Scheme','Starting Weight','Week 1','Week 2','Week 3','Week 4'],'#e0e0e0');
    row(d===1?['Box Squat','1x5, 2x5','RPE 6.5','205, 185, 185','215, 195','','225, 205, 205']:d===2?['Flat Bench','3x6','RPE 7','105, 105, 105','','115, 115, 115','No']:['Pulldown','3x8','RPE 8','90, 90, 90','','95, 95, 95','No'],'#f5f5f5');
    for(const r of rest)row(r,'#f8f8f8');
   }
   return canvas.toDataURL('image/png').split(',')[1];
- });
+ },cropped);
  return {name:'synthetic-grid.png',mimeType:'image/png',buffer:Buffer.from(encoded,'base64')};
 }
 
@@ -145,6 +145,27 @@ test('reads a four-week spreadsheet screenshot as a grid, previews actuals and h
  await expect(history).toContainText(/completed set\(s\) have no RPE/);
  expect(await counts(page)).toEqual([0,0,0]);
  expect(remote.filter(url=>/traineddata|ocr-worker|ocr-core/.test(url))).toEqual([]);
+});
+
+test('recovers a cropped Day 1 and requires confirmation before preview',async({page})=>{
+ test.setTimeout(80000);
+ await page.getByRole('button',{name:/Bring my program/}).click();
+ const dialog=await open(page);
+ await dialog.getByLabel('Screenshot layout').selectOption('grid');
+ await dialog.getByLabel('Choose screenshot').setInputFiles(await spreadsheet(page,true));
+ const recovered=dialog.getByRole('checkbox',{name:/rows before Day 2 belong to Day 1/});
+ await expect(recovered).toBeVisible({timeout:55000});
+ await expect(dialog.getByLabel('Review spreadsheet grid')).toHaveValue(/1\tBox Squat\t.*205,\s*185,\s*185\t215,\s*195\t\t225/);
+ await dialog.getByLabel('Training weekdays in Day order').fill('Mon,Tue,Thu,Fri,Sat');
+ await dialog.getByLabel('Default load unit').selectOption('lb');
+ const preview=dialog.getByRole('button',{name:'Preview spreadsheet'});
+ await expect(preview).toBeDisabled();
+ await recovered.check();
+ await expect(preview).toBeEnabled();
+ await preview.click();
+ await expect(dialog).toContainText('Week 1 · Day 1 · Monday');
+ await expect(dialog.getByRole('button',{name:'Continue to import review'})).toBeDisabled();
+ expect(await counts(page)).toEqual([0,0,0]);
 });
 
 test('automatically keeps week columns and can reread the same photo in another layout',async({page})=>{
@@ -230,8 +251,10 @@ test('finds and jumps to a missing lift before continuing',async({page})=>{
  await dialog.getByRole('button',{name:/Go to cell: Day 1/}).click();
  await expect(editor).toBeFocused();
  expect(await editor.evaluate(el=>el.selectionStart)).toBe(header.length+3);
- await page.keyboard.insertText('Squat');
- await dialog.getByRole('button',{name:'Preview spreadsheet'}).click();
+ await dialog.getByRole('button',{name:/Edit only this cell: Day 1/}).click();
+ await dialog.getByLabel('Cell value').fill('Squat');
+ await dialog.getByRole('button',{name:'Apply and preview'}).click();
+ await expect(editor).toHaveValue(header+'\n1|Squat|1x5||185');
  await expect(dialog).toContainText('1 import row across 1 session');
  await dialog.getByLabel(/I checked the exercises/).check();
  await expect(next).toBeEnabled();
