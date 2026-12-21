@@ -240,6 +240,23 @@
   }
   return prev[b.length];
  }
+ // Compare common OCR substitutions for ranking only. A digit in the
+ // actual exercise name can be intentional, so this never confirms a match.
+ const visualKey=key=>key.replace(/0/g,'o').replace(/[1il]/g,'l').replace(/5/g,'s').replace(/8/g,'b');
+ function correctGridNames(value,targets,replacement){
+  const name=clean(replacement);
+  if(!name||name.length>120||/[|\t\r\n]/.test(name)||!/[\p{L}\p{N}]/u.test(name))throw Error('Enter one exercise name.');
+  const lines=value.split('\n'),keys=[];
+  for(const target of targets){
+   const index=target.line-1,row=lines[index]??'',sep=row.includes('\t')?'\t':'|',cells=row.split(sep);
+   if(target.column!==1||target.name!==targets[0].name||clean(cells[0])!==target.day||clean(cells[1])!==target.name)
+    throw Error('The grid changed. Preview it again before correcting names.');
+   cells[1]=name;lines[index]=cells.join(sep);keys.push(reviewKey(target.line,name));
+  }
+  const text=lines.join('\n');
+  if(text.length>maxText)throw Error('The corrected grid is too long. Try fewer rows.');
+  return {text,keys};
+ }
  function checkGridNames(value,catalog,confirmed=new Set()){
   const {rows,rowLines}=gridRows(value),known=new Map(),issues=[];
   for(const {name,aliases=[]} of catalog){
@@ -251,8 +268,11 @@
    const [day,name]=row,line=rowLines.get(row),label=liftKey(name);
    if(known.has(label)||confirmed.has(reviewKey(line,name))||!row.slice(4).some(x=>x&&!/^(?:no|skip|skipped|not done|—|-)$/i.test(x)))continue;
    const scores=new Map(),limit=Math.min(4,Math.max(1,Math.floor(label.length/3)));
-   if(label.length>=5&&label.length<=64)for(const [candidate,display] of known){
-    if(Math.abs(candidate.length-label.length)>limit)continue;
+   if(label.length>=3&&label.length<=64)for(const [candidate,display] of known){
+    if(visualKey(label)===visualKey(candidate)){
+     scores.set(display,0);continue;
+    }
+    if(label.length<5||Math.abs(candidate.length-label.length)>limit)continue;
     const score=editDistance(label,candidate);
     if(score<=limit&&score<(scores.get(display)??Infinity))scores.set(display,score);
    }
@@ -366,5 +386,5 @@
   if(results.length>(mode==='history'?3000:1500))throw Error('Too many sets. Import a smaller grid at a time.');
   return {value:results.length?csv([fields,...results]):'',count:results.length,groups,warnings,issues};
  }
- return {prepare,maxText,readGrid,readGridTiles,compareGridReadings,applyActualReps,checkGridNames,reviewKey,gridTemplate,gridText,convertGrid,fullDays:Object.freeze(fullDays)};
+ return {prepare,maxText,readGrid,readGridTiles,compareGridReadings,applyActualReps,checkGridNames,correctGridNames,reviewKey,gridTemplate,gridText,convertGrid,fullDays:Object.freeze(fullDays)};
 });

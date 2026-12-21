@@ -161,6 +161,7 @@
    let worker=null,token=0,busy=false,gridValue='',currentImage=null,gridMode=false;
    let conflicts=[],photoNames=null;
    const confirmedNames=new Set();
+   let undoNames=null;
    const conflictReview=document.createElement('div');
    gridButton.before(conflictReview);
    const destination=document.createElement('p');
@@ -197,7 +198,11 @@
    }
    // Editing a proposed cell value must not remove its own editor.
    // Apply explicitly rebuilds the preview after committing it.
-   grid.addEventListener('input',event=>{if(!review.contains(event.target)){if(event.target===input)confirmedNames.clear();invalidate();}});
+   grid.addEventListener('input',event=>{if(!review.contains(event.target)){if(event.target===input){
+     confirmedNames.clear();undoNames=null;
+     // A pasted or reordered row can no longer be tied to a source crop.
+     photoNames?.clear();
+    }invalidate();}});
    selector.onchange=()=>{
     if(currentImage){readImage(currentImage);return;}
     recovery.hidden=true;acceptRecovery.checked=false;
@@ -260,7 +265,7 @@
     for(const issue of issues){
      const box=document.createElement('fieldset'),heading=document.createElement('legend');
      heading.textContent=issue.message;box.append(heading);
-     const bounds=photoNames.get(issue.day+'\t'+issue.name);
+     const bounds=photoNames.get(format.reviewKey(issue.line,issue.name));
      if(bounds){
       const canvas=document.createElement('canvas'),{x,y,w,h}=bounds;
       canvas.width=Math.ceil(w);canvas.height=Math.ceil(h);
@@ -272,13 +277,23 @@
      const label=document.createElement('label'),edit=document.createElement('input');
      label.textContent='Corrected exercise name';edit.className='input';edit.setAttribute('list','exercise-list');edit.maxLength=120;
      label.append(edit);
+     const matches=issues.filter(other=>other.name===issue.name);
+     const repeat=document.createElement('input');repeat.type='checkbox';
+     if(matches.length>1){
+      const option=document.createElement('label');
+      option.append(repeat,' Apply to all '+matches.length+' exact matches in this screenshot');
+      const locations=document.createElement('p');locations.className='more-hint';
+      locations.textContent=matches.map(m=>'Day '+m.day+' (line '+m.line+')').join(', ');
+      box.append(option,locations);
+     }
      function choose(value){
-      const name=value.trim();
-      if(!name||name.length>120||/[|\t\r\n]/.test(name)||!/[\p{L}\p{N}]/u.test(name)){
-       edit.setCustomValidity('Enter one exercise name.');edit.reportValidity();return;
-      }
-      replaceCell(issue,name);
-      confirmedNames.add(format.reviewKey(issue.line,name));
+      const targets=repeat.checked?matches:[issue];
+      let result;
+      try{result=format.correctGridNames(input.value,targets,value);}
+      catch(e){edit.setCustomValidity(e.message);edit.reportValidity();return;}
+      undoNames={before:input.value,after:result.text,confirmed:new Set(confirmedNames),count:targets.length};
+      input.value=result.text;
+      for(const key of result.keys)confirmedNames.add(key);
       gridButton.click();(review.querySelector('legend')||gridButton).scrollIntoView({block:'nearest'});
       (review.querySelector('fieldset button')||gridButton).focus({preventScroll:true});
      }
@@ -350,6 +365,17 @@
     invalidate();
     try{
      if(photoNames){
+      if(undoNames&&undoNames.after===input.value){
+       const undo=document.createElement('button');undo.type='button';undo.className='btn-secondary';
+       undo.textContent='Undo last name review ('+undoNames.count+' '+(undoNames.count===1?'row':'rows')+')';
+       undo.onclick=()=>{
+        if(!undoNames||input.value!==undoNames.after)return;
+        input.value=undoNames.before;confirmedNames.clear();
+        for(const key of undoNames.confirmed)confirmedNames.add(key);
+        undoNames=null;gridButton.click();(review.querySelector('fieldset button')||gridButton).focus();
+       };
+       review.append(undo);
+      }
       const catalog=[...Array.from(document.querySelectorAll('#exercise-list option'),option=>({name:option.value})),
        ...(window.LoadnoteExerciseReference?.entries||[]),...(typeof data==='object'?data?.exerciseCatalog||[]:[])];
       const issues=format.checkGridNames(input.value,catalog,confirmedNames);
@@ -385,7 +411,7 @@
    dialog.addEventListener('close',()=>{stop();dialog.remove();if(launcher.isConnected)launcher.focus();});
    file.onchange=()=>{const image=file.files?.[0];if(image){currentImage=image;readImage(image);}};
    async function readImage(image){
-    stop();conflicts=[];photoNames=null;confirmedNames.clear();showConflicts();const id=token,choice=selector.value;
+    stop();conflicts=[];photoNames=null;undoNames=null;confirmedNames.clear();showConflicts();const id=token,choice=selector.value;
     let isGrid=choice==='grid';
     recovery.hidden=true;acceptRecovery.checked=false;
     input.value=format.gridTemplate;showLayout(isGrid);invalidate();
@@ -454,11 +480,11 @@
       }
       photoNames=new Map();
       const sx=preview.width/preparedGrid.canvas.width,sy=preview.height/preparedGrid.canvas.height;
-      for(const row of gridRows.slice(1)){
+      for(const [index,row] of gridRows.slice(1).entries()){
        const b=row.liftBounds;if(!b)continue;
        const x=Math.max(0,b.left*sx-5),y=Math.max(0,b.top*sy-4);
        const w=Math.min(preview.width,b.right*sx+5)-x,h=Math.min(preview.height,b.bottom*sy+4)-y;
-       if(w>0&&h>0)photoNames.set(row[0]+'\t'+row[1],{x,y,w,h});
+       if(w>0&&h>0)photoNames.set(format.reviewKey(index+2,row[1]),{x,y,w,h});
       }
       input.value=format.gridText(gridRows);showConflicts();
       if(gridRows.leadingDayCount){
