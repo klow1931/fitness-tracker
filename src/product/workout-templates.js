@@ -26,7 +26,15 @@
             name: ex.name,
             type: 'strength',
             trackBy: ex.trackBy === 'duration' || (ex.sets || []).some(s => s.duration > 0 && !(s.reps > 0)) ? 'duration' : 'reps',
-            sets: (ex.sets || []).map(s => ({ reps: s.reps, duration: s.duration, weight: s.weight, rpe: preserveRpe ? s.rpe : '', done: preserveRpe, showCompletion: !!intentOptions.source || !!intentOptions.restore?.prescription }))
+            sets: (ex.sets || []).map(s => {
+              // Editing history is not a new confirmation of every old set.
+              // Repeating a workout or loading a template never transfers completion.
+              const recordedIncomplete=preserveRpe&&(s.done===false||s.completed===false);
+              const done=preserveRpe&&!recordedIncomplete&&(s.done===true||s.completed===true);
+              return {reps:s.reps,duration:s.duration,weight:s.weight,rpe:preserveRpe?s.rpe:'',done,
+                showCompletion:!!intentOptions.source||!!intentOptions.restore?.prescription||done||recordedIncomplete,
+                recordedIncomplete};
+            })
           });
         }
       });

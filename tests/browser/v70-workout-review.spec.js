@@ -74,10 +74,57 @@ test('prescription review excludes unchecked targets and preserves original set 
   const sets=document.querySelectorAll('.set-done-check');sets[0].checked=false;sets[1].checked=true;sets[2].checked=false;saveLoggerDraft();reviewWorkout();
  });
  await expect(page.locator('.review-exercise')).toHaveCount(1);await expect(page.locator('.review-set-list li')).toHaveCount(1);await expect(page.locator('.review-set-list li')).toContainText('Set 2');await expect(page.locator('.review-recording-notice')).toContainText('2 unchecked targets are excluded');
- await page.locator('#confirm-workout-save').click();await expect(page.locator('#workout-review')).toBeHidden();expect(await page.evaluate(()=>data.workouts[0].exercises.map(e=>({name:e.name,sets:e.sets.length})))).toEqual([{name:'Competition Bench',sets:1}]);
+ await page.locator('#confirm-workout-save').click();await expect(page.locator('#workout-review')).toBeHidden();expect(await page.evaluate(()=>data.workouts[0].exercises.map(e=>({name:e.name,sets:e.sets.length})))).toEqual([{name:'Competition Bench',sets:1}]);expect(await page.evaluate(()=>data.workouts[0].exercises[0].sets[0].done)).toBe(true);
 });
 test('editing a saved session retains unchecked actuals and makes one revision',async({page})=>{
  await boot(page);await page.evaluate(()=>{data.workouts=[{id:'v70-saved',date:today(),notes:'Original',exercises:[{name:'Competition Bench',type:'strength',sets:[{weight:100,reps:5,rpe:8}]}]}];clearWorkoutForm(true);editWorkout('v70-saved');reviewWorkout();});
  await expect(page.locator('.review-set-list li')).toHaveCount(1);await expect(page.locator('#confirm-workout-save')).toHaveText('Save changes');await page.getByRole('button',{name:'Edit Competition Bench exercise 1',exact:true}).click();await page.locator('.set-reps').fill('6');await page.evaluate(()=>reviewWorkout());await page.locator('#confirm-workout-save').click();
  await expect(page.locator('#workout-review')).toBeHidden();expect(await page.evaluate(()=>data.workouts.length)).toBe(1);expect(await page.evaluate(()=>data.workouts[0].id)).toBe('v70-saved');expect(await page.evaluate(()=>data.workouts[0].exercises[0].sets[0].reps)).toBe(6);expect(await page.evaluate(()=>data.workoutRevisions.length)).toBeGreaterThan(0);
+});
+
+test('checked sets survive save and reload and Coach distinguishes checked from unmarked actuals',async({page})=>{
+ await page.goto('/');await expect(page.locator('#coach-companion-launcher')).toBeVisible();
+ await page.evaluate(()=>{
+  setUnit('lb');fillWorkoutForm([{name:'Bench Press',type:'strength',sets:[{weight:61.23,reps:5},{weight:61.23,reps:4}]}],'Synthetic completion audit',false);
+  openFastStartLogger({compact:true});document.querySelectorAll('.set-rpe')[0].value='7';
+  saveLoggerDraft();
+ });
+ const rows=page.locator('#exercise-rows .logger-set');
+ await rows.first().locator('.set-done-check').check();
+ // Checklist preference changes cannot discard a completion mark.
+ await page.evaluate(()=>{document.getElementById('gym-checklist-toggle').checked=false;toggleChecklistMode();saveLoggerDraft();});
+ await expect(rows.first().locator('.set-done-check')).toBeChecked();
+ await page.evaluate(()=>reviewWorkout());await expect(page.locator('.review-set-list li')).toHaveCount(2);
+ await expect(page.locator('.review-set-list li').first()).toContainText('Marked complete');
+ await expect(page.locator('.review-set-list li').nth(1)).not.toContainText('Marked complete');
+ await page.locator('#confirm-workout-save').click();await expect(page.locator('#workout-review')).toBeHidden();
+ await page.reload();await expect(page.locator('#coach-companion-launcher')).toBeVisible();
+ const sets=await page.evaluate(()=>data.workouts[0].exercises[0].sets);
+ expect(sets.map(s=>s.done)).toEqual([true,undefined]);expect(sets.map(s=>s.reps)).toEqual([5,4]);
+ expect(sets[0].rpe).toBe(7);
+ await page.evaluate(()=>{showTab('coach');showSubTab('coach','co-chat');});
+ await page.locator('#chat-input').fill('What was my last bench press session?');
+ await page.locator('#chat-send-btn').click();
+ await expect(page.locator('#chat-messages')).toContainText('1 explicitly completed, 1 completion not marked');
+ await expect(page.locator('#chat-messages')).toContainText('135 lb · RPE 7');
+});
+
+test('editing legacy history never confirms unmarked sets and preserves explicit negative evidence across draft recovery',async({page})=>{
+ await page.goto('/');await expect(page.locator('#coach-companion-launcher')).toBeVisible();
+ await page.evaluate(async()=>{
+  data.workouts=[{id:'completion-edit',date:today(),notes:'Synthetic legacy',exercises:[{name:'Bench Press',type:'strength',sets:[
+    {weight:60,reps:5,rpe:7,completed:true},{weight:60,reps:4,rpe:8},{weight:60,reps:3,rpe:9,done:false}
+  ]}]}];
+  await persistNow(data);clearWorkoutForm(true);editWorkout('completion-edit');
+ });
+ const checks=page.locator('#exercise-rows .set-done-check');
+ await expect(checks).toHaveCount(3);
+ expect(await checks.evaluateAll(nodes=>nodes.map(n=>n.checked))).toEqual([true,false,false]);
+ await page.evaluate(()=>saveLoggerDraft());await page.reload();
+ await expect(page.locator('#coach-companion-launcher')).toBeVisible();
+ expect(await checks.evaluateAll(nodes=>nodes.map(n=>n.checked))).toEqual([true,false,false]);
+ await page.evaluate(()=>reviewWorkout());await expect(page.locator('.review-set-list li')).toHaveCount(3);
+ await expect(page.locator('.review-set-list li').nth(2)).toContainText('Previously marked incomplete');
+ await page.locator('#confirm-workout-save').click();await expect(page.locator('#workout-review')).toBeHidden();
+ expect(await page.evaluate(()=>data.workouts[0].exercises[0].sets.map(s=>s.done))).toEqual([true,undefined,false]);
 });

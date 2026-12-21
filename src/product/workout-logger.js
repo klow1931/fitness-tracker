@@ -17,7 +17,7 @@ function captureLoggerDraft() {
     rows: [...document.querySelectorAll('#exercise-rows > div')].map(row => ({
       type: row.dataset.type, trackBy: row.dataset.trackBy,cardioDone:!!row.querySelector('.cardio-done')?.checked,
       name:value(row,'.ex-name'),note:value(row,'.ex-note'),duration:value(row,'.cardio-duration'),distance:value(row,'.cardio-distance'),distanceUnit:value(row,'.cardio-distance-unit'),avgHr:value(row,'.cardio-hr'),
-      sets:[...row.querySelectorAll('.sets-container > div')].map(s=>({reps:value(s,'.set-reps'),duration:value(s,'.set-duration'),weight:value(s,'.set-weight'),rpe:value(s,'.set-rpe'),done:!!s.querySelector('.set-done-check')?.checked,showCompletion:!!s.querySelector('.set-done-check')}))
+      sets:[...row.querySelectorAll('.sets-container > div')].map(s=>({reps:value(s,'.set-reps'),duration:value(s,'.set-duration'),weight:value(s,'.set-weight'),rpe:value(s,'.set-rpe'),done:!!s.querySelector('.set-done-check')?.checked,showCompletion:!!s.querySelector('.set-done-check'),...(s.dataset.recordedIncomplete==='true'?{recordedIncomplete:true}:{})}))
     })) };
 }
 function saveLoggerDraft() {
@@ -121,7 +121,7 @@ function initWorkoutLogger() {
     }
     container.innerHTML = '';
     draft.rows.forEach(saved => {
-      addExerciseRow({ type: saved.type, trackBy: saved.trackBy, sets: (saved.sets || []).map(s=>({done:s.done,showCompletion:s.showCompletion})) });
+      addExerciseRow({ type: saved.type, trackBy: saved.trackBy, sets: (saved.sets || []).map(s=>({done:s.done,showCompletion:s.showCompletion||s.done,recordedIncomplete:s.recordedIncomplete})) });
       const row = container.lastElementChild;
       const put = (target,selector,value) => { const input=target.querySelector(selector); if(input) input.value=value ?? ''; };
       put(row,'.ex-name',saved.name); put(row,'.ex-note',saved.note);

@@ -17,7 +17,8 @@
               });
               setRow.insertBefore(check, setRow.firstChild);
             }
-          } else if (check) {
+          } else if (check && !check.checked) {
+            // Turning the checklist off must not erase already confirmed work.
             check.remove();
             setRow.classList.remove('set-row-done');
           }
@@ -143,7 +144,8 @@
           : '',
         rpe: s.querySelector('.set-rpe')?.value || '',
         done: !!s.querySelector('.set-done-check')?.checked,
-        showCompletion: !!s.querySelector('.set-done-check')
+        showCompletion: !!s.querySelector('.set-done-check'),
+        recordedIncomplete: s.dataset.recordedIncomplete==='true'
       }));
       setsContainer.innerHTML = '';
       (prev.length ? prev : [{ reps: '', duration: '', weight: '', rpe: '' }]).forEach(s => {
@@ -227,6 +229,7 @@
     function addSetToContainer(container, set = { reps: '', weight: '', rpe: '', duration: '' }, trackBy) {
       const row = document.createElement('div');
       row.className = 'logger-set flex gap-2 items-center flex-wrap';
+      if(set.recordedIncomplete===true)row.dataset.recordedIncomplete='true';
       const displayWeight = set.weight !== '' && set.weight != null ? toDisplay(set.weight) : '';
       const checkHtml = (data.checklistMode || set.showCompletion || pendingPrescription)
         ? `<input type="checkbox" class="set-done-check" aria-label="Mark set done" title="Mark set done" ${set.done ? 'checked' : ''} />`
