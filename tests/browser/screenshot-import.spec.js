@@ -463,3 +463,36 @@ test('requires review of misread photo lift names and keeps other cells intact',
  await expect(next).toBeEnabled();
  expect(await counts(page)).toEqual([0,0,0]);
 });
+
+test('identical photo labels retain distinct crops and can be corrected together or undone',async({page})=>{
+ await page.evaluate(()=>{
+  const rows=[['Day','Lift','Rep Scheme','Starting Weight','Week 1','Week 2'],
+   ['1','Rear Nelt Flu','1x10','','30x10',''],['1','Rear Nelt Flu','1x6','','55x6','No']];
+  for(const i of [1,2])Object.defineProperty(rows[i],'liftBounds',{value:{left:30,top:30*i,right:150*i,bottom:30*i+25}});
+  window.LoadnoteScreenshotImport.readGrid=()=>rows;
+  window.Tesseract={createWorker:async()=>({setParameters:async()=>{},recognize:async()=>({data:{blocks:[{}]}}),terminate:async()=>{}})};
+ });
+ await page.getByRole('button',{name:/Bring my program/}).click();
+ const dialog=await open(page);
+ await dialog.getByLabel('Screenshot layout').selectOption('grid');
+ await dialog.getByLabel('Choose screenshot').setInputFiles(await screenshot(page,['Day 1','Rear Delt Fly','Rear Delt Fly']));
+ await expect(dialog.getByRole('status')).toContainText('Grid ready');
+ const grid=dialog.getByLabel('Review spreadsheet grid'),before=await grid.inputValue();
+ await dialog.getByRole('button',{name:'Preview spreadsheet'}).click();
+ const crops=dialog.getByRole('img',{name:'Original lift name: Rear Nelt Flu'});
+ await expect(crops).toHaveCount(2);
+ const widths=await crops.evaluateAll(nodes=>nodes.map(n=>n.width));
+ expect(widths[0]).toBeLessThan(widths[1]);
+ const all=dialog.getByLabel(/Apply to all 2 exact matches/).first();
+ await expect(all).not.toBeChecked();
+ const choose=dialog.getByRole('button',{name:'Use Rear Delt Fly'}).first();
+ await choose.click();await expect(grid).toHaveValue(before.replace('Rear Nelt Flu','Rear Delt Fly'));
+ await dialog.getByRole('button',{name:'Undo last name review (1 row)'}).click();
+ await expect(grid).toHaveValue(before);
+ await all.check();await choose.click();
+ await expect(grid).toHaveValue(before.replaceAll('Rear Nelt Flu','Rear Delt Fly'));
+ await dialog.getByRole('button',{name:'Undo last name review (2 rows)'}).click();
+ await expect(grid).toHaveValue(before);await expect(crops).toHaveCount(2);
+ await expect(dialog.getByRole('button',{name:'Continue to import review'})).toBeDisabled();
+ expect(await counts(page)).toEqual([0,0,0]);
+});

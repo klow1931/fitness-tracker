@@ -1,3 +1,7 @@
+# v7.20.0 — Review repeated screenshot names together
+
+See [7.20.0](docs/releases-v7.20.md) for behavior and validation.
+
 # v7.19.0 — Offline Coach training conversation
 
 See [7.19.0](docs/releases-v7.19.md) for behavior and validation.

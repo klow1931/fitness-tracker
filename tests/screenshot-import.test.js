@@ -166,3 +166,23 @@ test('flags unrecognized photo labels without guessing or blocking known aliases
  assert.deepEqual(checkGridNames(text,catalog,new Set([reviewKey(4,'Coach’s Row')])).map(x=>x.line),[2]);
  assert.match(text,/Rear Nelt Flu\|2x10\|\|30x10\|/);
 });
+
+test('photo review corrects only selected literal repeats and preserves every other cell',()=>{
+ const {checkGridNames,correctGridNames}=require('../src/product/screenshot-import');
+ const text=['Day|Lift|Rep Scheme|Starting Weight|Week 1|Week 2','1|Rear Nelt Flu|2x10||30x10|','',
+  '1\tRear Nelt Flu\t1x6\t45\t55x6 RPE 8\tNo','2|Rear Nelt FlU|1x4||120x4|','2|Rear Nelt Flu|1x6||No|'].join('\n');
+ const issues=checkGridNames(text,[]);
+ assert.deepEqual(issues.map(x=>x.line),[2,4,5]);
+ const result=correctGridNames(text,issues.slice(0,2),'Rear Delt Fly');
+ assert.equal(result.text,text.replace('Rear Nelt Flu','Rear Delt Fly').replace('Rear Nelt Flu','Rear Delt Fly'));
+ assert.deepEqual(checkGridNames(result.text,[],new Set(result.keys)).map(x=>x.line),[5]);
+ assert.equal(correctGridNames(text,[issues[0]],'Rear Delt Fly').text,text.replace('Rear Nelt Flu','Rear Delt Fly'));
+ assert.throws(()=>correctGridNames(text,issues,'Row'),/grid changed/);
+ assert.throws(()=>correctGridNames(text.replace('1|Rear','2|Rear'),issues.slice(0,1),'Row'),/grid changed/);
+ for(const value of ['Row|315','Row\t315','Row\n315',''])assert.throws(()=>correctGridNames(text,issues.slice(0,1),value),/one exercise/);
+});
+test('short OCR lookalikes and digit substitutions remain suggestions only',()=>{
+ const {checkGridNames}=require('../src/product/screenshot-import');
+ const issues=checkGridNames('Day|Lift|Rep Scheme|Starting Weight|Week 1\n1|RD1|1x5||100x5\n2|8ench Pre55|1x3||145x3\n3|RDL|1x3||85x3',[{name:'Romanian Deadlift',aliases:['RDL']},{name:'Bench Press'}]);
+ assert.deepEqual(issues.map(i=>[i.name,i.suggestions]),[['RD1',['Romanian Deadlift']],['8ench Pre55',['Bench Press']]]);
+});
