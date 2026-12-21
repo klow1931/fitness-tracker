@@ -96,12 +96,12 @@ async function spreadsheet(page,cropped=false){
    }
    y+=36;
   };
-  const rest=[['Support Row','3x8','RPE 7','75x8, 75x8, 75x8','','85x8, 85x8, 85x8','No'],
+  const rest=[['Dumbbell Row','3x8','RPE 7','75x8, 75x8, 75x8','','85x8, 85x8, 85x8','No'],
    ['Side Plank','3xMax','',' :45, :35, :30','',' :45, :40, :40','No']];
   for(let d=1;d<=5;d++){
    if(d!==1||!cropped)band('Day '+d,'#00e4f2');
    if(d===1)row(['Lifts','Rep Scheme','Starting Weight','Week 1','Week 2','Week 3','Week 4'],'#e0e0e0');
-   row(d===1?['Box Squat','1x5, 2x5','RPE 6.5','205, 185, 185','215, 195','','225, 205, 205']:d===2?['Flat Bench','3x6','RPE 7','105, 105, 105','','115, 115, 115','No']:['Pulldown','3x8','RPE 8','90, 90, 90','','95, 95, 95','No'],'#f5f5f5');
+   row(d===1?['Box Squat','1x5, 2x5','RPE 6.5','205, 185, 185','215, 195','','225, 205, 205']:d===2?['Bench Press','3x6','RPE 7','105, 105, 105','','115, 115, 115','No']:['Lat Pulldown','3x8','RPE 8','90, 90, 90','','95, 95, 95','No'],'#f5f5f5');
    for(const r of rest)row(r,'#f8f8f8');
   }
   return canvas.toDataURL('image/png').split(',')[1];
@@ -428,4 +428,38 @@ test('chooses a completed program from Bring my program and finds saved workouts
  await expect(page.locator('#history-from')).toHaveValue('2025-11-09');
  await expect(page.locator('#history-to')).toHaveValue('2025-11-16');
  await expect(page.locator('#workout-history')).toContainText('Competition Squat');
+});
+
+test('requires review of misread photo lift names and keeps other cells intact',async({page})=>{
+ await page.evaluate(()=>{
+  const rows=[['Day','Lift','Rep Scheme','Starting Weight','Week 1','Week 2'],
+   ['1','Rear Nelt Flu','1x10','','30x10',''],['1','Coach Row','1x6','','55x6','No']];
+  Object.defineProperty(rows[1],'liftBounds',{value:{left:30,top:30,right:275,bottom:68}});
+  window.LoadnoteScreenshotImport.readGrid=()=>rows;
+  window.Tesseract={createWorker:async()=>({setParameters:async()=>{},recognize:async()=>({data:{blocks:[{}]}}),terminate:async()=>{}})};
+ });
+ await page.getByRole('button',{name:/Bring my program/}).click();
+ const dialog=await open(page);
+ await dialog.getByLabel('Screenshot contains').selectOption({label:'A past program I completed'});
+ await dialog.getByLabel('Screenshot layout').selectOption('grid');
+ await dialog.getByLabel('Choose screenshot').setInputFiles(await screenshot(page,['Day 1','Rear Delt Fly','Coach Row']));
+ await expect(dialog.getByRole('status')).toContainText('Grid ready');
+ await dialog.getByLabel('Training week starts on').selectOption({label:'Sunday'});
+ await dialog.getByLabel('Sunday of Week 1').fill('2026-11-08');
+ await dialog.getByLabel('Training weekdays in Day order').fill('Sun');
+ await dialog.getByLabel('Default load unit').selectOption('lb');
+ await dialog.getByRole('button',{name:'Preview spreadsheet'}).click();
+ const next=dialog.getByRole('button',{name:'Continue to import review'});
+ await expect(next).toBeDisabled();
+ await expect(dialog.getByRole('img',{name:'Original lift name: Rear Nelt Flu'})).toBeVisible();
+ await dialog.getByRole('button',{name:'Use Rear Delt Fly'}).click();
+ await expect(next).toBeDisabled();
+ await dialog.getByRole('button',{name:'Keep as custom exercise'}).click();
+ await dialog.getByText('Week 1 · Day 1 · Sunday · 2026-11-08',{exact:true}).click();
+ await expect(dialog).toContainText('Rear Delt Fly: 30 lb × 10');
+ await expect(dialog).toContainText('Coach Row: 55 lb × 6');
+ await expect(dialog.getByText(/Week 2 · Day 1 · Sunday/)).toHaveCount(0);
+ await dialog.getByLabel(/I checked the exercises/).check();
+ await expect(next).toBeEnabled();
+ expect(await counts(page)).toEqual([0,0,0]);
 });

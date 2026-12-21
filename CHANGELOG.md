@@ -1,3 +1,7 @@
+# v7.18.9 — Review uncertain exercise names from screenshots
+
+See [7.18.9](docs/releases-v7.18.9.md) for behavior and validation.
+
 # v7.18.8 — Confirm uncertain screenshot readings and actual reps
 
 See [7.18.8](docs/releases-v7.18.8.md) for behavior and validation.

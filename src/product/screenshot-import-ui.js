@@ -159,7 +159,8 @@
    labelWeekStart();
    const help=dialog.querySelector('[data-example]');
    let worker=null,token=0,busy=false,gridValue='',currentImage=null,gridMode=false;
-   let conflicts=[];
+   let conflicts=[],photoNames=null;
+   const confirmedNames=new Set();
    const conflictReview=document.createElement('div');
    gridButton.before(conflictReview);
    const destination=document.createElement('p');
@@ -196,7 +197,7 @@
    }
    // Editing a proposed cell value must not remove its own editor.
    // Apply explicitly rebuilds the preview after committing it.
-   grid.addEventListener('input',event=>{if(!review.contains(event.target))invalidate();});
+   grid.addEventListener('input',event=>{if(!review.contains(event.target)){if(event.target===input)confirmedNames.clear();invalidate();}});
    selector.onchange=()=>{
     if(currentImage){readImage(currentImage);return;}
     recovery.hidden=true;acceptRecovery.checked=false;
@@ -251,6 +252,45 @@
      save.onclick=()=>resolve(edit.value);item.append(labelEdit,save);details.append(item);
     }
     conflictReview.append(details);
+   }
+   function showNameReview(issues){
+    const intro=document.createElement('p');
+    intro.textContent='Check the exercise names the screenshot reader didn’t recognize. These are suggestions, not replacements.';
+    review.append(intro);
+    for(const issue of issues){
+     const box=document.createElement('fieldset'),heading=document.createElement('legend');
+     heading.textContent=issue.message;box.append(heading);
+     const bounds=photoNames.get(issue.day+'\t'+issue.name);
+     if(bounds){
+      const canvas=document.createElement('canvas'),{x,y,w,h}=bounds;
+      canvas.width=Math.ceil(w);canvas.height=Math.ceil(h);
+      canvas.style.width='min(100%, 280px)';canvas.style.height='auto';
+      canvas.setAttribute('role','img');canvas.setAttribute('aria-label','Original lift name: '+issue.name);
+      canvas.getContext('2d').drawImage(preview,x,y,w,h,0,0,canvas.width,canvas.height);
+      box.append(canvas);
+     }
+     const label=document.createElement('label'),edit=document.createElement('input');
+     label.textContent='Corrected exercise name';edit.className='input';edit.setAttribute('list','exercise-list');edit.maxLength=120;
+     label.append(edit);
+     function choose(value){
+      const name=value.trim();
+      if(!name||name.length>120||/[|\t\r\n]/.test(name)||!/[\p{L}\p{N}]/u.test(name)){
+       edit.setCustomValidity('Enter one exercise name.');edit.reportValidity();return;
+      }
+      replaceCell(issue,name);
+      confirmedNames.add(format.reviewKey(issue.line,name));
+      gridButton.click();(review.querySelector('legend')||gridButton).scrollIntoView({block:'nearest'});
+      (review.querySelector('fieldset button')||gridButton).focus({preventScroll:true});
+     }
+     function addChoice(label,value){
+      const b=document.createElement('button');b.type='button';b.className='btn-secondary';b.textContent=label;b.onclick=()=>choose(value);box.append(b);
+     }
+     for(const name of issue.suggestions)addChoice('Use '+name,name);
+     addChoice('Keep as custom exercise',issue.name);
+     const apply=document.createElement('button');apply.type='button';apply.className='btn-primary';apply.textContent='Use corrected name';
+     apply.onclick=()=>choose(edit.value);edit.oninput=()=>edit.setCustomValidity('');
+     box.append(label,apply);review.append(box);
+    }
    }
    function showIssues(issues,blocking){
     if(!issues.length)return;
@@ -309,6 +349,12 @@
    gridButton.onclick=()=>{
     invalidate();
     try{
+     if(photoNames){
+      const catalog=[...Array.from(document.querySelectorAll('#exercise-list option'),option=>({name:option.value})),
+       ...(window.LoadnoteExerciseReference?.entries||[]),...(typeof data==='object'?data?.exerciseCatalog||[]:[])];
+      const issues=format.checkGridNames(input.value,catalog,confirmedNames);
+      if(issues.length){showNameReview(issues);sync();return;}
+     }
      const result=format.convertGrid(input.value,mode,{weekStart:start?.value,dayMap:days.value,unit:unit.value,useScheme:assume?.checked,weekStartsOn:Number(weekDay.value)});
      gridValue=result.value;
      const summary=document.createElement('p');
@@ -339,7 +385,7 @@
    dialog.addEventListener('close',()=>{stop();dialog.remove();if(launcher.isConnected)launcher.focus();});
    file.onchange=()=>{const image=file.files?.[0];if(image){currentImage=image;readImage(image);}};
    async function readImage(image){
-    stop();conflicts=[];showConflicts();const id=token,choice=selector.value;
+    stop();conflicts=[];photoNames=null;confirmedNames.clear();showConflicts();const id=token,choice=selector.value;
     let isGrid=choice==='grid';
     recovery.hidden=true;acceptRecovery.checked=false;
     input.value=format.gridTemplate;showLayout(isGrid);invalidate();
@@ -405,6 +451,14 @@
         const h=row.bottom*preview.height/tiles.height-y;
         return {...issue,crop:{x,y,w,h}};
        });
+      }
+      photoNames=new Map();
+      const sx=preview.width/preparedGrid.canvas.width,sy=preview.height/preparedGrid.canvas.height;
+      for(const row of gridRows.slice(1)){
+       const b=row.liftBounds;if(!b)continue;
+       const x=Math.max(0,b.left*sx-5),y=Math.max(0,b.top*sy-4);
+       const w=Math.min(preview.width,b.right*sx+5)-x,h=Math.min(preview.height,b.bottom*sy+4)-y;
+       if(w>0&&h>0)photoNames.set(row[0]+'\t'+row[1],{x,y,w,h});
       }
       input.value=format.gridText(gridRows);showConflicts();
       if(gridRows.leadingDayCount){

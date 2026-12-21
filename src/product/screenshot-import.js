@@ -39,6 +39,13 @@
  }
  // Read the OCR word positions, not its plain-text reading order. An
  // unlabeled/partial grid needs manual correction, not fabricated week labels.
+ function withLiftBounds(row,words){
+  if(words.length)Object.defineProperty(row,'liftBounds',{value:{
+   left:Math.min(...words.map(w=>w.x0)),right:Math.max(...words.map(w=>w.x1)),
+   top:Math.min(...words.map(w=>w.y0)),bottom:Math.max(...words.map(w=>w.y1))
+  }});
+  return row;
+ }
  function readGrid(blocks,geometry){
   const words=(blocks||[]).flatMap(b=>b.paragraphs||[]).flatMap(p=>p.lines||[]).flatMap(l=>l.words||[]).map(w=>{
    const {x0,x1,y0,y1}=w.bbox||{};
@@ -106,7 +113,7 @@
       if(col>=0)cells[col].push(word);
      }
      const values=cells.map(words=>lineWords({words}));
-     if(values.some(Boolean))found.push([String(index+1),...values]);
+     if(values.some(Boolean))found.push(withLiftBounds([String(index+1),...values],cells[0]));
     }
     if(found.length)return [['Day','Lift','Rep Scheme','Starting Weight',...edges.slice(4).map((_,i)=>'Week '+(i+1))],...found];
    }
@@ -122,7 +129,7 @@
      // support a tentative Day 1 grouping. The UI requires confirmation.
      lastDay=1;
      leadingDayCount=beforeFirst.length;
-     rows.push(...beforeFirst.map(row=>['1',...row]));
+     rows.push(...beforeFirst.map(row=>withLiftBounds(['1',...row],row.liftWords)));
     }
     if(next!==lastDay+1)throw missingDays();
     day=lastDay=next;continue;
@@ -134,23 +141,23 @@
    }
    if(!anchors||(!day&&!leadingDayTwo))continue;
    const edges=croppedBand&&geometry.edges.length===anchors.length+1?geometry.edges:null;
-   const cells=anchors.map(()=>[]);
+   const cells=anchors.map(()=>[]),liftWords=[];
    for(const word of line.words){
     // Ignore row-number gutters outside the table. Never fill a gap by
     // moving an entry to a different Week column.
     if(edges){
      const col=edges.slice(1).findIndex((right,i)=>word.x>=edges[i]&&word.x<right);
-     if(col>=0)cells[col].push(word.text);
+     if(col>=0){cells[col].push(word.text);if(col===0)liftWords.push(word);}
     }else{
      if(word.x<anchors[0]-(anchors[1]-anchors[0])*.58||word.x>anchors.at(-1)+(anchors.at(-1)-anchors.at(-2))*.57)continue;
      let col=0;while(col+1<anchors.length&&word.x>(anchors[col]+anchors[col+1])/2)col++;
-     cells[col].push(word.text);
+     cells[col].push(word.text);if(col===0)liftWords.push(word);
     }
    }
    const row=cells.map(parts=>parts.join(' '));
    if(row.some(Boolean)){
-    if(day)rows.push([String(day),...row]);
-    else beforeFirst.push(row);
+    if(day)rows.push(withLiftBounds([String(day),...row],liftWords));
+    else{Object.defineProperty(row,'liftWords',{value:liftWords});beforeFirst.push(row);}
    }
   }
   if(!anchors||!lastDay||!rows.length)throw Error('Could not find a Week header and numbered Day sections. Crop to the table or enter the source grid manually.');
@@ -221,6 +228,39 @@
   return {head,rows,rowLines};
  }
 
+ // Keep OCR text literal. Similar catalog names are review choices, not matches.
+ const liftKey=name=>clean(name).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+ const reviewKey=(line,name)=>line+':'+clean(name);
+ function editDistance(a,b){
+  let prev=Array.from({length:b.length+1},(_,i)=>i);
+  for(let i=0;i<a.length;i++){
+   const next=[i+1];
+   for(let j=0;j<b.length;j++)next.push(Math.min(next[j]+1,prev[j+1]+1,prev[j]+(a[i]===b[j]?0:1)));
+   prev=next;
+  }
+  return prev[b.length];
+ }
+ function checkGridNames(value,catalog,confirmed=new Set()){
+  const {rows,rowLines}=gridRows(value),known=new Map(),issues=[];
+  for(const {name,aliases=[]} of catalog){
+   for(const label of [name,...aliases]){
+    const key=liftKey(label);if(key&&!known.has(key))known.set(key,name);
+   }
+  }
+  for(const row of rows){
+   const [day,name]=row,line=rowLines.get(row),label=liftKey(name);
+   if(known.has(label)||confirmed.has(reviewKey(line,name))||!row.slice(4).some(x=>x&&!/^(?:no|skip|skipped|not done|—|-)$/i.test(x)))continue;
+   const scores=new Map(),limit=Math.min(4,Math.max(1,Math.floor(label.length/3)));
+   if(label.length>=5&&label.length<=64)for(const [candidate,display] of known){
+    if(Math.abs(candidate.length-label.length)>limit)continue;
+    const score=editDistance(label,candidate);
+    if(score<=limit&&score<(scores.get(display)??Infinity))scores.set(display,score);
+   }
+   const suggestions=[...scores].sort((a,b)=>a[1]-b[1]||a[0].localeCompare(b[0])).slice(0,3).map(x=>x[0]);
+   issues.push({line,column:1,day,name,suggestions,message:'Day '+day+' · grid line '+line+': check the exercise name “'+name+'”.'});
+  }
+  return issues;
+ }
  const load=/^(\d{1,4}(?:\.\d{1,3})?)\s*(lbs?|kg)?(?:\s*[x×]\s*(\d{1,3}))?(?:\s*(lbs?|kg))?(?:\s+RPE\s*(\d{1,2}(?:\.\d)?))?$/i;
  function expandScheme(text){
   const groups=text.replace(/\s+(?:ea\.?|each)$/i,'').split(',').map(v=>v.trim().match(/^(\d{1,2})\s*[x×]\s*(\d{1,2})$/i));
@@ -326,5 +366,5 @@
   if(results.length>(mode==='history'?3000:1500))throw Error('Too many sets. Import a smaller grid at a time.');
   return {value:results.length?csv([fields,...results]):'',count:results.length,groups,warnings,issues};
  }
- return {prepare,maxText,readGrid,readGridTiles,compareGridReadings,applyActualReps,gridTemplate,gridText,convertGrid,fullDays:Object.freeze(fullDays)};
+ return {prepare,maxText,readGrid,readGridTiles,compareGridReadings,applyActualReps,checkGridNames,reviewKey,gridTemplate,gridText,convertGrid,fullDays:Object.freeze(fullDays)};
 });
