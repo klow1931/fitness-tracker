@@ -192,6 +192,18 @@
   }
   return issues;
  }
+ // Replace only the selected comma-separated entries. Keep the positions
+ // of all other sets so mixed rep schemes retain their original alignment.
+ function correctEntries(value,changes){
+  const parts=value.split(','),seen=new Set();
+  for(const {index,original,replacement} of changes){
+   if(!Number.isInteger(index)||index<0||index>=parts.length||seen.has(index)||clean(parts[index])!==original)
+    throw Error('The set list changed. Preview the grid again.');
+   if(!clean(replacement)||/[,|\t\r\n]/.test(replacement))throw Error('Enter one set without separators.');
+   seen.add(index);parts[index]=clean(replacement);
+  }
+  return parts.join(',');
+ }
  function applyActualReps(value,reps){
   const fragments=value.split(',').map(clean);
   for(const [index,repsValue] of reps){
@@ -333,37 +345,43 @@
      const fragments=cell.split(',').map(clean),prescribed=expandScheme(scheme),sets=[];
      const expected=prescribed.length;
      const schemeAligned=expected===fragments.length||new Set(prescribed).size===1;
-     let unresolved=0,kind='';
+     let kind='';
+     const unclear=[];
      const missingReps=[];
      const plannedRpe=target.match(/^RPE\s*(\d{1,2}(?:\.\d)?)\s*(?:\(All Sets\))?$/i)?.[1]||'';
      for(const [i,fragment] of fragments.entries()){
+      const flag=()=>unclear.push({index:i,original:fragment});
       const hold=fragment.match(/^(?::\s*(\d{1,3})|(\d{1,2}):\s*(\d{2})|(\d{1,4})\s*(?:s|sec|seconds))$/i);
       const minutes=fragment.match(/^(\d{1,4})\s*(?:min|minutes)$/i);
       const numeric=fragment.match(load);
       if(hold&&mode==='history'){
        const sec=hold[1]||hold[4]||Number(hold[2])*60+Number(hold[3]);
-       if(Number(sec)<1||Number(sec)>3600||Number(hold[3])>=60){unresolved++;continue;}
+       if(Number(sec)<1||Number(sec)>3600||Number(hold[3])>=60){flag();continue;}
        sets.push({kind:'timed',sec,weight:'0',unit});continue;
       }
       if(minutes&&fragments.length===1&&Number(minutes[1])>=1&&Number(minutes[1])<=(mode==='history'?1440:360)){sets.push({kind:'cardio',minutes:minutes[1]});continue;}
-      if(!numeric||numeric[2]&&numeric[4]){unresolved++;continue;}
+      if(!numeric||numeric[2]&&numeric[4]){flag();continue;}
       if(mode==='history'&&!numeric[3]&&(!useScheme||!schemeAligned||!prescribed[i])){
        const u=(numeric[2]||numeric[4]||unit).toLowerCase().replace(/^lbs$/,'lb');
        if(Number(numeric[1])<=(u==='kg'?1000:2205)&&(!numeric[5]||Number(numeric[5])>=1&&Number(numeric[5])<=10)){
         missingReps.push({index:i,weight:numeric[1],unit:u});
        }
-       unresolved++;continue;
+       flag();continue;
       }
       const reps=mode==='history'?(numeric[3]||prescribed[i]):schemeAligned?prescribed[i]:null;
-      if(!reps||mode==='program'&&numeric[3]&&Number(numeric[3])!==Number(reps)){unresolved++;continue;}
+      if(!reps||mode==='program'&&numeric[3]&&Number(numeric[3])!==Number(reps)){flag();continue;}
       const u=(numeric[2]||numeric[4]||unit).toLowerCase().replace(/^lbs$/,'lb');
       const rpe=mode==='history'?(numeric[5]||''):plannedRpe;
-      if(Number(reps)<1||Number(numeric[1])>(u==='kg'?1000:2205)||rpe&&(Number(rpe)<1||Number(rpe)>10)){unresolved++;continue;}
+      if(Number(reps)<1||Number(numeric[1])>(u==='kg'?1000:2205)||rpe&&(Number(rpe)<1||Number(rpe)>10)){flag();continue;}
       sets.push({kind:'strength',reps,weight:numeric[1],unit:u,rpe});
      }
      for(const set of sets){if(kind&&kind!==set.kind){kind='mixed';break;}kind=set.kind;}
      if(kind==='mixed'){warn('mixed activity types; nothing imported for this cell');continue;}
-     if(unresolved)warn(unresolved+' unclear entr'+(unresolved===1?'y':'ies')+' omitted; enter actual results to include them',{missingReps});
+     if(unclear.length){
+      const repsOnly=new Set(missingReps.map(m=>m.index));
+      warn(unclear.length+' unclear entr'+(unclear.length===1?'y':'ies')+' omitted; '+(mode==='history'?'enter actual results':'check planned targets')+' to include them',
+       {missingReps,unclear:unclear.filter(entry=>!repsOnly.has(entry.index))});
+     }
      if(expected&&fragments.length<expected)warn('only '+fragments.length+' of '+expected+' prescribed sets listed; no sets added to fill the gap');
      if(!sets.length)continue;
      group.lines.push(name+': '+sets.map(x=>x.kind==='timed'?x.sec+' sec':x.kind==='cardio'?x.minutes+' min':x.weight+' '+x.unit+' × '+x.reps+(x.rpe?' @RPE '+x.rpe:'')).join(', '));
@@ -386,5 +404,5 @@
   if(results.length>(mode==='history'?3000:1500))throw Error('Too many sets. Import a smaller grid at a time.');
   return {value:results.length?csv([fields,...results]):'',count:results.length,groups,warnings,issues};
  }
- return {prepare,maxText,readGrid,readGridTiles,compareGridReadings,applyActualReps,checkGridNames,correctGridNames,reviewKey,gridTemplate,gridText,convertGrid,fullDays:Object.freeze(fullDays)};
+ return {prepare,maxText,readGrid,readGridTiles,compareGridReadings,correctEntries,applyActualReps,checkGridNames,correctGridNames,reviewKey,gridTemplate,gridText,convertGrid,fullDays:Object.freeze(fullDays)};
 });

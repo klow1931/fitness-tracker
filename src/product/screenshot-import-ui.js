@@ -339,6 +339,28 @@
       edit.replaceWith(label,apply);field.focus();
      };
      item.append(message,button,edit);
+     if(issue.unclear?.length){
+      const fields=issue.unclear.map(entry=>{
+       const label=document.createElement('label'),field=document.createElement('input');
+       label.textContent='Correct set '+(entry.index+1)+' · '+(mode==='history'?'actual result':'planned target');
+       field.className='input';field.value=entry.original;field.placeholder='Weight × reps';
+       field.oninput=()=>field.setCustomValidity('');
+       label.append(field);item.append(label);return {entry,field};
+      });
+      const apply=document.createElement('button');apply.type='button';apply.className='btn-primary';apply.textContent='Preview set corrections';
+      apply.onclick=()=>{
+       const changes=fields.filter(({field,entry})=>field.value!==entry.original);
+       if(!changes.length){fields[0].field.focus();return;}
+       const row=input.value.split('\n')[issue.line-1],cell=row.split(row.includes('\t')?'\t':'|')[issue.column];
+       let updated=cell;
+       for(const {field,entry} of changes){
+        try{updated=format.correctEntries(updated,[{...entry,replacement:field.value}]);}
+        catch(e){field.setCustomValidity(e.message);field.reportValidity();return;}
+       }
+       replaceCell(issue,updated);invalidate();gridButton.focus();gridButton.click();
+      };
+      item.append(apply);
+     }
      if(issue.missingReps?.length){
       const fields=issue.missingReps.map(({index,weight,unit})=>{
        const label=document.createElement('label'),field=document.createElement('input');
