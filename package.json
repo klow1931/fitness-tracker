@@ -1,6 +1,6 @@
 {
   "name": "loadnote",
-  "version": "7.18.7",
+  "version": "7.18.8",
   "private": true,
   "description": "Loadnote — adaptive strength-training log",
   "scripts": {

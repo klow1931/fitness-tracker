@@ -213,6 +213,52 @@ test('automatically keeps week columns and can reread the same photo in another 
  expect(await counts(page)).toEqual([0,0,0]);
 });
 
+test('shows conflicting OCR values and the original cell, then asks for only missing reps',async({page})=>{
+ await page.evaluate(()=>{
+  const format=window.LoadnoteScreenshotImport,head=['Day','Lift','Rep Scheme','Starting Weight','Week 1','Week 2','Week 3','Week 4'];
+  const rows=()=>[head,['1','Box Squat','1x5, 2x5','','303','','125 kg x 4','No'],['1','Chin Up','3x6','','No','','No','No'],
+   ['2','Side Plank','3xMax','','No','','No','No'],['2','Bench Press','3x6','','No','','No','No']];
+  // Geometry and crop are real; OCR outputs are injected to force a known digit conflict.
+  window.Tesseract={createWorker:async()=>({setParameters:async()=>{},recognize:async()=>({data:{blocks:[]}}),terminate:async()=>{}})};
+  format.readGrid=rows;
+  format.readGridTiles=()=>{
+   const detail=rows();detail[1][4]='383';return detail;
+  };
+ });
+ await page.getByRole('button',{name:/Bring my program/}).click();
+ const dialog=await open(page);
+ await dialog.getByLabel('Screenshot contains').selectOption({label:'A past program I completed'});
+ const photo=await page.evaluate(()=>{
+  const canvas=document.createElement('canvas');canvas.width=1600;canvas.height=158;
+  const ctx=canvas.getContext('2d'),left=75,edges=[0,200,400,600,800,1000,1200,1400];
+  ctx.fillStyle='white';ctx.fillRect(0,0,1600,158);
+  for(const base of [16,96]){
+   ctx.fillStyle='#00e4ef';ctx.fillRect(left,base,1400,20);
+   ctx.fillStyle='#111';for(const x of edges)ctx.fillRect(left+x,base+20,2,base===16?60:40);
+  }
+  return canvas.toDataURL('image/png').split(',')[1];
+ });
+ await dialog.getByLabel('Screenshot layout').selectOption('grid');
+ await dialog.getByLabel('Choose screenshot').setInputFiles({name:'dense-sheet.png',mimeType:'image/png',buffer:Buffer.from(photo,'base64')});
+ const preview=dialog.getByRole('button',{name:'Preview spreadsheet'});
+ await expect(dialog.getByRole('img',{name:/Original cell: Week 1.*Box Squat/})).toBeVisible();
+ await expect(preview).toBeDisabled();
+ await expect(dialog.getByRole('button',{name:'Close-up: 383'})).toBeVisible();
+ await dialog.getByRole('button',{name:'Full image: 303'}).click();
+ await dialog.getByLabel('Training week starts on').selectOption({label:'Sunday'});
+ await dialog.getByLabel('Sunday of Week 1').fill('2026-11-08');
+ await dialog.getByLabel('Training weekdays in Day order').fill('Sun,Tue');
+ await dialog.getByLabel('Default load unit').selectOption('lb');
+ await preview.click();
+ await dialog.getByLabel('Actual reps for set 1 (303 lb)').fill('3');
+ await dialog.getByRole('button',{name:'Apply actual reps'}).click();
+ await dialog.getByText('Week 1 · Day 1 · Sunday · 2026-11-08',{exact:true}).click();
+ await expect(dialog).toContainText('303 lb × 3');
+ await expect(dialog).not.toContainText('383 lb');
+ await expect(dialog.getByText('Week 2 · Day 1 · Sunday · 2026-11-15',{exact:true})).toHaveCount(0);
+ expect(await counts(page)).toEqual([0,0,0]);
+});
+
 test('reviews a pasted spreadsheet grid as program targets without importing logged extras or scheduling',async({page})=>{
  await page.getByRole('button',{name:/Bring my program/}).click();
  const program=page.getByRole('dialog').filter({has:page.getByRole('heading',{name:'Bring my program'})});

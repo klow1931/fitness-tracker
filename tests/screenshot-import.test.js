@@ -129,3 +129,29 @@ test('each weekday can anchor a training week without changing labeled days or l
  assert.throws(()=>convertGrid(grid,'program',{unit:'lb',weekStartsOn:6,dayMap:'Sun,Sun'}),/Sunday–Saturday/);
  assert.throws(()=>convertGrid(grid,'history',{unit:'lb',weekStartsOn:6,dayMap:'Sun,Tue',weekStart:'2025-11-03'}),/Sunday date/);
 });
+
+test('keeps both conflicting readings in the exact cell and never mutates the wide grid',()=>{
+ const {compareGridReadings}=require('../src/product/screenshot-import');
+ const head=['Day','Lift','Rep Scheme','Starting Weight','Week 1','Week 2','Week 3'];
+ const wide=[head,['1','Squat','1x3','','303','','125 kg'],['2','Bench','1x2','','185','','195']];
+ const close=[head,['1','Squat','1x3','','383','','125 lb'],['2','Wrong lift','1x2','','285','99','195']];
+ assert.deepEqual(compareGridReadings(wide,close).map(({line,column,first,second})=>[line,column,first,second]),[[2,4,'303','383'],[2,6,'125 kg','125 lb']]);
+ assert.deepEqual(wide[1].slice(4),['303','','125 kg']);
+ assert.deepEqual(compareGridReadings(wide,[head,close[2],close[1]]),[]);
+});
+
+test('fills just the selected actual reps, preserving weight, effort, date and skipped sessions',()=>{
+ const {applyActualReps,convertGrid}=require('../src/product/screenshot-import');
+ const opts={weekStartsOn:6,weekStart:'2026-11-08',dayMap:'Sun',unit:'lb'};
+ const prefix='Day|Lift|Rep Scheme|Starting Weight|Week 1|Week 2|Week 3\n1|Squat|4x5||';
+ const draft=convertGrid(prefix+'125 kg RPE 8, 264, 245x2||No','history',opts);
+ assert.deepEqual(draft.issues[0].missingReps,[{index:0,weight:'125',unit:'kg'},{index:1,weight:'264',unit:'lb'}]);
+ assert.equal(draft.count,1);
+ const updated=applyActualReps('125 kg RPE 8, 264, 245x2',[[0,3]]);
+ assert.equal(updated,'125 kg × 3 RPE 8, 264, 245x2');
+ const result=convertGrid(prefix+updated+'||No','history',opts);
+ assert.equal(result.count,2);
+ assert.match(result.value,/"2026-11-08","Squat","3","125","kg","8"/);
+ assert.equal(result.groups.length,1);
+ assert.throws(()=>applyActualReps(updated,[[2,4]]),/actual reps/);
+});
