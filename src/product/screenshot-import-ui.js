@@ -408,6 +408,23 @@
      const summary=document.createElement('p');
      summary.textContent=result.count?result.count+(result.count===1?' import row across ':' import rows across ')+result.groups.length+(result.groups.length===1?' session.':' sessions.')+' Open sessions to check the values.':'No importable entries yet. Check the grid and the flagged cells.';
      review.append(summary);
+     const breakdown=document.createElement('details'),title=document.createElement('summary');
+     const omitted=result.weekReview.reduce((sum,w)=>sum+w.omitted,0);
+     title.textContent='Review by week · '+omitted+' unreadable or incompatible '+(omitted===1?'entry':'entries')+' omitted';
+     breakdown.append(title);
+     const list=document.createElement('ul');
+     for(const w of result.weekReview){
+      const item=document.createElement('li');
+      item.textContent='Week '+w.week+' · Sessions: '+w.sessions+' · Entries included: '+w.included+
+       ' · Skipped cells: '+w.skippedCells+' · Blank cells: '+w.blankCells+' · Omitted entries: '+w.omitted;
+      if(w.firstIssue){
+       const jump=document.createElement('button');jump.type='button';jump.className='btn-secondary';
+       jump.textContent='Check first flagged cell in Week '+w.week;
+       jump.onclick=()=>jumpToCell(w.firstIssue);item.append(' ',jump);
+      }
+      list.append(item);
+     }
+     breakdown.append(list);review.append(breakdown);
      showIssues(result.issues,false);
      for(const group of result.groups){
       const session=document.createElement('details'),heading=document.createElement('summary'),list=document.createElement('ul');

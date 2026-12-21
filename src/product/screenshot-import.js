@@ -320,8 +320,10 @@
    if(!/^\d{4}-\d{2}-\d{2}$/.test(weekStart)||!Number.isFinite(+start)||start.toISOString().slice(0,10)!==weekStart||(start.getUTCDay()+6)%7!==weekStartsOn)throw Error('Enter the '+fullDays[weekStartsOn]+' date of Week 1.');
   }
   const fields=mode==='history'?['Date','Exercise','Actual reps','Actual weight','Unit','Actual RPE','Type','Actual hold sec','Cardio minutes']:['Week','Day','Exercise','Sets','Reps','Weight','Unit','RPE','Type','Minutes'];
-  const results=[],groups=[],warnings=[],issues=[];
+  const results=[],groups=[],warnings=[],issues=[],weekReview=[];
   for(let w=0;w<head.length-4;w++){
+   const summary={week:w+1,sessions:0,included:0,skippedCells:0,blankCells:0,omitted:0,firstIssue:null};
+   weekReview.push(summary);
    for(let day=1;day<=maxDay;day++){
     const weekday=map[day-1];
     const date=start?new Date(+start+((w*7+offsets[day-1])*86400000)).toISOString().slice(0,10):'';
@@ -330,12 +332,13 @@
     for(const row of rows.filter(r=>Number(r[0])===day)){
      const [,name,scheme='',target='',...weeks]=row;
      const cell=weeks[w]??'';
-     const warn=(m,extra)=>{const line=rowLines.get(row),message=group.label+' · '+name+' (grid line '+line+'): '+m+(cell?' ['+cell+']':'');warnings.push(message);issues.push({line,column:w+4,message,...extra});};
+     const warn=(m,extra)=>{const line=rowLines.get(row),message=group.label+' · '+name+' (grid line '+line+'): '+m+(cell?' ['+cell+']':'');warnings.push(message);summary.firstIssue??={line,column:w+4};issues.push({line,column:w+4,message,...extra});};
      if(!cell){
+      summary.blankCells++;
       if(weeks.slice(0,w).some(Boolean)&&weeks.slice(w+1).some(Boolean))warn('blank week cell; no entry was imported. Leave blank if intentional.');
       continue;
      }
-     if(/^(?:no|skip|skipped|not done|—|-)$/i.test(cell))continue;
+     if(/^(?:no|skip|skipped|not done|—|-)$/i.test(cell)){summary.skippedCells++;continue;}
      const key=name.toLowerCase().replace(/\s+/g,' ');
      if(names.has(key)){
       const line=rowLines.get(row),message=group.label+' · '+name+' (grid line '+line+'): repeated lift. Combine the entries or give them distinct names.';
@@ -376,7 +379,9 @@
       sets.push({kind:'strength',reps,weight:numeric[1],unit:u,rpe});
      }
      for(const set of sets){if(kind&&kind!==set.kind){kind='mixed';break;}kind=set.kind;}
-     if(kind==='mixed'){warn('mixed activity types; nothing imported for this cell');continue;}
+     if(kind==='mixed'){summary.omitted+=fragments.length;warn('mixed activity types; nothing imported for this cell');continue;}
+     summary.omitted+=unclear.length;
+     summary.included+=sets.length;
      if(unclear.length){
       const repsOnly=new Set(missingReps.map(m=>m.index));
       warn(unclear.length+' unclear entr'+(unclear.length===1?'y':'ies')+' omitted; '+(mode==='history'?'enter actual results':'check planned targets')+' to include them',
@@ -398,11 +403,11 @@
       for(const {x,count} of compact)results.push([w+1,fullDays[weekday],name,x.kind==='cardio'?'':count,x.reps||'',x.weight||'',x.unit||'',x.rpe||'',x.kind,x.minutes||'']);
      }
     }
-    if(group.lines.length)groups.push(group);
+    if(group.lines.length){summary.sessions++;groups.push(group);}
    }
   }
   if(results.length>(mode==='history'?3000:1500))throw Error('Too many sets. Import a smaller grid at a time.');
-  return {value:results.length?csv([fields,...results]):'',count:results.length,groups,warnings,issues};
+  return {value:results.length?csv([fields,...results]):'',count:results.length,groups,warnings,issues,weekReview};
  }
  return {prepare,maxText,readGrid,readGridTiles,compareGridReadings,correctEntries,applyActualReps,checkGridNames,correctGridNames,reviewKey,gridTemplate,gridText,convertGrid,fullDays:Object.freeze(fullDays)};
 });

@@ -203,3 +203,22 @@ test('individual OCR corrections keep set positions, effort, units and missing r
  assert.throws(()=>correctEntries(fixed,changes),/changed/);
  assert.throws(()=>correctEntries(cell,[changes[0],changes[0]]),/changed/);
 });
+
+test('weekly review counts source entries before target compaction and exposes empty weeks',()=>{
+ const {convertGrid}=require('../src/product/screenshot-import');
+ const grid=['Day|Lift|Rep Scheme|Starting Weight|Week 1|Week 2|Week 3',
+  '1|Squat|2x5||125x5,125x5||125x5,blur','2|Row|1x6||No|Skip|70x6'].join('\n');
+ const opts={weekStart:'2026-11-02',dayMap:'Mon,Thu',unit:'lb'};
+ for(const mode of ['history','program']){
+  const r=convertGrid(grid,mode,opts);
+  assert.equal(r.count,mode==='history'?4:3);
+  assert.deepEqual(r.weekReview,[
+   {week:1,sessions:1,included:2,skippedCells:1,blankCells:0,omitted:0,firstIssue:null},
+   {week:2,sessions:0,included:0,skippedCells:1,blankCells:1,omitted:0,firstIssue:{line:2,column:5}},
+   {week:3,sessions:2,included:2,skippedCells:0,blankCells:0,omitted:1,firstIssue:{line:2,column:6}}
+  ]);
+ }
+ const mixed=convertGrid('Day|Lift|Rep Scheme|Starting Weight|Week 1\n1|Row|2x6||60x6,:30','history',{...opts,dayMap:'Mon'});
+ assert.equal(mixed.weekReview[0].omitted,2);
+ assert.equal(mixed.weekReview[0].included,0);
+});
