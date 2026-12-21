@@ -1,3 +1,7 @@
+# v7.18.8 — Confirm uncertain screenshot readings and actual reps
+
+See [7.18.8](docs/releases-v7.18.8.md) for behavior and validation.
+
 # v7.18.7 — Recover Day 1 in cropped spreadsheet screenshots
 
 See [7.18.7](docs/releases-v7.18.7.md) for behavior and validation.

@@ -167,6 +167,33 @@
   }
   return [head,...cells.map(row=>[row[0],...row.slice(1).map(cell=>cell.sort((a,b)=>a.x-b.x).map(w=>w.text).join(' '))])];
  }
+ // Require aligned Day sections, and independently match each exercise
+ // before attaching a close-up reading to its original column.
+ function compareGridReadings(wide,detail){
+  if(wide.length!==detail.length||wide.slice(1).some((row,i)=>row[0]!==detail[i+1][0]))return [];
+  const normalize=value=>clean(value||'').toLowerCase().replace(/\s+/g,' ');
+  const key=value=>normalize(value).replace(/\s*([,×:])\s*/g,'$1');
+  const issues=[];
+  for(let r=1;r<wide.length;r++){
+   const row=wide[r],close=detail[r];
+   if(!row[1]||normalize(row[1])!==normalize(close[1]))continue;
+   for(let c=2;c<wide[0].length;c++){
+    const first=clean(row[c]||''),second=clean(close[c]||'');
+    if(!second||key(first)===key(second))continue;
+    issues.push({line:r+1,column:c,first,second,message:wide[0][c]+' · Day '+row[0]+' · '+row[1]+' (grid line '+(r+1)+'): screenshot readings differ.'});
+   }
+  }
+  return issues;
+ }
+ function applyActualReps(value,reps){
+  const fragments=value.split(',').map(clean);
+  for(const [index,repsValue] of reps){
+   const numeric=fragments[index]?.match(load);
+   if(!numeric||numeric[3]||numeric[2]&&numeric[4]||!/^\d{1,3}$/.test(String(repsValue))||Number(repsValue)<1)throw Error('Enter actual reps as a whole number from 1 to 999.');
+   fragments[index]=numeric[1]+(numeric[2]||numeric[4]?' '+(numeric[2]||numeric[4]):'')+' × '+Number(repsValue)+(numeric[5]?' RPE '+numeric[5]:'');
+  }
+  return fragments.join(', ');
+ }
  const gridTemplate='Day\tLift\tRep Scheme\tStarting Weight\tWeek 1\tWeek 2';
  const gridText=rows=>rows.map(row=>row.map(value=>clean(value).replace(/[\r\n\t]/g,' ')).join('\t')).join('\n');
  const weekdays=['mon','tue','wed','thu','fri','sat','sun'];
@@ -231,7 +258,7 @@
     for(const row of rows.filter(r=>Number(r[0])===day)){
      const [,name,scheme='',target='',...weeks]=row;
      const cell=weeks[w]??'';
-     const warn=m=>{const line=rowLines.get(row),message=group.label+' · '+name+' (grid line '+line+'): '+m+(cell?' ['+cell+']':'');warnings.push(message);issues.push({line,column:w+4,message});};
+     const warn=(m,extra)=>{const line=rowLines.get(row),message=group.label+' · '+name+' (grid line '+line+'): '+m+(cell?' ['+cell+']':'');warnings.push(message);issues.push({line,column:w+4,message,...extra});};
      if(!cell){
       if(weeks.slice(0,w).some(Boolean)&&weeks.slice(w+1).some(Boolean))warn('blank week cell; no entry was imported. Leave blank if intentional.');
       continue;
@@ -247,6 +274,7 @@
      const expected=prescribed.length;
      const schemeAligned=expected===fragments.length||new Set(prescribed).size===1;
      let unresolved=0,kind='';
+     const missingReps=[];
      const plannedRpe=target.match(/^RPE\s*(\d{1,2}(?:\.\d)?)\s*(?:\(All Sets\))?$/i)?.[1]||'';
      for(const [i,fragment] of fragments.entries()){
       const hold=fragment.match(/^(?::\s*(\d{1,3})|(\d{1,2}):\s*(\d{2})|(\d{1,4})\s*(?:s|sec|seconds))$/i);
@@ -258,7 +286,14 @@
        sets.push({kind:'timed',sec,weight:'0',unit});continue;
       }
       if(minutes&&fragments.length===1&&Number(minutes[1])>=1&&Number(minutes[1])<=(mode==='history'?1440:360)){sets.push({kind:'cardio',minutes:minutes[1]});continue;}
-      if(!numeric||numeric[2]&&numeric[4]||mode==='history'&&!numeric[3]&&(!useScheme||!schemeAligned||!prescribed[i])){unresolved++;continue;}
+      if(!numeric||numeric[2]&&numeric[4]){unresolved++;continue;}
+      if(mode==='history'&&!numeric[3]&&(!useScheme||!schemeAligned||!prescribed[i])){
+       const u=(numeric[2]||numeric[4]||unit).toLowerCase().replace(/^lbs$/,'lb');
+       if(Number(numeric[1])<=(u==='kg'?1000:2205)&&(!numeric[5]||Number(numeric[5])>=1&&Number(numeric[5])<=10)){
+        missingReps.push({index:i,weight:numeric[1],unit:u});
+       }
+       unresolved++;continue;
+      }
       const reps=mode==='history'?(numeric[3]||prescribed[i]):schemeAligned?prescribed[i]:null;
       if(!reps||mode==='program'&&numeric[3]&&Number(numeric[3])!==Number(reps)){unresolved++;continue;}
       const u=(numeric[2]||numeric[4]||unit).toLowerCase().replace(/^lbs$/,'lb');
@@ -268,7 +303,7 @@
      }
      for(const set of sets){if(kind&&kind!==set.kind){kind='mixed';break;}kind=set.kind;}
      if(kind==='mixed'){warn('mixed activity types; nothing imported for this cell');continue;}
-     if(unresolved)warn(unresolved+' unclear entr'+(unresolved===1?'y':'ies')+' omitted; correct the grid to include them');
+     if(unresolved)warn(unresolved+' unclear entr'+(unresolved===1?'y':'ies')+' omitted; enter actual results to include them',{missingReps});
      if(expected&&fragments.length<expected)warn('only '+fragments.length+' of '+expected+' prescribed sets listed; no sets added to fill the gap');
      if(!sets.length)continue;
      group.lines.push(name+': '+sets.map(x=>x.kind==='timed'?x.sec+' sec':x.kind==='cardio'?x.minutes+' min':x.weight+' '+x.unit+' × '+x.reps+(x.rpe?' @RPE '+x.rpe:'')).join(', '));
@@ -291,5 +326,5 @@
   if(results.length>(mode==='history'?3000:1500))throw Error('Too many sets. Import a smaller grid at a time.');
   return {value:results.length?csv([fields,...results]):'',count:results.length,groups,warnings,issues};
  }
- return {prepare,maxText,readGrid,readGridTiles,gridTemplate,gridText,convertGrid,fullDays:Object.freeze(fullDays)};
+ return {prepare,maxText,readGrid,readGridTiles,compareGridReadings,applyActualReps,gridTemplate,gridText,convertGrid,fullDays:Object.freeze(fullDays)};
 });

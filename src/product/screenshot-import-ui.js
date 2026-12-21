@@ -95,7 +95,7 @@
          out.drawImage(bitmap,left/scale,row.top/scale,l,ht,x[c-1]+pad/2,i*stride+8,l*scale*ratio,ht*scale*ratio);
         }
        });
-       tiles={canvas:tall,dayNumbers:layout.map(row=>row.day),x,stride};
+       tiles={canvas:tall,dayNumbers:layout.map(row=>row.day),x,stride,layout,edges,width:w,height:h};
       }
      }
     }
@@ -159,6 +159,9 @@
    labelWeekStart();
    const help=dialog.querySelector('[data-example]');
    let worker=null,token=0,busy=false,gridValue='',currentImage=null,gridMode=false;
+   let conflicts=[];
+   const conflictReview=document.createElement('div');
+   gridButton.before(conflictReview);
    const destination=document.createElement('p');
    destination.className='more-hint';
    file.closest('label').before(destination);
@@ -211,6 +214,44 @@
     input.scrollTop=Math.max(0,(index-1)*lineHeight);
     input.scrollIntoView({block:'nearest'});
    }
+   function replaceCell(issue,value){
+    const lines=input.value.split('\n'),i=issue.line-1;
+    const sep=lines[i].includes('\t')?'\t':'|',cells=lines[i].split(sep);
+    while(cells.length<=issue.column)cells.push('');
+    cells[issue.column]=value;lines[i]=cells.join(sep);input.value=lines.join('\n');
+   }
+   function showConflicts(){
+    conflictReview.replaceChildren();
+    input.readOnly=conflicts.length>0;
+    if(!conflicts.length)return;
+    const details=document.createElement('details');details.open=true;
+    const head=document.createElement('summary');head.textContent=conflicts.length+' screenshot cells to confirm before preview';details.append(head);
+    for(const issue of conflicts){
+     const item=document.createElement('fieldset'),label=document.createElement('legend');
+     label.textContent=issue.message;item.append(label);
+     const crop=document.createElement('canvas'),{x,y,w,h}=issue.crop;
+     crop.width=Math.ceil(w);crop.height=Math.ceil(h);
+     crop.style.width='min(100%, 320px)';crop.style.height='auto';
+     crop.setAttribute('role','img');crop.setAttribute('aria-label','Original cell: '+issue.message);
+     crop.getContext('2d').drawImage(preview,x,y,w,h,0,0,crop.width,crop.height);
+     item.append(crop);
+     const labelEdit=document.createElement('label'),edit=document.createElement('input');
+     labelEdit.textContent='Corrected cell value';edit.className='input';labelEdit.append(edit);
+     function resolve(value){
+      if(/[|\t\r\n]/.test(value)){edit.setCustomValidity('Use a value for just this cell.');edit.reportValidity();return;}
+      replaceCell(issue,value);conflicts=conflicts.filter(other=>other!==issue);
+      showConflicts();invalidate();(conflictReview.querySelector('summary')||gridButton).focus();
+     }
+     for(const [pass,value] of [['Full image',issue.first],['Close-up',issue.second]]){
+      const b=document.createElement('button');b.type='button';b.className='btn-secondary';
+      b.textContent=pass+': '+(value||'Leave blank');b.onclick=()=>resolve(value);item.append(b);
+     }
+     const save=document.createElement('button');save.type='button';save.className='btn-secondary';save.textContent='Use corrected value';
+     edit.oninput=()=>edit.setCustomValidity('');
+     save.onclick=()=>resolve(edit.value);item.append(labelEdit,save);details.append(item);
+    }
+    conflictReview.append(details);
+   }
    function showIssues(issues,blocking){
     if(!issues.length)return;
     const details=document.createElement('details');details.open=true;
@@ -242,7 +283,26 @@
       field.oninput=()=>field.setCustomValidity('');
       edit.replaceWith(label,apply);field.focus();
      };
-     item.append(message,button,edit);list.append(item);
+     item.append(message,button,edit);
+     if(issue.missingReps?.length){
+      const fields=issue.missingReps.map(({index,weight,unit})=>{
+       const label=document.createElement('label'),field=document.createElement('input');
+       label.textContent='Actual reps for set '+(index+1)+' ('+weight+' '+unit+')';
+       field.type='number';field.min='1';field.max='999';field.step='1';field.inputMode='numeric';field.className='input';
+       label.append(field);item.append(label);return [index,field];
+      });
+      const apply=document.createElement('button');apply.type='button';apply.className='btn-primary';apply.textContent='Apply actual reps';
+      apply.onclick=()=>{
+       const entered=fields.filter(([,field])=>field.value.trim());
+       if(!entered.length){fields[0][1].focus();return;}
+       if(entered.some(([,field])=>!field.reportValidity()))return;
+       const row=input.value.split('\n')[issue.line-1],cell=row.split(row.includes('\t')?'\t':'|')[issue.column];
+       replaceCell(issue,format.applyActualReps(cell,entered.map(([index,field])=>[index,field.value])));
+       invalidate();gridButton.focus();gridButton.click();
+      };
+      item.append(apply);
+     }
+     list.append(item);
     }
     details.append(list);review.append(details);
    }
@@ -267,7 +327,7 @@
     }
     sync();
    };
-   function sync(){submit.disabled=busy||!confirm.checked||!(gridMode?gridValue:draft.value.trim());gridButton.disabled=busy||(!recovery.hidden&&!acceptRecovery.checked);}
+   function sync(){submit.disabled=busy||!confirm.checked||!(gridMode?gridValue:draft.value.trim());gridButton.disabled=busy||conflicts.length>0||(!recovery.hidden&&!acceptRecovery.checked);}
    function stop(){
     token++;busy=false;
     if(worker){worker.terminate().catch(()=>{});worker=null;}
@@ -279,7 +339,7 @@
    dialog.addEventListener('close',()=>{stop();dialog.remove();if(launcher.isConnected)launcher.focus();});
    file.onchange=()=>{const image=file.files?.[0];if(image){currentImage=image;readImage(image);}};
    async function readImage(image){
-    stop();const id=token,choice=selector.value;
+    stop();conflicts=[];showConflicts();const id=token,choice=selector.value;
     let isGrid=choice==='grid';
     recovery.hidden=true;acceptRecovery.checked=false;
     input.value=format.gridTemplate;showLayout(isGrid);invalidate();
@@ -330,24 +390,30 @@
      if(isGrid){
       const gridRows=format.readGrid(data.blocks,preparedGrid.geometry);
       const tiles=preparedGrid.tiles;
+      let checkedCloseup=false;
       if(tiles&&tiles.x.length===gridRows[0].length&&tiles.dayNumbers.length>=gridRows.length-1&&gridRows.slice(1).every((row,i)=>row[0]===String(tiles.dayNumbers[i]))&&tiles.dayNumbers.slice(gridRows.length-1).every(day=>String(day)===gridRows.at(-1)[0])){
        status.textContent='Reading the small cells separately…';
        const closeup=await worker.recognize(tiles.canvas,{}, {blocks:true}).catch(()=>null);
        if(!active())return;
-       const cells=format.readGridTiles(closeup?.data.blocks,tiles,gridRows[0]);
-       // Never discard a readable cell merely because the close-up omitted it.
-       if(cells.slice(1).filter(r=>r[1]).length>=gridRows.slice(1).filter(r=>r[1]).length*.8){
-        cells.slice(1,gridRows.length).forEach((row,i)=>row.forEach((cell,c)=>{if(c&&cell)gridRows[i+1][c]=cell;}));
-       }
+       checkedCloseup=Boolean(closeup?.data?.blocks?.length);
+       const cells=checkedCloseup?format.readGridTiles(closeup.data.blocks,tiles,gridRows[0]):[];
+       conflicts=format.compareGridReadings(gridRows,cells.slice(0,gridRows.length)).map(issue=>{
+        const row=tiles.layout[issue.line-2],c=issue.column;
+        const x=tiles.edges[c-1]*preview.width/tiles.width;
+        const y=row.top*preview.height/tiles.height;
+        const w=tiles.edges[c]*preview.width/tiles.width-x;
+        const h=row.bottom*preview.height/tiles.height-y;
+        return {...issue,crop:{x,y,w,h}};
+       });
       }
-      input.value=format.gridText(gridRows);
+      input.value=format.gridText(gridRows);showConflicts();
       if(gridRows.leadingDayCount){
        recovery.querySelector('span').textContent='The Day 1 heading is missing. I confirm the '+gridRows.leadingDayCount+' exercise rows before Day 2 belong to Day 1.';
        recovery.hidden=false;
       }
-      status.textContent=choice==='auto'
-       ?'Grid ready. Spreadsheet layout detected. Check the original, then preview the spreadsheet.'
-       :'Grid ready. Check the original, then preview the spreadsheet.';
+      status.textContent=(choice==='auto'?'Grid ready. Spreadsheet layout detected. ':'Grid ready. ')+
+       (checkedCloseup?'Check the original, then preview the spreadsheet.':
+        'Full-image read only. The close-up could not be checked. Compare weights and reps with the original before previewing.');
       return;
      }
      const recognized=String(data.text||'').trim();
