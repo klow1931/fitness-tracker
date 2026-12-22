@@ -1,4 +1,4 @@
-# Loadnote v7.23–7.24 — Reliable screenshot corrections and recognition
+# Loadnote v7.24.0 — Reliable screenshot corrections and recognition
 
 Version 7.24.0 · unsigned native build 40227. Combines the v7.23 correction fix and v7.24 recognition improvements in one reviewable release.
 
