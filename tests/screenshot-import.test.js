@@ -222,3 +222,38 @@ test('weekly review counts source entries before target compaction and exposes e
  assert.equal(mixed.weekReview[0].omitted,2);
  assert.equal(mixed.weekReview[0].included,0);
 });
+
+test('batch corrections preserve edits across cells and combine set and rep corrections atomically',()=>{
+ const {applyGridCorrections,convertGrid}=require('../src/product/screenshot-import');
+ const raw=['Day|Lift|Rep Scheme|Starting Weight|Week 1|Week 2','1|Bench Press|3x5||135x5,13Sx5,125 lb RPE 8|No','2|Squat|2x3||2O5x3,185 kg|'].join('\n');
+ const changes=[
+  {line:2,column:4,original:'135x5,13Sx5,125 lb RPE 8',kind:'set',index:1,replacement:'135x5'},
+  {line:2,column:4,original:'135x5,13Sx5,125 lb RPE 8',kind:'reps',index:2,replacement:'4'},
+  {line:3,column:4,original:'2O5x3,185 kg',kind:'set',index:0,replacement:'205x3'},
+  {line:3,column:4,original:'2O5x3,185 kg',kind:'reps',index:1,replacement:'3'}];
+ const fixed=applyGridCorrections(raw,changes);
+ assert.match(fixed,/135x5, 135x5, 125 lb × 4 RPE 8\|No/);
+ assert.match(fixed,/205x3, 185 kg × 3\|$/);
+ const result=convertGrid(fixed,'history',{weekStart:'2026-11-02',dayMap:'Mon,Thu',unit:'lb'});
+ assert.equal(result.count,5);assert.equal(result.weekReview[0].omitted,0);assert.equal(result.weekReview[1].included,0);
+ assert.throws(()=>applyGridCorrections(raw,[...changes,{...changes[0],kind:'cell',replacement:'125x4'}]),/either/);
+ assert.throws(()=>applyGridCorrections(raw.replace('2O5x3','215x3'),changes),/source cell changed/);
+ assert.throws(()=>applyGridCorrections(raw,[...changes.slice(0,3),{...changes[3],replacement:'0'}]),/actual reps/);
+});
+
+test('close-up coverage reports uncertain and additional rows without inventing data',()=>{
+ const {gridReadCoverage}=require('../src/product/screenshot-import');
+ const head=['Day','Lift','Rep Scheme','Starting Weight','Week 1'];
+ const wide=[head,['1','Bench Press','1x5','','135'],['1','Row','1x8','','100'],['2','Squat','1x5','','225']];
+ const detail=[head,['1','Bench Press','1x5','','135'],['1','R0w','1x8','','100'],['2','Squat','1x5','','225'],['2','Curl','1x12','','45'],['2','','','','']];
+ assert.deepEqual(gridReadCoverage(wide,detail),{checkedRows:2,totalRows:3,extraRows:1});
+});
+
+test('suspicious adjacent comparable loads are review warnings only',()=>{
+ const {convertGrid}=require('../src/product/screenshot-import');
+ const grid=['Day|Lift|Rep Scheme|Starting Weight|Week 1|Week 2|Week 3','1|Bench|2x5||135x5,135x5|315x5,315x5|140 kg x 5,140 kg x 5','1|Row|1x5||100x5||220x5'].join('\n');
+ const r=convertGrid(grid,'history',{weekStart:'2026-11-02',dayMap:'Mon',unit:'lb'});
+ const suspicious=r.issues.filter(i=>i.suspect);
+ assert.equal(suspicious.length,1);assert.match(suspicious[0].message,/135 to 315 lb/);
+ assert.equal(r.count,8);assert.match(r.value,/"315"/);assert.equal(r.weekReview[1].omitted,0);
+});

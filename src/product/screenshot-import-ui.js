@@ -159,7 +159,10 @@
    labelWeekStart();
    const help=dialog.querySelector('[data-example]');
    let worker=null,token=0,busy=false,gridValue='',currentImage=null,gridMode=false;
-   let conflicts=[],photoNames=null;
+   let conflicts=[],photoNames=null,editors=[],omittedCount=0;
+   const omission=document.createElement('label'),omit=document.createElement('input'),omitText=document.createElement('span');
+   omit.type='checkbox';omission.hidden=true;omission.style.display='none';omission.append(omit,' ',omitText);
+   confirm.closest('label').before(omission);omit.onchange=sync;
    const confirmedNames=new Set();
    let undoNames=null;
    const conflictReview=document.createElement('div');
@@ -193,9 +196,28 @@
    function showLayout(isGrid){
     gridMode=isGrid;grid.hidden=!isGrid;draft.closest('label').hidden=isGrid;help.hidden=isGrid;
    }
-   function invalidate(){
-    gridValue='';review.replaceChildren();confirm.checked=false;error.textContent='';sync();
+   function pendingChanges(){return editors.filter(e=>e.field.value!==e.initial);}
+   function invalidate({reset=false}={}){
+    gridValue='';confirm.checked=false;omit.checked=false;omittedCount=0;omission.hidden=true;omission.style.display='none';error.textContent='';
+    if(reset||!pendingChanges().length){editors=[];review.replaceChildren();}
+    else error.textContent='You have unapplied corrections. Apply them with the next preview, or discard them explicitly.';
+    sync();
    }
+   function registerCorrection(issue,field,kind,index){
+    const row=input.value.split('\n')[issue.line-1]||'',cell=row.split(row.includes('\t')?'\t':'|')[issue.column]??'';
+    editors.push({field,initial:field.value,line:issue.line,column:issue.column,original:cell,kind,index});
+    field.addEventListener('input',()=>{confirm.checked=false;omit.checked=false;sync();});
+   }
+   function applyPending(){
+    const pending=pendingChanges();if(!pending.length)return true;
+    if(pending.some(e=>!e.field.reportValidity()))return false;
+    try{
+     const next=format.applyGridCorrections(input.value,pending.map(({field,line,column,original,kind,index})=>({line,column,original,kind,index,replacement:field.value})));
+     input.value=next;editors=[];return true;
+    }catch(e){error.textContent=e.message;pending[0].field.focus();sync();return false;}
+   }
+   function applyPreview(){if(applyPending())gridButton.click();}
+
    // Editing a proposed cell value must not remove its own editor.
    // Apply explicitly rebuilds the preview after committing it.
    grid.addEventListener('input',event=>{if(!review.contains(event.target)){if(event.target===input){
@@ -206,7 +228,7 @@
    selector.onchange=()=>{
     if(currentImage){readImage(currentImage);return;}
     recovery.hidden=true;acceptRecovery.checked=false;
-    showLayout(selector.value==='grid');input.value=format.gridTemplate;invalidate();
+    showLayout(selector.value==='grid');input.value=format.gridTemplate;invalidate({reset:true});
    };
    function jumpToCell(issue){
     const lines=input.value.split('\n'),index=issue.line-1;
@@ -248,7 +270,7 @@
       replaceCell(issue,value);conflicts=conflicts.filter(other=>other!==issue);
       showConflicts();invalidate();(conflictReview.querySelector('summary')||gridButton).focus();
      }
-     for(const [pass,value] of [['Full image',issue.first],['Close-up',issue.second]]){
+     for(const [pass,value] of [['Full image',issue.first],...(issue.second!==undefined?[['Close-up',issue.second]]:[]),...(issue.alternative!==undefined?[['Higher contrast',issue.alternative]]:[])]){
       const b=document.createElement('button');b.type='button';b.className='btn-secondary';
       b.textContent=pass+': '+(value||'Leave blank');b.onclick=()=>resolve(value);item.append(b);
      }
@@ -328,37 +350,25 @@
       label.textContent='Cell value';field.className='input';field.value=cells[issue.column]||'';
       label.append(field);
       apply.type='button';apply.className='btn-primary';apply.textContent='Apply and preview';
-      apply.onclick=()=>{
-       if(/[|\t\r\n]/.test(field.value)){field.setCustomValidity('Enter the value for just this cell, without column separators.');field.reportValidity();return;}
-       while(cells.length<=issue.column)cells.push('');
-       cells[issue.column]=field.value;
-       lines[index]=cells.join(sep);input.value=lines.join('\n');
-       invalidate();gridButton.focus();gridButton.click();
-      };
+      const before=document.createElement('p');before.className='more-hint';before.textContent='Recognized cell: '+(field.value||'(blank)');
+      registerCorrection(issue,field,'cell');
+      apply.onclick=applyPreview;
       field.oninput=()=>field.setCustomValidity('');
-      edit.replaceWith(label,apply);field.focus();
+      edit.replaceWith(before,label,apply);field.focus();
      };
      item.append(message,button,edit);
+     if(issue.omitted||issue.suspect){message.style.color='#dc2626';message.style.fontWeight='600';}
      if(issue.unclear?.length){
       const fields=issue.unclear.map(entry=>{
        const label=document.createElement('label'),field=document.createElement('input');
        label.textContent='Correct set '+(entry.index+1)+' · '+(mode==='history'?'actual result':'planned target');
        field.className='input';field.value=entry.original;field.placeholder='Weight × reps';
        field.oninput=()=>field.setCustomValidity('');
-       label.append(field);item.append(label);return {entry,field};
+       const before=document.createElement('p');before.className='more-hint';before.textContent='Recognized set '+(entry.index+1)+': '+(entry.original||'(blank)');
+       label.append(field);item.append(before,label);registerCorrection(issue,field,'set',entry.index);return {entry,field};
       });
       const apply=document.createElement('button');apply.type='button';apply.className='btn-primary';apply.textContent='Preview set corrections';
-      apply.onclick=()=>{
-       const changes=fields.filter(({field,entry})=>field.value!==entry.original);
-       if(!changes.length){fields[0].field.focus();return;}
-       const row=input.value.split('\n')[issue.line-1],cell=row.split(row.includes('\t')?'\t':'|')[issue.column];
-       let updated=cell;
-       for(const {field,entry} of changes){
-        try{updated=format.correctEntries(updated,[{...entry,replacement:field.value}]);}
-        catch(e){field.setCustomValidity(e.message);field.reportValidity();return;}
-       }
-       replaceCell(issue,updated);invalidate();gridButton.focus();gridButton.click();
-      };
+      apply.onclick=applyPreview;
       item.append(apply);
      }
      if(issue.missingReps?.length){
@@ -366,25 +376,24 @@
        const label=document.createElement('label'),field=document.createElement('input');
        label.textContent='Actual reps for set '+(index+1)+' ('+weight+' '+unit+')';
        field.type='number';field.min='1';field.max='999';field.step='1';field.inputMode='numeric';field.className='input';
-       label.append(field);item.append(label);return [index,field];
+       label.append(field);item.append(label);registerCorrection(issue,field,'reps',index);return [index,field];
       });
       const apply=document.createElement('button');apply.type='button';apply.className='btn-primary';apply.textContent='Apply actual reps';
-      apply.onclick=()=>{
-       const entered=fields.filter(([,field])=>field.value.trim());
-       if(!entered.length){fields[0][1].focus();return;}
-       if(entered.some(([,field])=>!field.reportValidity()))return;
-       const row=input.value.split('\n')[issue.line-1],cell=row.split(row.includes('\t')?'\t':'|')[issue.column];
-       replaceCell(issue,format.applyActualReps(cell,entered.map(([index,field])=>[index,field.value])));
-       invalidate();gridButton.focus();gridButton.click();
-      };
+      apply.onclick=applyPreview;
       item.append(apply);
      }
      list.append(item);
     }
+    if(editors.length||issues.length){
+     const applyAll=document.createElement('button');applyAll.type='button';applyAll.className='btn-primary';applyAll.textContent='Apply all corrections and preview';applyAll.onclick=applyPreview;
+     const discard=document.createElement('button');discard.type='button';discard.className='btn-secondary';discard.textContent='Discard unapplied corrections';discard.onclick=()=>{editors=[];gridButton.click();};
+     details.append(applyAll,discard);
+    }
     details.append(list);review.append(details);
    }
    gridButton.onclick=()=>{
-    invalidate();
+    if(!applyPending())return;
+    invalidate({reset:true});
     try{
      if(photoNames){
       if(undoNames&&undoNames.after===input.value){
@@ -410,6 +419,7 @@
      review.append(summary);
      const breakdown=document.createElement('details'),title=document.createElement('summary');
      const omitted=result.weekReview.reduce((sum,w)=>sum+w.omitted,0);
+     omittedCount=omitted;omission.hidden=!omitted;omission.style.display=omitted?'':'none';omitText.textContent='I explicitly approve excluding '+omitted+' unreadable or incompatible '+(omitted===1?'entry':'entries')+' from this import.';
      title.textContent='Review by week · '+omitted+' unreadable or incompatible '+(omitted===1?'entry':'entries')+' omitted';
      breakdown.append(title);
      const list=document.createElement('ul');
@@ -438,7 +448,7 @@
     }
     sync();
    };
-   function sync(){submit.disabled=busy||!confirm.checked||!(gridMode?gridValue:draft.value.trim());gridButton.disabled=busy||conflicts.length>0||(!recovery.hidden&&!acceptRecovery.checked);}
+   function sync(){submit.disabled=busy||!confirm.checked||(gridMode&&(pendingChanges().length>0||omittedCount>0&&!omit.checked))||!(gridMode?gridValue:draft.value.trim());gridButton.disabled=busy||conflicts.length>0||(!recovery.hidden&&!acceptRecovery.checked);}
    function stop(){
     token++;busy=false;
     if(worker){worker.terminate().catch(()=>{});worker=null;}
@@ -453,7 +463,7 @@
     stop();conflicts=[];photoNames=null;undoNames=null;confirmedNames.clear();showConflicts();const id=token,choice=selector.value;
     let isGrid=choice==='grid';
     recovery.hidden=true;acceptRecovery.checked=false;
-    input.value=format.gridTemplate;showLayout(isGrid);invalidate();
+    input.value=format.gridTemplate;showLayout(isGrid);invalidate({reset:true});
     original.hidden=true;original.open=false;draft.value='';
     busy=true;status.textContent='Opening the screenshot…';sync();
     const active=()=>id===token&&dialog.open;
@@ -494,6 +504,7 @@
      if(!active())return;
      if(isGrid)await worker.setParameters({tessedit_pageseg_mode:'11'});
      if(!active())return;
+     const readingStarted=performance.now();
      const {data}=isGrid
       ?await worker.recognize(preparedGrid.canvas,{}, {blocks:true})
       :await worker.recognize(decoded);
@@ -501,14 +512,40 @@
      if(isGrid){
       const gridRows=format.readGrid(data.blocks,preparedGrid.geometry);
       const tiles=preparedGrid.tiles;
-      let checkedCloseup=false;
+      let checkedCloseup=false,coverage=null;
       if(tiles&&tiles.x.length===gridRows[0].length&&tiles.dayNumbers.length>=gridRows.length-1&&gridRows.slice(1).every((row,i)=>row[0]===String(tiles.dayNumbers[i]))&&tiles.dayNumbers.slice(gridRows.length-1).every(day=>String(day)===gridRows.at(-1)[0])){
        status.textContent='Reading the small cells separately…';
        const closeup=await worker.recognize(tiles.canvas,{}, {blocks:true}).catch(()=>null);
        if(!active())return;
        checkedCloseup=Boolean(closeup?.data?.blocks?.length);
        const cells=checkedCloseup?format.readGridTiles(closeup.data.blocks,tiles,gridRows[0]):[];
-       conflicts=format.compareGridReadings(gridRows,cells.slice(0,gridRows.length)).map(issue=>{
+       coverage=format.gridReadCoverage(gridRows,cells);
+       const disagreements=new Map(format.compareGridReadings(gridRows,cells.slice(0,gridRows.length)).map(issue=>[issue.line+':'+issue.column,issue]));
+       // If the close-up misses many names, try a high-contrast image of
+       // the exact same tiles. Bound work on phones; never replace the
+       // source values, and require independently matched row names.
+       if(coverage.checkedRows<coverage.totalRows*.75&&performance.now()-readingStarted<40000){
+        status.textContent='Trying a higher-contrast reading of the small cells…';
+        const ctx=tiles.canvas.getContext('2d',{willReadFrequently:true}),pixels=ctx.getImageData(0,0,tiles.canvas.width,tiles.canvas.height),rgba=pixels.data;
+        for(let i=0;i<rgba.length;i+=4){
+         const light=(rgba[i]*3+rgba[i+1]*6+rgba[i+2])/10;
+         const shade=light>190?255:Math.max(0,Math.min(255,(light-45)*1.75));rgba[i]=rgba[i+1]=rgba[i+2]=shade;
+        }
+        ctx.putImageData(pixels,0,0);
+        const alternative=await worker.recognize(tiles.canvas,{}, {blocks:true}).catch(()=>null);
+        if(!active())return;
+        if(alternative?.data?.blocks?.length){
+         const other=format.readGridTiles(alternative.data.blocks,tiles,gridRows[0]),otherCoverage=format.gridReadCoverage(gridRows,other);
+         if(otherCoverage.checkedRows>coverage.checkedRows)coverage=otherCoverage;
+         checkedCloseup=true;
+         for(const issue of format.compareGridReadings(gridRows,other.slice(0,gridRows.length))){
+          const key=issue.line+':'+issue.column,prior=disagreements.get(key);
+          if(prior){if(prior.second!==issue.second)prior.alternative=issue.second;}
+          else disagreements.set(key,{...issue,second:undefined,alternative:issue.second});
+         }
+        }
+       }
+       conflicts=[...disagreements.values()].map(issue=>{
         const row=tiles.layout[issue.line-2],c=issue.column;
         const x=tiles.edges[c-1]*preview.width/tiles.width;
         const y=row.top*preview.height/tiles.height;
@@ -531,7 +568,7 @@
        recovery.hidden=false;
       }
       status.textContent=(choice==='auto'?'Grid ready. Spreadsheet layout detected. ':'Grid ready. ')+
-       (checkedCloseup?'Check the original, then preview the spreadsheet.':
+       (checkedCloseup?('Close-up matched '+coverage.checkedRows+' of '+coverage.totalRows+' exercise rows. '+(coverage.checkedRows<coverage.totalRows||coverage.extraRows?'Some rows may be missing or misaligned; compare all rows with the original. ':'')+(coverage.extraRows?coverage.extraRows+' additional nonblank close-up row(s) need manual review. ':'')+'Check the original, then preview the spreadsheet.'):
         'Full-image read only. The close-up could not be checked. Compare weights and reps with the original before previewing.');
       return;
      }

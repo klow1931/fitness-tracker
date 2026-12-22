@@ -192,6 +192,14 @@
   }
   return issues;
  }
+ // Coverage is separate from digit agreement: a close-up can succeed
+ // without identifying every original row. Never infer a missing row.
+ function gridReadCoverage(wide,detail){
+  const normalize=value=>clean(value).toLowerCase().replace(/\s+/g,' ');
+  const matches=wide.slice(1).filter((row,i)=>row[1]&&row[0]===detail[i+1]?.[0]&&normalize(row[1])===normalize(detail[i+1]?.[1]));
+  const extra=detail.slice(wide.length).filter(row=>row.slice(1).some(value=>clean(value)));
+  return {checkedRows:matches.length,totalRows:Math.max(0,wide.length-1),extraRows:extra.length};
+ }
  // Replace only the selected comma-separated entries. Keep the positions
  // of all other sets so mixed rep schemes retain their original alignment.
  function correctEntries(value,changes){
@@ -212,6 +220,44 @@
    fragments[index]=numeric[1]+(numeric[2]||numeric[4]?' '+(numeric[2]||numeric[4]):'')+' × '+Number(repsValue)+(numeric[5]?' RPE '+numeric[5]:'');
   }
   return fragments.join(', ');
+ }
+ // Commit edits against the exact source cell, atomically across the grid.
+ // A stale or incompatible correction cannot overwrite another edit.
+ function applyGridCorrections(value,changes){
+  const lines=String(value).split('\n'),cells=new Map();
+  for(const change of changes){
+   const {line,column,original,kind,replacement,index}=change;
+   const raw=lines[line-1];
+   if(!Number.isInteger(line)||line<2||raw==null||!Number.isInteger(column)||column<0)throw Error('The grid changed. Review the source before applying corrections.');
+   const sep=raw.includes('\t')?'\t':'|',row=raw.split(sep),cell=row[column]??'';
+   if(cell!==original)throw Error('A source cell changed. Discard the stale correction or restore the source cell before applying.');
+   const key=line+':'+column;
+   if(!cells.has(key))cells.set(key,{line,column,original,whole:[],sets:[],reps:[]});
+   const group=cells.get(key);
+   if(kind==='cell')group.whole.push(String(replacement));
+   else if(kind==='set')group.sets.push({index,original:clean(cell.split(',')[index]),replacement});
+   else if(kind==='reps')group.reps.push([index,replacement]);
+   else throw Error('Unknown correction type.');
+  }
+  const resolved=[];
+  for(const group of cells.values()){
+   let next=group.original;
+   if(group.whole.length){
+    if(group.whole.length!==1||group.sets.length||group.reps.length)throw Error('For a cell, use either the whole-cell editor or the individual set and rep fields, not both.');
+    next=group.whole[0];
+    if(/[|\t\r\n]/.test(next))throw Error('Enter just the cell value, without column separators.');
+   }else{
+    if(group.sets.length)next=correctEntries(next,group.sets);
+    if(group.reps.length)next=applyActualReps(next,group.reps);
+   }
+   resolved.push({...group,next});
+  }
+  for(const {line,column,next} of resolved){
+   const raw=lines[line-1],sep=raw.includes('\t')?'\t':'|',row=raw.split(sep);
+   while(row.length<=column)row.push('');
+   row[column]=next;lines[line-1]=row.join(sep);
+  }
+  return lines.join('\n');
  }
  const gridTemplate='Day\tLift\tRep Scheme\tStarting Weight\tWeek 1\tWeek 2';
  const gridText=rows=>rows.map(row=>row.map(value=>clean(value).replace(/[\r\n\t]/g,' ')).join('\t')).join('\n');
@@ -320,7 +366,7 @@
    if(!/^\d{4}-\d{2}-\d{2}$/.test(weekStart)||!Number.isFinite(+start)||start.toISOString().slice(0,10)!==weekStart||(start.getUTCDay()+6)%7!==weekStartsOn)throw Error('Enter the '+fullDays[weekStartsOn]+' date of Week 1.');
   }
   const fields=mode==='history'?['Date','Exercise','Actual reps','Actual weight','Unit','Actual RPE','Type','Actual hold sec','Cardio minutes']:['Week','Day','Exercise','Sets','Reps','Weight','Unit','RPE','Type','Minutes'];
-  const results=[],groups=[],warnings=[],issues=[],weekReview=[];
+  const results=[],groups=[],warnings=[],issues=[],weekReview=[],previousLoads=new Map();
   for(let w=0;w<head.length-4;w++){
    const summary={week:w+1,sessions:0,included:0,skippedCells:0,blankCells:0,omitted:0,firstIssue:null};
    weekReview.push(summary);
@@ -379,16 +425,36 @@
       sets.push({kind:'strength',reps,weight:numeric[1],unit:u,rpe});
      }
      for(const set of sets){if(kind&&kind!==set.kind){kind='mixed';break;}kind=set.kind;}
-     if(kind==='mixed'){summary.omitted+=fragments.length;warn('mixed activity types; nothing imported for this cell');continue;}
+     if(kind==='mixed'){summary.omitted+=fragments.length;warn('mixed activity types; nothing imported for this cell',{omitted:fragments.length});continue;}
      summary.omitted+=unclear.length;
      summary.included+=sets.length;
      if(unclear.length){
       const repsOnly=new Set(missingReps.map(m=>m.index));
       warn(unclear.length+' unclear entr'+(unclear.length===1?'y':'ies')+' omitted; '+(mode==='history'?'enter actual results':'check planned targets')+' to include them',
-       {missingReps,unclear:unclear.filter(entry=>!repsOnly.has(entry.index))});
+       {missingReps,unclear:unclear.filter(entry=>!repsOnly.has(entry.index)),omitted:unclear.length});
      }
      if(expected&&fragments.length<expected)warn('only '+fragments.length+' of '+expected+' prescribed sets listed; no sets added to fill the gap');
      if(!sets.length)continue;
+     if(kind==='strength'&&!unclear.length){
+      // Flag unusually large changes only for equivalent, positive loads
+      // in adjacent weeks. A warning is not a guessed correction.
+      const bySignature=new Map();
+      for(const x of sets){
+       const weight=Number(x.weight);if(!(weight>0))continue;
+       const signature=x.unit+':'+x.reps;
+       if(!bySignature.has(signature))bySignature.set(signature,[]);
+       bySignature.get(signature).push(weight);
+      }
+      for(const [signature,weights] of bySignature){
+       const median=sorted=>{sorted.sort((a,b)=>a-b);const m=Math.floor(sorted.length/2);return sorted.length%2?sorted[m]:(sorted[m-1]+sorted[m])/2;};
+       const mid=median(weights),key=rowLines.get(row)+':'+signature,prior=previousLoads.get(key);
+       if(prior&&prior.week===w-1&&prior.count===weights.length&&Math.max(mid/prior.weight,prior.weight/mid)>=1.8){
+        const [loadUnit,reps]=signature.split(':');
+        warn('large load change from '+prior.weight+' to '+mid+' '+loadUnit+' at '+reps+' reps; verify against the source (values are unchanged).',{suspect:true});
+       }
+       previousLoads.set(key,{week:w,count:weights.length,weight:mid});
+      }
+     }
      group.lines.push(name+': '+sets.map(x=>x.kind==='timed'?x.sec+' sec':x.kind==='cardio'?x.minutes+' min':x.weight+' '+x.unit+' × '+x.reps+(x.rpe?' @RPE '+x.rpe:'')).join(', '));
      if(mode==='history'){
       for(const x of sets)results.push([date,name,x.reps||'',x.weight||'',x.unit||'',x.rpe||'',x.kind,x.sec||'',x.minutes||'']);
@@ -409,5 +475,5 @@
   if(results.length>(mode==='history'?3000:1500))throw Error('Too many sets. Import a smaller grid at a time.');
   return {value:results.length?csv([fields,...results]):'',count:results.length,groups,warnings,issues,weekReview};
  }
- return {prepare,maxText,readGrid,readGridTiles,compareGridReadings,correctEntries,applyActualReps,checkGridNames,correctGridNames,reviewKey,gridTemplate,gridText,convertGrid,fullDays:Object.freeze(fullDays)};
+ return {prepare,maxText,readGrid,readGridTiles,compareGridReadings,gridReadCoverage,correctEntries,applyActualReps,applyGridCorrections,checkGridNames,correctGridNames,reviewKey,gridTemplate,gridText,convertGrid,fullDays:Object.freeze(fullDays)};
 });
