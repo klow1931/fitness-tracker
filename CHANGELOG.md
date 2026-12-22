@@ -1,3 +1,11 @@
+# v7.22.0 — Weekly spreadsheet import review
+
+See [7.22.0](docs/releases-v7.22.md) for behavior and validation.
+
+# v7.21.0 — Correct individual screenshot sets
+
+See [7.21.0](docs/releases-v7.21.md) for behavior and validation.
+
 # v7.20.0 — Review repeated screenshot names together
 
 See [7.20.0](docs/releases-v7.20.md) for behavior and validation.

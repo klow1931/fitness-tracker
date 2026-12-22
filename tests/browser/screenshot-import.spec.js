@@ -496,3 +496,31 @@ test('identical photo labels retain distinct crops and can be corrected together
  await expect(dialog.getByRole('button',{name:'Continue to import review'})).toBeDisabled();
  expect(await counts(page)).toEqual([0,0,0]);
 });
+
+test('repair one unreadable set and refresh the weekly totals without saving',async({page})=>{
+ await page.getByRole('button',{name:/Bring my program/}).click();
+ const dialog=await open(page);
+ await dialog.getByLabel('Screenshot contains').selectOption({label:'A past program I completed'});
+ await dialog.getByLabel('Screenshot layout').selectOption('grid');
+ const grid=dialog.getByLabel('Review spreadsheet grid');
+ const raw='Day|Lift|Rep Scheme|Starting Weight|Week 1|Week 2\n1|Competition Squat|3x5||205x5,2O5x5,185x5 RPE 7|No';
+ await grid.fill(raw);
+ await dialog.getByLabel('Training week starts on').selectOption({label:'Sunday'});
+ await dialog.getByLabel('Sunday of Week 1').fill('2025-11-09');
+ await dialog.getByLabel('Training weekdays in Day order').fill('Sun');
+ await dialog.getByLabel('Default load unit').selectOption('lb');
+ await dialog.getByRole('button',{name:'Preview spreadsheet'}).click();
+ await dialog.getByText(/Review by week · 1 unreadable/).click();
+ await expect(dialog).toContainText('Week 2 · Sessions: 0 · Entries included: 0 · Skipped cells: 1');
+ await dialog.getByRole('button',{name:'Check first flagged cell in Week 1'}).click();
+ expect(await grid.evaluate(el=>el.value.slice(el.selectionStart,el.selectionEnd))).toBe('205x5,2O5x5,185x5 RPE 7');
+ const field=dialog.getByLabel('Correct set 2 · actual result');
+ await expect(field).toHaveValue('2O5x5');
+ await field.fill('205x5');
+ await dialog.getByRole('button',{name:'Preview set corrections'}).click();
+ await expect(grid).toHaveValue(raw.replace('2O5','205'));
+ await dialog.getByText(/Review by week · 0 unreadable/).click();
+ await expect(dialog).toContainText('Week 1 · Sessions: 1 · Entries included: 3');
+ await expect(dialog.getByRole('button',{name:'Continue to import review'})).toBeDisabled();
+ expect(await counts(page)).toEqual([0,0,0]);
+});
