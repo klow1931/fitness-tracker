@@ -561,3 +561,93 @@ test('applies simultaneous set and rep corrections across the grid without losin
  await confirm.check();await expect(next).toBeEnabled();
  expect(await counts(page)).toEqual([0,0,0]);
 });
+
+test('beginner Home reaches past spreadsheet review without a photo, saves only confirmed actuals and detects repeats',async({page,context,baseURL})=>{
+ const external=[];
+ await context.route('**/*',route=>{if(new URL(route.request().url()).origin===new URL(baseURL).origin)return route.continue();external.push(route.request().url());return route.abort();});
+ await page.setViewportSize({width:390,height:844});
+ const card=page.locator('#onboarding-card');
+ await expect(card.locator('[data-beginner-entry] b')).toHaveText(['Log your first workout','Build a program','Import training']);
+ const order=await card.locator('[data-beginner-entry]').evaluateAll(nodes=>nodes.every(n=>!!(n.compareDocumentPosition(document.getElementById('onboarding-unit-choice'))&Node.DOCUMENT_POSITION_FOLLOWING)));
+ expect(order).toBe(true);
+ const grid=['Day|Lift|Rep Scheme|Starting Weight|Week 1|Week 2','1|Competition Squat|1x5|RPE 7|205x5|210x4','2|Competition Bench|1x5|RPE 8||No'].join('\n');
+ const fillGrid=async d=>{
+  await expect(d.getByLabel('Choose screenshot')).toBeHidden();
+  await expect(d.getByLabel('Review spreadsheet grid')).toBeFocused();
+  await expect(d.getByLabel('Review spreadsheet grid')).toHaveValue('');
+  await d.getByLabel('Review spreadsheet grid').fill(grid);
+  await d.getByLabel('Training week starts on').selectOption({label:'Sunday'});
+  await d.getByLabel('Training weekdays in Day order').fill('Sun,Tue');
+  await d.getByLabel('Default load unit').selectOption('lb');
+  await d.getByLabel('Sunday of Week 1').fill('2025-11-09');
+  await d.getByRole('button',{name:'Preview spreadsheet'}).click();
+  await expect(d).toContainText('Week 2 · Day 1 · Sunday · 2025-11-16');
+  await expect(d.getByRole('button',{name:'Continue to import review'})).toBeDisabled();
+  await d.getByLabel(/I checked the exercises/).check();
+  await d.getByRole('button',{name:'Continue to import review'}).click();
+ };
+ await card.getByRole('button',{name:/Import training/}).click();
+ await page.getByRole('button',{name:'Paste spreadsheet grid',exact:true}).click();
+ let d=page.getByRole('dialog',{name:'Paste spreadsheet grid',exact:true});
+ await expect(d).toContainText('No screenshot or photo is needed');
+ await d.getByLabel('Spreadsheet contains').selectOption({label:'A past program I completed'});
+ // Selecting the destination is a review choice, not an actual import.
+ await d.getByLabel('Review spreadsheet grid').focus();
+ await fillGrid(d);
+ const history=page.getByRole('dialog',{name:'Import completed workouts',exact:true});
+ await expect(history).toContainText('Spreadsheet grid ready');
+ await history.getByRole('button',{name:'Preview completed workouts'}).click();
+ await expect(history).toContainText('2 new workout(s)');
+ await expect(history).toContainText('2 completed set(s) have no RPE');
+ expect(await counts(page)).toEqual([0,0,0]);
+ await history.getByLabel(/I checked these are completed workouts/).check();
+ await history.getByRole('button',{name:'Add 2 workouts'}).click();
+ await expect.poll(()=>counts(page)).toEqual([2,0,0]);
+ const records=await page.evaluate(()=>data.workouts.map(w=>({date:w.date,source:w.historyImport.source??null,exercises:w.exercises.map(e=>[e.name,...e.sets.map(s=>[s.reps,s.rpe??null])])})));
+ expect(records.map(w=>w.date).sort()).toEqual(['2025-11-09','2025-11-16']);
+ expect(records.every(w=>w.source===null&&w.exercises.length===1)).toBe(true);
+ expect(records.flatMap(w=>w.exercises.map(e=>e[1])).sort((a,b)=>a[0]-b[0])).toEqual([[4,null],[5,null]]);
+ await page.getByRole('button',{name:'Import completed workouts',exact:true}).click();
+ await history.getByRole('button',{name:'Paste spreadsheet grid',exact:true}).click();
+ d=page.getByRole('dialog',{name:'Paste spreadsheet grid',exact:true});
+ await fillGrid(d);
+ await history.getByRole('button',{name:'Preview completed workouts'}).click();
+ await expect(history).toContainText('2 exact duplicate');
+ expect(await counts(page)).toEqual([2,0,0]);
+ expect(external.filter(url=>/tesseract|traineddata|ocr-worker|ocr-core/i.test(url))).toEqual([]);
+ expect(await page.evaluate(()=>typeof window.Tesseract)).toBe('undefined');
+});
+
+test('photo-free future grid uses existing plan review and cancel leaves training intact',async({page})=>{
+ await page.locator('#onboarding-card').getByRole('button',{name:/Import training/}).click();
+ const program=page.locator('#custom-program-dialog');
+ await program.getByRole('button',{name:'Paste spreadsheet grid',exact:true}).click();
+ let d=page.getByRole('dialog',{name:'Paste spreadsheet grid',exact:true});
+ await d.getByRole('button',{name:'Cancel',exact:true}).click();
+ await expect(program.getByRole('button',{name:'Paste spreadsheet grid',exact:true})).toBeFocused();
+ expect(await counts(page)).toEqual([0,0,0]);
+ expect(await page.evaluate(()=>localStorage.getItem('loadnote:custom-program-studio-draft:v1'))).toBeNull();
+ await program.getByRole('button',{name:'Paste spreadsheet grid',exact:true}).click();
+ d=page.getByRole('dialog',{name:'Paste spreadsheet grid',exact:true});
+ await expect(d.getByLabel('Spreadsheet contains')).toHaveValue('program');
+ await d.getByLabel('Review spreadsheet grid').fill('Day|Lift|Rep Scheme|Starting Weight|Week 1|Week 2\n1|Competition Squat|1x5|RPE 7|205x5|210x4');
+ await d.getByLabel('Training weekdays in Day order').fill('Mon');
+ await d.getByLabel('Training week starts on').selectOption({label:'Monday'});
+ await d.getByLabel('Default load unit').selectOption('lb');
+ await d.getByRole('button',{name:'Preview spreadsheet'}).click();
+ await expect(d).toContainText('1 unclear entry omitted');
+ await d.getByLabel(/I checked the exercises/).check();
+ await expect(d.getByRole('button',{name:'Continue to import review'})).toBeDisabled();
+ // The future plan has a 5-rep target; a four-rep result must be
+ // explicitly corrected, not silently treated as the prescribed work.
+ await d.getByLabel(/Correct set 1 · planned target/).fill('210x5');
+ await d.getByRole('button',{name:'Preview set corrections'}).click();
+ await expect(d).toContainText('2 import rows');
+ await d.getByLabel(/I checked the exercises/).check();
+ await d.getByRole('button',{name:'Continue to import review'}).click();
+ await expect(program.locator('#custom-import-info')).toContainText('Pasted spreadsheet grid');
+ await program.getByRole('button',{name:/Preview week one/}).click();
+ await expect(program.locator('#custom-preview-result')).toContainText('Week 1');
+ await expect(program.getByRole('button',{name:'Save reviewed program'})).toBeDisabled();
+ expect(await counts(page)).toEqual([0,0,0]);
+});

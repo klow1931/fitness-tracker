@@ -70,10 +70,10 @@
      if(grid){
        parsed.startDate=W().onOrAfter(getStart(),grid.weekStartsOn);
      }
-     setImported(d,parsed,{kind:parsed.source,name:'Screenshot'});
-   },{initialWeekday:()=>weekdayOf(getStart()),receiveCompleted:value=>{
+     setImported(d,parsed,{kind:parsed.source,name:grid?.source==='paste-grid'?'Pasted spreadsheet grid':'Screenshot'});
+   },{initialWeekday:()=>weekdayOf(getStart()),receiveCompleted:(value,transfer)=>{
      d.close();showTab('workouts');showSubTab('workouts','wo-history');
-     window.LoadnoteWorkoutHistoryImportUI.open({screenshotText:value});
+     window.LoadnoteWorkoutHistoryImportUI.open(transfer?.source==='paste-grid'?{gridText:value}:{screenshotText:value});
    }});
    d.querySelector('#custom-copy-week').insertAdjacentHTML('afterend','<label class="custom-program-jump">Jump to week<select id="custom-jump-week" class="input" aria-label="Jump to first exercise in week"></select></label><button type="button" class="btn-secondary" id="custom-undo" disabled>Undo last edit</button>');
    d.querySelector('#custom-pages').insertAdjacentHTML('afterend','<details id="custom-quick-tools" class="more-details"><summary>Quick edit across weeks</summary><p class="more-hint">These controls change only this editable draft. Undo reverses the last bulk edit. Review the full plan before saving or scheduling.</p><div class="custom-program-quick-grid"><label>Copy from week<input id="custom-copy-from" class="input" type="number" min="1" max="52" value="1"></label><label>Into empty week<input id="custom-copy-to" class="input" type="number" min="1" max="52" value="2"></label><button type="button" class="btn-secondary" id="custom-copy-chosen">Copy selected week</button></div><div class="custom-program-quick-grid"><label>Replace exact exercise name<input id="custom-swap-from" class="input" placeholder="e.g. Competition Bench"></label><label>With exercise<input id="custom-swap-to" class="input" placeholder="e.g. Paused Bench"></label><label>From week<input id="custom-range-start" class="input" type="number" min="1" max="52" value="1"></label><label>Through week<input id="custom-range-end" class="input" type="number" min="1" max="52" value="12"></label><button type="button" class="btn-secondary" id="custom-swap-apply">Preview and apply replacement</button></div><p class="more-hint">Exercise replacements keep your entered sets/reps but clear prior loads and RPE caps, which must be reviewed for the new movement.</p><p id="custom-quick-status" role="status"></p></details>');
@@ -105,16 +105,16 @@
    d.querySelector('#custom-preview-result').addEventListener('change',()=>{readReason(d);changed(d);});
    d.onclose=()=>{if(!saveSucceeded&&(!quick||d.dataset.quickTouched)){clearTimeout(draftTimer);try{const state={version:1,savedAt:Date.now(),snapshot:snapshot(d)},json=JSON.stringify(state);if(json.length<=1024*1024)localStorage.setItem(DRAFT_KEY,json);}catch{}render();}};
    renderRows(d);if(recovered){restore(d,recovered);d.querySelector('#custom-draft-status').textContent='Draft recovered.';}else lastSnapshot=snapshot(d);
-   d.showModal();if(quick)d.querySelector(recovered?'#custom-preview':'#custom-paste').focus();else autosave(d);
+   d.showModal();if(quick){const first=recovered?d.querySelector('#custom-preview'):d.querySelector('[data-grid-import]')||d.querySelector('#custom-paste');first?.focus();}else autosave(d);
  }
  function setupQuick(d){
    d.dataset.quickImport='true';
    const form=d.querySelector('#custom-program-form');
    const config=form.querySelector('.custom-program-config'),upload=form.querySelector('details.more-details');
    d.querySelector('h2').textContent='Bring my program';
-   d.querySelector('.custom-program-heading p:last-child').textContent='Paste rows or choose a file. Review the first week before saving. Nothing is added to your calendar.';
+   d.querySelector('.custom-program-heading p:last-child').textContent='Import a future plan or completed training. Paste rows, choose a spreadsheet grid, or scan a screenshot. Nothing is saved until you review it.';
    config.before(upload);
-   upload.querySelector('summary').textContent='1. Paste or upload your plan';
+   upload.querySelector('summary').textContent='1. Choose how to import your training';
    upload.querySelector('.more-hint').textContent='Paste spreadsheet cells or upload a file. Include Week, Day, Exercise, and Sets plus Reps (or Sets × Reps). Label fixed loads lb or kg and distinguish % of training max from % of tested 1RM. Keep top and backoff sets on separate rows.';
    const paste=upload.querySelector('#custom-paste'),button=upload.querySelector('#custom-parse-text'),file=upload.querySelector('#custom-upload');
    paste.closest('label').firstChild.textContent='Paste CSV, spreadsheet cells, or training lines';

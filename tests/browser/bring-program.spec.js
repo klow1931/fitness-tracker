@@ -12,7 +12,7 @@ test('Home imports pasted spreadsheet cells, previews exact first week and saves
  await page.getByRole('button',{name:/Bring my program/}).click();
  const d=page.locator('#custom-program-dialog');
  await expect(d.getByRole('heading',{name:'Bring my program'})).toBeVisible();
- await expect(d.locator('#custom-paste')).toBeFocused();
+ await expect(d.getByRole('button',{name:'Paste spreadsheet grid',exact:true})).toBeFocused();
  await d.getByLabel(/Paste CSV/).fill([
   'Day\tExercise\tWeek\tSets\tReps\tLoad\tUnit\tRPE',
   'Fri\tCompetition Bench\t1\t3\t5\t185\tlbs\t8',

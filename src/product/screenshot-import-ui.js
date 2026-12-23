@@ -117,8 +117,14 @@
  function add(target,defaultMode,receive,{initialWeekday,receiveCompleted}={}){
   const launcher=document.createElement('button');
   launcher.type='button';launcher.className='btn-secondary';launcher.textContent='Import from screenshot';
-  target.after(launcher);
-  launcher.onclick=()=>{
+  const pasteLauncher=document.createElement('button'),actions=document.createElement('div');
+  pasteLauncher.type='button';pasteLauncher.className='btn-secondary';pasteLauncher.dataset.gridImport='true';pasteLauncher.textContent='Paste spreadsheet grid';
+  actions.className='import-method-actions';actions.setAttribute('role','group');actions.setAttribute('aria-label','Week-by-week spreadsheet import methods');
+  actions.append(pasteLauncher,launcher);
+  const summary=target.closest('details')?.querySelector('summary');
+  if(summary)summary.after(actions);else target.after(actions);
+  launcher.onclick=()=>open(false);pasteLauncher.onclick=()=>open(true);
+  function open(pasteOnly){
    if(document.getElementById('screenshot-import-dialog'))return;
    let mode=defaultMode;
    const dialog=document.createElement('dialog');
@@ -129,14 +135,20 @@
    const [submit,cancel]=dialog.querySelectorAll('button');
    const draft=dialog.querySelector('textarea'),status=dialog.querySelector('[role=status]'),error=dialog.querySelector('[role=alert]');
    const preview=dialog.querySelector('canvas'),original=dialog.querySelector('details');
+   if(pasteOnly){
+    dialog.querySelector('h2').textContent='Paste spreadsheet grid';
+    dialog.querySelector('p').textContent='Copy the grid from Excel, Google Sheets, or a text file. No screenshot or photo is needed. Review the values and dates here before continuing.';
+    file.closest('label').hidden=true;file.closest('label').style.display='none';file.disabled=true;
+    confirm.closest('label').lastChild.textContent=' I checked the exercises, numbers, and units against my original spreadsheet.';
+   }
 
    const layout=document.createElement('label');
    layout.innerHTML='<span>Screenshot layout</span><select class="input"><option value="auto">Detect automatically</option><option value="text">Workout text</option><option value="grid">Spreadsheet screenshot</option></select>';
-   file.closest('label').before(layout);
+   file.closest('label').before(layout);if(pasteOnly){layout.hidden=true;layout.style.display='none';}
    const selector=layout.querySelector('select'),format=window.LoadnoteScreenshotImport;
    const grid=document.createElement('section');grid.hidden=true;
    grid.innerHTML='<p class="more-hint">Include all Week and Day headings. Review the recognized grid against the original. Use tabs or | to keep cells separate; don’t remove delimiters for empty weeks.</p><label>Review spreadsheet grid<textarea class="input" rows="7" maxlength="16000" wrap="off" spellcheck="false"></textarea></label><label>Training week starts on<select class="input" data-week-start></select></label><p class="more-hint">When you continue, this becomes your default training week start on this device.</p><label>Training weekdays in Day order<input class="input" placeholder="Mon,Tue,Thu,Fri,Sat"></label><label>Default load unit<select class="input"><option value="">Choose lb or kg</option><option>lb</option><option>kg</option></select></label><button class="btn-secondary" type="button">Preview spreadsheet</button><div aria-live="polite"></div>';
-   draft.closest('label').after(grid);
+   draft.closest('label').after(grid);if(pasteOnly){grid.querySelector('p').textContent='Paste the full week-by-week grid with all Week and Day headings. Tabs or | separate cells. Keep delimiters for blank weeks.';}
    const input=grid.querySelector('textarea'),days=grid.querySelector('input'),unit=grid.querySelector('select:not([data-week-start])'),weekDay=grid.querySelector('[data-week-start]'),gridButton=grid.querySelector('button'),review=grid.querySelector('div');
    const weekPreference=window.LoadnoteWeekStart;
    weekDay.innerHTML=format.fullDays.map((name,i)=>'<option value="'+i+'">'+name+'</option>').join('');
@@ -182,7 +194,7 @@
    }
    if(receiveCompleted){
     const label=document.createElement('label'),choice=document.createElement('select');
-    label.textContent='Screenshot contains';label.htmlFor='screenshot-training-purpose';
+    label.textContent=pasteOnly?'Spreadsheet contains':'Screenshot contains';label.htmlFor='screenshot-training-purpose';
     choice.id=label.htmlFor;choice.className='input';
     choice.append(new Option('A future program','program'),new Option('A past program I completed','history'));
     choice.value=mode;
@@ -195,6 +207,7 @@
    updateMode();
    function showLayout(isGrid){
     gridMode=isGrid;grid.hidden=!isGrid;draft.closest('label').hidden=isGrid;help.hidden=isGrid;
+    if(pasteOnly){draft.closest('label').style.display='none';help.style.display='none';}
    }
    function pendingChanges(){return editors.filter(e=>e.field.value!==e.initial);}
    function invalidate({reset=false}={}){
@@ -457,7 +470,7 @@
    draft.oninput=()=>{confirm.checked=false;error.textContent='';sync();};
    confirm.onchange=sync;
    cancel.onclick=()=>dialog.close();
-   dialog.addEventListener('close',()=>{stop();dialog.remove();if(launcher.isConnected)launcher.focus();});
+   dialog.addEventListener('close',()=>{stop();dialog.remove();const opener=pasteOnly?pasteLauncher:launcher;if(opener.isConnected)opener.focus();});
    file.onchange=()=>{const image=file.files?.[0];if(image){currentImage=image;readImage(image);}};
    async function readImage(image){
     stop();conflicts=[];photoNames=null;undoNames=null;confirmedNames.clear();showConflicts();const id=token,choice=selector.value;
@@ -584,17 +597,18 @@
     try{
      const value=gridMode?gridValue:format.prepare(draft.value,mode);
      if(mode==='history'&&receiveCompleted){
-      dialog.close();receiveCompleted(value);
+      dialog.close();receiveCompleted(value,{source:pasteOnly?'paste-grid':'screenshot'});
      }else{
-      receive(value,gridMode?{weekStartsOn:Number(weekDay.value)}:undefined);
+      receive(value,gridMode?{weekStartsOn:Number(weekDay.value),source:pasteOnly?'paste-grid':'screenshot'}:undefined);
       dialog.close();
      }
      if(gridMode)weekPreference.set(Number(weekDay.value));
     }
     catch(e){error.textContent=e.message;}
    };
-   document.body.append(dialog);dialog.showModal();file.focus();
-  };
+   if(pasteOnly){selector.value='grid';selector.disabled=true;showLayout(true);input.value='';input.placeholder=format.gridTemplate;sync();}
+   document.body.append(dialog);dialog.showModal();(pasteOnly?input:file).focus();
+  }
  }
  window.LoadnoteScreenshotImportUI={add};
 })();

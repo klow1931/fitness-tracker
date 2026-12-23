@@ -16,14 +16,10 @@
     !(typeof readLoggerDraft==='function'&&readLoggerDraft());
   }catch{freshWeb=false;}
   if(freshWeb){
-   const button=document.querySelector('[data-beginner-entry="log"]'),oldUnits=document.getElementById('onboarding-unit-choice');
+   const button=document.querySelector('[data-beginner-entry="log"]');
    const label=document.getElementById('first-workout-entry-label');
    if(label)label.textContent='Log your first workout';
-   const program=document.querySelector('[data-beginner-entry="program"]');
-   if(program?.querySelector('b'))program.querySelector('b').textContent='Bring my program';
-   if(program?.querySelector('.beginner-entry-desc'))program.querySelector('.beginner-entry-desc').textContent='Paste or upload your plan';
-
-   if(button){button.setAttribute('aria-labelledby','first-workout-entry-label');button.setAttribute('aria-describedby','first-workout-entry-description');if(oldUnits)oldUnits.before(button);}
+   if(button){button.setAttribute('aria-labelledby','first-workout-entry-label');button.setAttribute('aria-describedby','first-workout-entry-description');}
   }
   loaded=true;apply();
  }

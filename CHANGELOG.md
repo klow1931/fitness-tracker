@@ -1,3 +1,7 @@
+# v7.26.0 — Simpler onboarding and direct spreadsheet grid import
+
+See [7.26.0](docs/releases-v7.26.md) for behavior and validation.
+
 # v7.25.0 — Offline Coach hypothetical training questions
 
 See [7.25.0](docs/releases-v7.25.md) for behavior and validation.
