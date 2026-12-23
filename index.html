@@ -110,13 +110,9 @@
       <div class="flex items-start justify-between gap-3 mb-2">
         <div>
           <h2 class="font-semibold">Welcome to Loadnote</h2>
-          <p class="text-xs text-slate-500">Start with one workout. You can set up a training program later.</p>
+          <p class="text-xs text-slate-500">Choose one way to start. You can switch paths any time.</p>
         </div>
         <button onclick="dismissOnboarding()" class="btn-secondary text-xs py-1 px-2">Dismiss</button>
-      </div>
-      <div id="onboarding-unit-choice" class="starting-units" role="group" aria-label="Weights at your gym">
-        <span>Weights at your gym</span><div><button type="button" class="btn-secondary" data-start-unit="kg" aria-pressed="false">kg</button><button type="button" class="btn-secondary" data-start-unit="lb" aria-pressed="false">lb</button></div>
-        <small>Choose your display unit. You can change it in Profile.</small>
       </div>
       <button type="button" class="onboard-tip beginner-first-workout" data-beginner-entry="log">
         <span aria-hidden="true">▶</span>
@@ -124,11 +120,15 @@
       </button>
       <div class="beginner-secondary-choices">
         <button type="button" class="onboard-tip" data-beginner-entry="help">
-          <span><b>Help me create a plan</b><span class="beginner-entry-desc">Choose your goal, days, and equipment</span></span>
+          <span><b>Build a program</b><span class="beginner-entry-desc">Choose your goal, days, and equipment</span></span>
         </button>
         <button type="button" class="onboard-tip" data-beginner-entry="program">
-          <span><b>I already have a program</b><span class="beginner-entry-desc">Bring your own sessions</span></span>
+          <span><b>Import training</b><span class="beginner-entry-desc">Bring my program or completed workouts</span></span>
         </button>
+      </div>
+      <div id="onboarding-unit-choice" class="starting-units" role="group" aria-label="Weights at your gym">
+        <span>Weights at your gym</span><div><button type="button" class="btn-secondary" data-start-unit="kg" aria-pressed="false">kg</button><button type="button" class="btn-secondary" data-start-unit="lb" aria-pressed="false">lb</button></div>
+        <small>Choose your display unit. You can change it in Profile.</small>
       </div>
       <label class="beginner-simple-choice"><input type="checkbox" id="beginner-simple-choice"> Keep Home simple — all training tools remain available</label>
       <button id="onboarding-account" type="button" class="btn-secondary" onclick="showTab('profile'); document.getElementById('profile-account-card')?.scrollIntoView({block:'start'})"><b>Account is optional</b><span class="text-slate-500"> · backup and sync</span></button>
@@ -1471,7 +1471,7 @@
     </section>
 
     <footer class="mt-10 mb-6 text-center text-xs text-slate-400 space-y-1 app-footer">
-      <p id="app-version">Loadnote web v7.25.0 · local-first training log</p>
+      <p id="app-version">Loadnote web v7.26.0 · local-first training log</p>
       
       <p><button type="button" onclick="showTab('tools'); setTimeout(function(){ document.getElementById('privacy-policy')?.scrollIntoView({behavior:'smooth'}); }, 100);" class="underline text-slate-500 hover:text-indigo-600">Privacy policy</button></p>
     </footer>

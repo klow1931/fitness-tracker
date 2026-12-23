@@ -35,7 +35,7 @@
   if(ex.type==='cardio')return [ex.duration?ex.duration+' min':'',ex.distance?ex.distance+' '+ex.distanceUnit:'',ex.avgHr?'HR '+ex.avgHr:''].filter(Boolean).join(' · ');
   return ex.sets.map(s=>(ex.trackBy==='duration'?s.duration+' sec':s.reps+' reps')+' @ '+ number(s.weight*(unit==='lb'?SHIFT:1))+' '+unit+(s.rpe==null?' · no RPE':' · RPE '+s.rpe)).join('; ');
  }
- function open({screenshotText}={}){
+ function open({screenshotText,gridText}={}){
   if(!Model()||window.loggerSaving||document.getElementById('workout-history-import-dialog')?.open)return;
   const model=Model(),dialog=el('dialog',null,{id:'workout-history-import-dialog',class:'card schedule-dialog custom-program-dialog','aria-labelledby':'history-import-title'});
   const title=el('h2','Import completed workouts',{id:'history-import-title'});
@@ -54,9 +54,9 @@
   const error=el('p',null,{role:'alert',id:'history-import-error'}),status=el('p',null,{role:'status',id:'history-import-status'});
   const review=el('section',null,{'aria-label':'Workout import review',id:'history-import-review'});
   dialog.append(title,intro,instructions,fileLabel,pasteLabel,form,topActions,error,status,review);
-  const loadScreenshot=value=>{
-   paste.value=value;paste.dispatchEvent(new Event('input'));screenshotSource=true;
-   status.textContent='Screenshot ready. Preview and confirm your completed workouts before saving.';
+  const loadScreenshot=(value,transfer)=>{
+   paste.value=value;paste.dispatchEvent(new Event('input'));screenshotSource=transfer?.source!=='paste-grid';
+   status.textContent=(screenshotSource?'Screenshot':'Spreadsheet grid')+' ready. Preview and confirm your completed workouts before saving.';
   };
   window.LoadnoteScreenshotImportUI?.add(fileLabel,'history',loadScreenshot);
   let loaded=null,loadedSource='',loadedInfo='',busy=false,prepared=null,generation=0,screenshotSource=false;
@@ -164,6 +164,7 @@
   build.onclick=()=>{if(busy)return;reset();status.textContent='';try{prepared=evaluate();show(prepared);}catch(e){error.textContent=e.message;}};
   document.body.append(dialog);dialog.showModal();
   if(typeof screenshotText==='string'&&screenshotText.trim()){loadScreenshot(screenshotText);build.focus();}
+  else if(typeof gridText==='string'&&gridText.trim()){loadScreenshot(gridText,{source:'paste-grid'});build.focus();}
  }
  window.LoadnoteWorkoutHistoryImportUI={open};
 })();

@@ -8,7 +8,7 @@ const c={window:{LoadnoteBeginnerExperience:B,showToast:(...v)=>toasts.push(v),r
 c.window.LoadnoteBeginnerUI.initialize({});
 assert.equal(node('first-workout-entry-label').textContent,'Log your first workout');
 assert.equal(node('first-workout-button').attributes['aria-labelledby'],'first-workout-entry-label');
-assert.equal(node('onboarding-unit-choice').previousSibling,node('first-workout-button'));
+assert.match(fs.readFileSync('index.html','utf8'),/data-beginner-entry="log"[\s\S]*?data-beginner-entry="help"[\s\S]*?data-beginner-entry="program"[\s\S]*?id="onboarding-unit-choice"/,'All three choices precede optional unit settings');
 assert.equal(node('simple-view-banner').firstChild.id,'home-bring-program');
 assert.equal(node('simple-view-banner').firstChild.className,'btn-secondary');
 for(const fn of listeners.DOMContentLoaded)fn();
