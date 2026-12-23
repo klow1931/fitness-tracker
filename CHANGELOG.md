@@ -1,3 +1,7 @@
+# v7.25.0 — Offline Coach hypothetical training questions
+
+See [7.25.0](docs/releases-v7.25.md) for behavior and validation.
+
 # v7.24.0 — Reliable screenshot corrections and recognition
 
 See [7.24.0](docs/releases-v7.24.md) for behavior and validation.

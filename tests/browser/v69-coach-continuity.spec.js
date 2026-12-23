@@ -82,6 +82,10 @@ test('saved-training conversation handles compound questions and offline load fo
  await context.setOffline(true);await page.evaluate(()=>window.dispatchEvent(new Event('offline')));
  await ask(page,'Should I add five pounds next time?');
  last=page.locator('#chat-messages .assistant').last();await expect(last).toContainText('proposed 5 lb increase');await expect(last).toContainText('Bench Press');expect(await page.evaluate(()=>JSON.stringify(data))).toBe(before);
+ await ask(page,'What if I only got 4 reps?');
+ last=page.locator('#chat-messages .assistant').last();await expect(last).toContainText('Hypothetical only');await expect(last).toContainText('not be a same-rep comparison');await expect(last).toContainText('Bench Press');await expect(last).toContainText('not saved performance');
+ await ask(page,'Why?');await expect(page.locator('#chat-messages .assistant').last()).toContainText('Why this matters');
+ await ask(page,'Should I add five pounds next time?');last=page.locator('#chat-messages .assistant').last();await expect(last).toContainText('proposed 5 lb increase');await expect(last).toContainText('Bench Press');await expect(last).not.toContainText('4 reps');expect(await page.evaluate(()=>JSON.stringify(data))).toBe(before);
  await context.setOffline(false);
  await page.evaluate(()=>{data.workouts.find(w=>w.id==='v719-latest').exercises[0].sets[0].weight=137/2.2046226218;showTab('dashboard');});
  const corrected=await page.evaluate(()=>JSON.stringify(data));
