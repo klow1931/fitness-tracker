@@ -140,6 +140,7 @@ test('reads a four-week spreadsheet screenshot as a grid, previews actuals and h
  await dialog.getByLabel('Default load unit').selectOption('lb');
  await dialog.getByRole('button',{name:'Preview spreadsheet'}).click();
  await confirm.check();
+ if(await dialog.getByLabel(/I explicitly approve excluding/).isVisible())await dialog.getByLabel(/I explicitly approve excluding/).check();
  await next.click();
  await history.getByRole('button',{name:'Preview completed workouts'}).click();
  await expect(history).toContainText(/completed set\(s\) have no RPE/);
@@ -404,6 +405,8 @@ test('chooses a completed program from Bring my program and finds saved workouts
  const next=dialog.getByRole('button',{name:'Continue to import review'});
  await preview.click();
  await dialog.getByLabel(/I checked the exercises/).check();
+ await expect(next).toBeDisabled();
+ await dialog.getByLabel(/I explicitly approve excluding 1 unreadable/).check();
  await expect(next).toBeEnabled();
  await purpose.selectOption({label:'A past program I completed'});
  await expect(next).toBeDisabled();
@@ -412,6 +415,8 @@ test('chooses a completed program from Bring my program and finds saved workouts
  await expect(dialog).toContainText('Week 2 · Day 1 · Sunday · 2025-11-16');
  await expect(dialog).toContainText('1 unclear entry omitted');
  await dialog.getByLabel(/I checked the exercises/).check();
+ await expect(next).toBeDisabled();
+ await dialog.getByLabel(/I explicitly approve excluding 1 unreadable/).check();
  await next.click();
  const history=page.getByRole('dialog',{name:'Import completed workouts',exact:true});
  await expect(history).toBeVisible();
@@ -522,5 +527,37 @@ test('repair one unreadable set and refresh the weekly totals without saving',as
  await dialog.getByText(/Review by week · 0 unreadable/).click();
  await expect(dialog).toContainText('Week 1 · Sessions: 1 · Entries included: 3');
  await expect(dialog.getByRole('button',{name:'Continue to import review'})).toBeDisabled();
+ expect(await counts(page)).toEqual([0,0,0]);
+});
+
+test('applies simultaneous set and rep corrections across the grid without losing drafts',async({page})=>{
+ await page.getByRole('button',{name:/Bring my program/}).click();
+ const dialog=await open(page);
+ await dialog.getByLabel('Screenshot contains').selectOption({label:'A past program I completed'});
+ await dialog.getByLabel('Screenshot layout').selectOption('grid');
+ const grid=dialog.getByLabel('Review spreadsheet grid');
+ await grid.fill('Day|Lift|Rep Scheme|Starting Weight|Week 1|Week 2\n1|Competition Bench|3x5||135x5,13Sx5,125 lb RPE 8|No\n2|Competition Squat|2x3||2O5x3,185 kg|');
+ await dialog.getByLabel('Monday of Week 1').fill('2025-11-03');
+ await dialog.getByLabel('Training weekdays in Day order').fill('Mon,Thu');
+ await dialog.getByLabel('Default load unit').selectOption('lb');
+ await dialog.getByRole('button',{name:'Preview spreadsheet'}).click();
+ const confirm=dialog.getByLabel(/I checked the exercises/),next=dialog.getByRole('button',{name:'Continue to import review'});
+ await confirm.check();await expect(next).toBeDisabled();
+ await dialog.getByLabel('I explicitly approve excluding 4 unreadable').check();await expect(next).toBeEnabled();
+ await dialog.getByLabel('Correct set 2 · actual result').fill('135x5');
+ await dialog.getByLabel('Actual reps for set 3 (125 lb)').fill('4');
+ await dialog.getByLabel('Correct set 1 · actual result').fill('205x3');
+ await dialog.getByLabel('Actual reps for set 2 (185 kg)').fill('3');
+ await expect(next).toBeDisabled();
+ // Editing preview options must not discard partially entered corrections.
+ await dialog.getByLabel('Default load unit').selectOption('kg');
+ await expect(dialog.getByLabel('Actual reps for set 3 (125 lb)')).toHaveValue('4');
+ await dialog.getByLabel('Default load unit').selectOption('lb');
+ await dialog.getByRole('button',{name:'Apply all corrections and preview'}).click();
+ await expect(grid).toHaveValue(/135x5, 135x5, 125 lb × 4 RPE 8\|No\n2\|Competition Squat\|2x3\|\|205x3, 185 kg × 3\|$/);
+ await expect(dialog.getByText(/Review by week · 0 unreadable/)).toBeVisible();
+ await expect(dialog.getByLabel(/I explicitly approve excluding/)).toBeHidden();
+ await expect(confirm).not.toBeChecked();await expect(next).toBeDisabled();
+ await confirm.check();await expect(next).toBeEnabled();
  expect(await counts(page)).toEqual([0,0,0]);
 });

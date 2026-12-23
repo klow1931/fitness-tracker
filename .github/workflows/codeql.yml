@@ -39,7 +39,8 @@ jobs:
             os: ubuntu-latest
             build-mode: manual
           - language: swift
-            os: macos-26
+            # Avoid the constrained ARM64 host pool; retain the ARM64 compilation target below.
+            os: macos-26-intel
             build-mode: manual
     steps:
       - uses: actions/checkout@v4
