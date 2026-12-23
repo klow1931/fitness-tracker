@@ -12,8 +12,8 @@ concurrency:
 jobs:
   unsigned-ios:
     name: Unsigned iOS (${{ matrix.target }})
-    # Separate runner pools; preserve ARM64 simulator and generic device builds.
-    runs-on: ${{ matrix.target == 'device' && 'macos-26-intel' || 'macos-15' }}
+    # Use the available Intel pool; the simulator must still contain ARM64 code.
+    runs-on: macos-26-intel
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -25,12 +25,15 @@ jobs:
         with:
           node-version: 22
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Select Xcode 26 on simulator runner
-        if: matrix.target == 'simulator'
-        run: sudo xcode-select -s /Applications/Xcode_26.3.app/Contents/Developer
       - run: npm run check:native
       - name: Compile without signing or Apple credentials
         run: npm run build:ios:unsigned -- ${{ matrix.target }}
+      - name: Require ARM64 simulator compilation evidence
+        if: matrix.target == 'simulator'
+        run: |
+          app=build-ios/simulator/DerivedData/Build/Products/Release-iphonesimulator/App.app
+          executable=$(plutil -extract CFBundleExecutable raw -o - "$app/Info.plist")
+          lipo -verify_arch arm64 "$app/$executable"
       - name: Upload compilation evidence (not an installable iPhone build)
         if: always()
         uses: actions/upload-artifact@v4
