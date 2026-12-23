@@ -177,6 +177,41 @@
    confirm.closest('label').before(omission);omit.onchange=sync;
    const confirmedNames=new Set();
    let undoNames=null;
+   // Only learn from explicit choices tied to the current OCR source. Pending
+   // choices are discarded on cancel, a new image, or manual grid editing.
+   let originalNames=new Set(),pendingMemory=new Map(),nameDecisions=new Map();
+   const memoryPanel=document.createElement('details'),memorySummary=document.createElement('summary'),memoryList=document.createElement('div');
+   memoryPanel.className='more-details';memoryPanel.append(memorySummary,memoryList);
+   if(!pasteOnly)gridButton.before(memoryPanel);
+   function savedNames(){try{return format.readNameMemory(window.localStorage);}catch{return [];}}
+   function refreshRememberedChoices(){
+    renderMemory();
+    // Only refresh a name review. Forgetting is not an instruction to apply
+    // unrelated pending set edits, or to discard the name correction undo.
+    if(review.querySelector('[data-photo-name-review]')&&!pendingChanges().length)gridButton.click();
+    memorySummary.focus();
+   }
+   function renderMemory(){
+    const entries=savedNames();
+    memorySummary.textContent='Remembered screenshot names · '+entries.length;
+    memoryList.replaceChildren();
+    const note=document.createElement('p');
+    note.textContent='Optional name suggestions stay in this browser or Home Screen app, not in training backups. They never change a workout or replace a name without your review. No weights, reps, dates or photos are remembered.';
+    memoryList.append(note);
+    for(const {from,to} of entries){
+     const row=document.createElement('p'),forget=document.createElement('button');
+     row.append(from+' → '+to+' ');forget.type='button';forget.className='btn-secondary';forget.textContent='Forget';
+     forget.setAttribute('aria-label','Forget remembered name '+from);
+     forget.onclick=()=>{try{format.forgetNameMemory(window.localStorage,from);pendingMemory.delete(from);undoNames?.memory.delete(from);refreshRememberedChoices();}catch{error.textContent='Could not forget this name. Try again.';}};
+     row.append(forget);memoryList.append(row);
+    }
+    if(entries.length){
+     const clear=document.createElement('button');clear.type='button';clear.className='btn-secondary';clear.textContent='Forget all remembered names';
+     clear.onclick=()=>{try{format.forgetNameMemory(window.localStorage);pendingMemory.clear();undoNames?.memory.clear();refreshRememberedChoices();}catch{error.textContent='Could not clear remembered names. Try again.';}};
+     memoryList.append(clear);
+    }
+   }
+   renderMemory();
    const conflictReview=document.createElement('div');
    gridButton.before(conflictReview);
    const destination=document.createElement('p');
@@ -234,7 +269,7 @@
    // Editing a proposed cell value must not remove its own editor.
    // Apply explicitly rebuilds the preview after committing it.
    grid.addEventListener('input',event=>{if(!review.contains(event.target)){if(event.target===input){
-     confirmedNames.clear();undoNames=null;
+     confirmedNames.clear();undoNames=null;originalNames.clear();pendingMemory.clear();nameDecisions.clear();
      // A pasted or reordered row can no longer be tied to a source crop.
      photoNames?.clear();
     }invalidate();}});
@@ -299,7 +334,7 @@
     review.append(intro);
     for(const issue of issues){
      const box=document.createElement('fieldset'),heading=document.createElement('legend');
-     heading.textContent=issue.message;box.append(heading);
+     box.dataset.photoNameReview='true';heading.textContent=issue.message;box.append(heading);
      const bounds=photoNames.get(format.reviewKey(issue.line,issue.name));
      if(bounds){
       const canvas=document.createElement('canvas'),{x,y,w,h}=bounds;
@@ -313,6 +348,14 @@
      label.textContent='Corrected exercise name';edit.className='input';edit.setAttribute('list','exercise-list');edit.maxLength=120;
      label.append(edit);
      const matches=issues.filter(other=>other.name===issue.name);
+     const canRemember=originalNames.has(issue.name)&&!/^[^\p{L}]*$/u.test(issue.name);
+     const remember=document.createElement('input');remember.type='checkbox';
+     if(canRemember){
+      const option=document.createElement('label');
+      option.append(remember,' Remember this corrected name on this device');
+      box.append(option);
+     }
+     const remembered=canRemember?format.nameMemorySuggestion(savedNames(),issue.name):'';
      const repeat=document.createElement('input');repeat.type='checkbox';
      if(matches.length>1){
       const option=document.createElement('label');
@@ -326,7 +369,17 @@
       let result;
       try{result=format.correctGridNames(input.value,targets,value);}
       catch(e){edit.setCustomValidity(e.message);edit.reportValidity();return;}
-      undoNames={before:input.value,after:result.text,confirmed:new Set(confirmedNames),count:targets.length};
+      undoNames={before:input.value,after:result.text,confirmed:new Set(confirmedNames),count:targets.length,memory:new Map(pendingMemory),decisions:new Map(nameDecisions)};
+      const corrected=String(value).trim();
+      if(canRemember){
+       const previous=nameDecisions.get(issue.name);
+       // If identical OCR labels mean different exercises in this image,
+       // do not learn a global mapping (even if a checkbox was selected).
+       const decision=previous===undefined?corrected:previous===corrected?corrected:null;
+       nameDecisions.set(issue.name,decision);
+       if(decision===null||corrected===issue.name)pendingMemory.delete(issue.name);
+       else if(remember.checked)pendingMemory.set(issue.name,corrected);
+      }
       input.value=result.text;
       for(const key of result.keys)confirmedNames.add(key);
       gridButton.click();(review.querySelector('legend')||gridButton).scrollIntoView({block:'nearest'});
@@ -335,6 +388,7 @@
      function addChoice(label,value){
       const b=document.createElement('button');b.type='button';b.className='btn-secondary';b.textContent=label;b.onclick=()=>choose(value);box.append(b);
      }
+     if(remembered)addChoice('Use remembered name: '+remembered,remembered);
      for(const name of issue.suggestions)addChoice('Use '+name,name);
      addChoice('Keep as custom exercise',issue.name);
      const apply=document.createElement('button');apply.type='button';apply.className='btn-primary';apply.textContent='Use corrected name';
@@ -416,6 +470,7 @@
         if(!undoNames||input.value!==undoNames.after)return;
         input.value=undoNames.before;confirmedNames.clear();
         for(const key of undoNames.confirmed)confirmedNames.add(key);
+        pendingMemory=undoNames.memory;nameDecisions=undoNames.decisions;
         undoNames=null;gridButton.click();(review.querySelector('fieldset button')||gridButton).focus();
        };
        review.append(undo);
@@ -473,7 +528,7 @@
    dialog.addEventListener('close',()=>{stop();dialog.remove();const opener=pasteOnly?pasteLauncher:launcher;if(opener.isConnected)opener.focus();});
    file.onchange=()=>{const image=file.files?.[0];if(image){currentImage=image;readImage(image);}};
    async function readImage(image){
-    stop();conflicts=[];photoNames=null;undoNames=null;confirmedNames.clear();showConflicts();const id=token,choice=selector.value;
+    stop();conflicts=[];photoNames=null;undoNames=null;confirmedNames.clear();originalNames.clear();pendingMemory.clear();nameDecisions.clear();showConflicts();const id=token,choice=selector.value;
     let isGrid=choice==='grid';
     recovery.hidden=true;acceptRecovery.checked=false;
     input.value=format.gridTemplate;showLayout(isGrid);invalidate({reset:true});
@@ -568,6 +623,7 @@
        });
       }
       photoNames=new Map();
+      originalNames=new Set(gridRows.slice(1).map(row=>String(row[1]||'').trim()));
       const sx=preview.width/preparedGrid.canvas.width,sy=preview.height/preparedGrid.canvas.height;
       for(const [index,row] of gridRows.slice(1).entries()){
        const b=row.liftBounds;if(!b)continue;
@@ -603,6 +659,12 @@
       dialog.close();
      }
      if(gridMode)weekPreference.set(Number(weekDay.value));
+     if(gridMode&&!pasteOnly&&pendingMemory.size){
+      try{
+       format.saveNameMemory(window.localStorage,[...pendingMemory].map(([from,to])=>({from,to})));
+       window.showToast?.('Confirmed name suggestions remembered on this device','success');
+      }catch{window.showToast?.('Import review opened, but name suggestions could not be remembered','warning');}
+     }
     }
     catch(e){error.textContent=e.message;}
    };

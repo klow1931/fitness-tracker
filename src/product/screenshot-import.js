@@ -286,6 +286,47 @@
   return {head,rows,rowLines};
  }
 
+ // Local, exact OCR name suggestions only. Never learn loads, reps, dates or
+ // silently apply a mapping. Keep storage bounded and tolerate unavailable storage.
+ const nameMemoryKey='loadnote-screenshot-name-memory-v1',nameMemoryLimit=60;
+ function memoryName(value){
+  if(typeof value!=='string'||/[|\t\r\n\x00-\x1f\x7f]/.test(value))return '';
+  const name=clean(value);
+  return name.length<=120&&/\p{L}/u.test(name)?name:'';
+ }
+ function readNameMemory(storage){
+  try{
+   const raw=storage.getItem(nameMemoryKey);
+   if(!raw||raw.length>40000)return [];
+   const rows=JSON.parse(raw);
+   if(!Array.isArray(rows))return [];
+   const entries=new Map();
+   for(const row of rows.slice(-nameMemoryLimit)){
+    const from=memoryName(row?.from),to=memoryName(row?.to);
+    if(from&&to&&from!==to)entries.set(from,{from,to});
+   }
+   return [...entries.values()];
+  }catch{return [];}
+ }
+ function nameMemorySuggestion(entries,source){
+  const from=memoryName(source);
+  return entries.find(row=>row.from===from)?.to||'';
+ }
+ function saveNameMemory(storage,changes){
+  const entries=new Map(readNameMemory(storage).map(row=>[row.from,row]));
+  for(const change of changes){
+   const from=memoryName(change?.from),to=memoryName(change?.to);
+   if(!from||!to||from===to)continue;
+   entries.delete(from);entries.set(from,{from,to});
+  }
+  storage.setItem(nameMemoryKey,JSON.stringify([...entries.values()].slice(-nameMemoryLimit)));
+ }
+ function forgetNameMemory(storage,source){
+  if(source===undefined){storage.removeItem(nameMemoryKey);return;}
+  const entries=readNameMemory(storage).filter(row=>row.from!==source);
+  if(entries.length)storage.setItem(nameMemoryKey,JSON.stringify(entries));
+  else storage.removeItem(nameMemoryKey);
+ }
  // Keep OCR text literal. Similar catalog names are review choices, not matches.
  const liftKey=name=>clean(name).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
  const reviewKey=(line,name)=>line+':'+clean(name);
@@ -475,5 +516,5 @@
   if(results.length>(mode==='history'?3000:1500))throw Error('Too many sets. Import a smaller grid at a time.');
   return {value:results.length?csv([fields,...results]):'',count:results.length,groups,warnings,issues,weekReview};
  }
- return {prepare,maxText,readGrid,readGridTiles,compareGridReadings,gridReadCoverage,correctEntries,applyActualReps,applyGridCorrections,checkGridNames,correctGridNames,reviewKey,gridTemplate,gridText,convertGrid,fullDays:Object.freeze(fullDays)};
+ return {prepare,maxText,readNameMemory,nameMemorySuggestion,saveNameMemory,forgetNameMemory,readGrid,readGridTiles,compareGridReadings,gridReadCoverage,correctEntries,applyActualReps,applyGridCorrections,checkGridNames,correctGridNames,reviewKey,gridTemplate,gridText,convertGrid,fullDays:Object.freeze(fullDays)};
 });

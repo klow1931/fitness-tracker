@@ -257,3 +257,26 @@ test('suspicious adjacent comparable loads are review warnings only',()=>{
  assert.equal(suspicious.length,1);assert.match(suspicious[0].message,/135 to 315 lb/);
  assert.equal(r.count,8);assert.match(r.value,/"315"/);assert.equal(r.weekReview[1].omitted,0);
 });
+
+test('remembered names are exact, bounded, explicit suggestions and never change the grid',()=>{
+ const F=require('../src/product/screenshot-import');
+ const store=new Map(),storage={getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)};
+ const grid=F.gridText([['Day','Lift','Rep Scheme','Starting Weight','Week 1'],['1','Rear Nelt Flu','1x10','','30x10']]);
+ assert.deepEqual(F.readNameMemory(storage),[]);
+ F.saveNameMemory(storage,[{from:'Rear Nelt Flu',to:'Rear Delt Fly',weight:999},{from:'Bad|Grid',to:'Squat'},{from:'303',to:'Squat'},{from:'Keep',to:'Keep'}]);
+ assert.deepEqual(F.readNameMemory(storage),[{from:'Rear Nelt Flu',to:'Rear Delt Fly'}]);
+ assert.equal(F.nameMemorySuggestion(F.readNameMemory(storage),'Rear Nelt Flu'),'Rear Delt Fly');
+ assert.equal(F.nameMemorySuggestion(F.readNameMemory(storage),'Rear Nelt Flv'),'');
+ assert.equal(F.nameMemorySuggestion(F.readNameMemory(storage),'rear nelt flu'),'');
+ assert.equal(F.checkGridNames(grid,[{name:'Rear Delt Fly'}])[0].name,'Rear Nelt Flu');
+ assert.match(grid,/30x10/);
+ F.saveNameMemory(storage,Array.from({length:65},(_,i)=>({from:'OCR lift '+i,to:'Custom lift '+i})));
+ assert.equal(F.readNameMemory(storage).length,60);
+ F.forgetNameMemory(storage,'OCR lift 64');
+ assert.equal(F.nameMemorySuggestion(F.readNameMemory(storage),'OCR lift 64'),'');
+ F.forgetNameMemory(storage);
+ assert.deepEqual(F.readNameMemory(storage),[]);
+ const broken={getItem:()=>'{malformed',setItem:()=>{throw Error('quota')},removeItem:()=>{}};
+ assert.deepEqual(F.readNameMemory(broken),[]);
+ assert.throws(()=>F.saveNameMemory(broken,[{from:'Typo',to:'Exercise'}]),/quota/);
+});
