@@ -68,6 +68,26 @@
   }
   return null;
  }
+ // Narrow, explicit counterfactuals. The numbers here are never saved facts.
+ function hypothetical(q){
+  let plain=q.replace(/[?!.]+$/,'').trim().replace(/^(?:and|so)\s+/i,'');
+  if(!/^what if\s+/i.test(plain))return null;
+  plain=plain.replace(/^what if\s+/i,'').replace(/\s+(?:instead|next time|next session)$/i,'');
+  const named=plain.match(/\s+(?:on|for) (?:my )?(.+)$/i);
+  let name;
+  if(named){name=named[1];plain=plain.slice(0,named.index);}
+  const count='(\\d+|one|two|three|four|five|six|seven|eight|nine|ten)';
+  let m=plain.match(new RegExp('^(?:i )?(?:only )?(?:got|get|hit|complete(?:d)?|manage(?:d)?|do|did) (?:only )?'+count+' reps?$','i'));
+  if(m){const reps=words[m[1].toLowerCase()]??Number(m[1]);return reps>=1&&reps<=100?{kind:'reps',reps,name}:null;}
+  if(/^(?:i )?(?:miss(?:ed)?|fail(?:ed)?) (?:a|one|the|my|another) rep$/i.test(plain))return {kind:'missed-rep',name};
+  m=plain.match(/^(?:my |the )?rpe (?:is|was|were|gets|goes) (?:an? )?(\d+(?:\.\d+)?|higher|lower)(?: than (?:planned|expected|last time))?$/i)||
+    plain.match(/^(?:i )?(?:hit|got|get) (?:an? )?rpe (\d+(?:\.\d+)?)$/i);
+  if(m){const effort=m[1].toLowerCase();const rpe=Number(effort);return ['higher','lower'].includes(effort)?{kind:'effort',relative:effort,name}:rpe>=1&&rpe<=10?{kind:'effort',rpe,name}:null;}
+  if(!name&&/^(?:i )?repeat (?:(?:this|the|last|my current) week|week \d{1,2})$/i.test(plain))return {kind:'repeat-week',program:true};
+  m=plain.match(/^(?:i )?(?:miss(?:ed)?|skip(?:ped)?) (monday|tuesday|wednesday|thursday|friday|saturday|sunday|(?:a|my|the) (?:workout|session))(?:'s (?:workout|session))?$/i);
+  if(m&&!name)return {kind:'missed-session',program:true,when:m[1].toLowerCase()};
+  return null;
+ }
  function turn(q,prior,identify){
   if(!q||noRoute(q))return null;
   // Only split a history question and a recognized load/next-session question.
@@ -79,18 +99,20 @@
   }
   const h=historyRequest(q);
   if(h)return {...h,progress:null};
+  const scenario=hypothetical(q);
+  if(scenario)return {name:scenario.program?null:scenario.name||prior?.name||null,today:false,scenario,progress:null};
   const p=suggestion(q);
   if(p){
    if(p.name)return {name:p.name,today:false,progress:p};
-   if(prior?.name)return {...prior,today:false,progress:p,compound:false,direct:false};
+   if(prior?.name)return {name:prior.name,today:false,progress:p};
    return {progress:p,name:null};
   }
-  if(prior?.progress){
+  if(prior?.progress||prior?.scenario){
    const candidate=q.replace(/[?!.]+$/,'');
-   if((!prior.name||!identify(prior.name))&&identify(candidate))return {...prior,name:candidate,today:false,compound:false,direct:false};
+   if(!prior.scenario?.program&&(!prior.name||!identify(prior.name))&&identify(candidate))return {...prior,name:candidate,today:false,compound:false,direct:false};
    const correction=q.match(/^(?:actually[, ]+)?(?:i meant|what about|and what about) (?:my )?(.+?)[?!.]*$/i);
-   if(correction&&!/^(?:it|that|next (?:time|week)|last time|the previous (?:one|workout|session))$/i.test(correction[1]))return {...prior,name:correction[1],compound:false,direct:false};
-   if(/^(?:and )?(?:why|why not|how so|can you explain that)[?!.]*$/i.test(q)&&prior.name)return {...prior,compound:false,direct:false};
+   if(!prior.scenario?.program&&correction&&!/^(?:it|that|next (?:time|week)|last time|the previous (?:one|workout|session))$/i.test(correction[1]))return {...prior,name:correction[1],compound:false,direct:false};
+   if(/^(?:and )?(?:why|why not|how so|can you explain that)[?!.]*$/i.test(q)&&(prior.name||prior.scenario?.program))return {...prior,compound:false,direct:false,explain:true};
   }
   return null;
  }
@@ -120,13 +142,19 @@
   const identify=name=>{try{return !!select(state,name,asOf).exerciseId;}catch{return false;}};
   const entry=turn(clean(question),context(history,identify),identify);
   // Preserve existing single-history and other domain-specific routes.
-  if(!entry||!entry.progress&&!(entry.direct&&entry.today))return null;
+  if(!entry||!entry.progress&&!entry.scenario&&!(entry.direct&&entry.today))return null;
   const response=(text,evidence=[],movement=null,followUps=[])=>({text,source:'Offline Coach · saved training conversation',readOnly:true,evidence,intent:{topic:'training-conversation',movement},followUps});
+  if(entry.scenario?.program){
+   const s=entry.scenario;
+   const why=entry.explain?'Why: ':'Hypothetical only: ';
+   const detail=entry.explain?(s.kind==='repeat-week'?'A reviewed plan arranges training stress and recovery across weeks. Repeating one week shifts the sequence and may remove a planned reduction in fatigue before a meet; actual completed work and the phase determine whether it is appropriate.':'The planned spacing between demanding sessions matters. Compressing missed volume into the remaining days can reduce recovery, so first establish the missed session and the next priority instead of automatically adding work.'):s.kind==='repeat-week'?'Repeating a week may make sense when the intended work was not completed or effort exceeded the target; it can be inappropriate during a planned taper or with a fixed meet date. Check the reviewed program phase, actual completed work and recovery before deciding. Do not automatically repeat the week.':'If you missed '+s.when+', do not automatically make up all of its sets or combine heavy sessions. Check which session or lift was planned, the remaining days, recovery, and whether a meet date fixes the timeline. Review moving or omitting the session in your plan before making a change.';
+   return response(why+detail+' I have not assumed this happened. No workout or program changed.',[],null,['Review my program','What if I repeat the week?']);
+  }
   if(!entry.name){
    // Time-specific load proposals need a lift, not a guessed context. Leave
    // generic "what should I do next time" to existing planning workflows.
    const p=entry.progress;
-   if(!p?.amount)return null;
+   if(!entry.scenario&&!p?.amount)return null;
    return response('Which exercise are you asking about? Reply with the exact exercise name so I can review its saved sets before discussing the load. No training load changed.');
   }
   let selected,review;
@@ -143,10 +171,37 @@
   const visible=entry.today?today:review.sessions.slice(0,1);
   const summary=visible.length?visible.map(r=>r.date+': '+r.sets.slice(0,4).map(describe).join(' / ')+(r.sets.length>4?' / '+(r.sets.length-4)+' more recorded sets':'')+'. '+r.confirmed+' explicitly completed; '+r.unmarked+' completion unmarked.').join(' '):'No saved working sets for '+selected.name+(entry.today?' today ('+asOf+')':' through '+asOf)+'.';
   let text=selected.name+' — '+summary;
+  if(entry.scenario){
+   const s=entry.scenario,pair=comparison(review.sessions),example=pair?.current||latest?.sets.find(usable);
+   let detail;
+   const hypotheticalLabel=entry.explain?'Why this matters: ':'Hypothetical only: ';
+   if(s.kind==='reps'){
+    detail='If you completed '+s.reps+' rep'+(s.reps===1?'':'s')+' instead, '+(example?(example.reps===s.reps?'the rep count would match this recorded example, but load and actual RPE would still need to match.':'that would not be a same-rep comparison with the recorded '+example.reps+'-rep set.'): 'I would need the intended reps, actual load and effort before comparing the set.');
+    detail+=' Do not infer progress or add weight from that alone. Compare what was actually completed against the reviewed target.';
+   }else if(s.kind==='missed-rep'){
+    detail='If you missed a rep, treat the completed reps and actual effort as the outcome, not the prescribed reps. It would not be an equivalent completed set unless reps, load and effort are confirmed. Do not force an extra attempt or increase simply to make up the miss.';
+   }else{
+    const effort=s.relative?s.relative+' than expected':'RPE '+s.rpe;
+    detail='If effort was '+effort+', '+(example?'the recorded reference is RPE '+example.rpe+' at '+example.reps+' reps. ':'there is no explicitly completed comparable example with known RPE to use. ');
+    detail+='A higher RPE at the same weight and reps is not evidence for an increase; a lower RPE alone does not establish a progression trend. Check the prescribed effort cap and recovery before reviewing the next target.';
+   }
+   const evidence={...review,comparison:pair,hypothetical:{kind:s.kind,...(s.reps!=null?{reps:s.reps}:{}),...(s.rpe!=null?{rpe:s.rpe}:{}),...(s.relative?{relative:s.relative}:{})}};
+   if(entry.explain){
+    const actual=example?('The saved reference is '+example.reps+' reps × '+example.weight+' at RPE '+example.rpe+'. '):'Comparable saved effort evidence is incomplete. ';
+    const reason=s.kind==='reps'?'A different rep count changes the amount of work and makes a load-only comparison ambiguous. Even an equal rep count needs comparable effort and completion.':s.kind==='missed-rep'?'A prescribed rep is a target, not evidence of a completed rep. Recording only completed work prevents a false comparison.':'RPE describes reported effort, so the same load and reps at a different RPE are not equivalent performance evidence.';
+    detail=actual+reason+' I would compare the actual completed set with the reviewed target before discussing a change.';
+   }
+   const reference=entry.explain?'':text+'\n\n';
+   return response(reference+hypotheticalLabel+selected.name+': '+detail+' This is a scenario, not saved performance. No workout or program changed.',[evidence],selected.name,['Why?','Should I keep the same weight?','What if my RPE is higher?']);
+  }
   if(!entry.progress)return response(text+' This is saved history, not the unsaved logger or planned training.',[{...review,sessions:visible}],selected.name,['What should I do next time?']);
   if(entry.today&&!today.length&&latest)text+=' The latest saved session was '+latest.date+': '+latest.sets.slice(0,4).map(describe).join(' / ')+'.';
   const p=entry.progress,proposal=p.amount?(p.direction==='candidate'?'Your suggested '+p.amount+' '+p.unit+' target':p.direction==='reduce'?'Your proposed '+p.amount+' '+p.unit+' reduction':'Your proposed '+p.amount+' '+p.unit+' increase'):'The next-session load';
   const pair=comparison(review.sessions);
+  if(entry.explain){
+   const detail=pair?'The reason is the saved comparison: '+pair.previousDate+' '+pair.previous.weight+' → '+pair.currentDate+' '+pair.current.weight+', both '+pair.current.reps+' reps at RPE '+pair.current.rpe+'. '+(pair.current.weightKg>pair.previous.weightKg+0.0001?'That supports a heavier equivalent example, not a guarantee of readiness.':'It does not demonstrate a heavier equivalent load.'):'The saved sessions do not contain two explicitly completed sets on different dates with matching reps and known RPE. Without a like-for-like comparison, I cannot infer readiness from the load alone.';
+   return response(selected.name+' — Why: '+detail+' '+proposal+' still depends on the reviewed effort cap, program phase and recovery. No workout or program changed.',[{...review,comparison:pair,proposal:{direction:p.direction,...(p.amount?{amount:p.amount,unit:p.unit}:{})}}],selected.name,['What if I only got 4 reps?','Should I keep the same weight?']);
+  }
   text+='\n\nNext time: ';
   if(!latest)text+=proposal+' cannot be evaluated without saved work. Log actual reps, load, RPE and completion first; use the reviewed program target if available.';
   else if(!pair)text+=proposal+' is not supported by enough comparable evidence. '+(latest.sets.some(usable)?'I found no explicitly completed set on a different recent day matching both reps and logged RPE.':'The latest saved work lacks an explicitly completed positive-load set with known reps and RPE.')+' If you have a reviewed target, keep it rather than assuming a change is warranted; record actual effort next time.';
