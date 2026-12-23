@@ -33,7 +33,7 @@ jobs:
         run: |
           app=build-ios/simulator/DerivedData/Build/Products/Release-iphonesimulator/App.app
           executable=$(plutil -extract CFBundleExecutable raw -o - "$app/Info.plist")
-          lipo -verify_arch arm64 "$app/$executable"
+          lipo "$app/$executable" -verify_arch arm64
       - name: Upload compilation evidence (not an installable iPhone build)
         if: always()
         uses: actions/upload-artifact@v4
