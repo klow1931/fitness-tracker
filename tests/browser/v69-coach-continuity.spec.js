@@ -95,3 +95,43 @@ test('saved-training conversation handles compound questions and offline load fo
  await page.locator('#cc-input').fill('Should I add five pounds next time?');await page.locator('#cc-form button').click();await expect(page.locator('#cc-form button')).toBeEnabled();
  last=page.locator('#cc-messages .assistant').last();await expect(last).toContainText('Which exercise');await expect(last).not.toContainText('137 lb');expect(posts).toBe(0);
 });
+
+test('offline Coach reviews a missed Calendar session, suggests safe options and never changes the plan',async({page,context})=>{
+ test.setTimeout(90000);
+ let posts=0;await page.route('**/api/coach',r=>{posts++;return r.abort();});
+ await boot(page);
+ const dates=await page.evaluate(()=>{
+  const asOf=today(),move=n=>new Date(Date.parse(asOf+'T12:00:00Z')+n*86400000).toISOString().slice(0,10);
+  const earlier=move(-1),next=move(1),now=move(-3)+'T12:00:00.000Z';
+  const plan=LoadnoteIntent.createPrescription([{name:'Competition Squat',type:'strength',sets:[{weight:100,reps:5,targetRpe:7}]}],{type:'manual'},now);
+  data.scheduledSessions=LoadnoteSchedule.create([],{date:earlier,name:'Missed squat day',role:'heavy-exposure',prescription:plan},{id:'v728-missed',now});
+  data.scheduledSessions=LoadnoteSchedule.create(data.scheduledSessions,{date:next,name:'Next heavy day',role:'heavy-exposure',prescription:plan},{id:'v728-next',now});
+  LoadnoteWeekStart.set(6);invalidateViews();return {earlier,next,asOf};
+ });
+ const before=await page.evaluate(()=>JSON.stringify(data));
+ await context.setOffline(true);await page.evaluate(()=>window.dispatchEvent(new Event('offline')));
+ await ask(page,'I missed yesterday’s workout, what should I do?');
+ let last=page.locator('#chat-messages .assistant').last();
+ await expect(last).toContainText('Missed squat day');
+ await expect(last).toContainText(dates.earlier);
+ await expect(last).toContainText('outcome unconfirmed');
+ await expect(last).toContainText('Your message is not a saved outcome');
+ await ask(page,'Can I move it to tomorrow?');
+ last=page.locator('#chat-messages .assistant').last();
+ await expect(last).toContainText(dates.next+' already has');
+ await expect(last).toContainText('Do not stack');
+ await expect(last).toContainText('No workout or program changed.');
+ await ask(page,'Why?');
+ await expect(page.locator('#chat-messages .assistant').last()).toContainText('recovering between demanding sessions');
+ await ask(page,'Should I repeat this week?');
+ await expect(page.locator('#chat-messages .assistant').last()).toContainText('do not repeat automatically');
+ await page.evaluate(()=>showTab('dashboard'));await page.locator('#coach-companion-launcher').click();
+ await page.locator('#cc-input').fill('What if I miss tomorrow’s workout?');await page.locator('#cc-form button').click();
+ await expect(page.locator('#cc-form button')).toBeEnabled();
+ last=page.locator('#cc-messages .assistant').last();
+ await expect(last).toContainText('Hypothetical only');
+ await expect(last).toContainText('Next heavy day');
+ await expect(last).toContainText('I have not assumed this happened');
+ expect(await page.evaluate(()=>JSON.stringify(data))).toBe(before);
+ expect(posts).toBe(0);
+});

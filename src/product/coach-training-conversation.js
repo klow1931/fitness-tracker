@@ -3,9 +3,9 @@
  * No writes, prescriptions, online model, or assistant-message fact recall.
  */
 (function(root,factory){
- if(typeof module==='object'&&module.exports)module.exports=factory(require('./coach-training-history'),require('./decision-readiness'),require('./coach-support'));
- else root.LoadnoteCoachTrainingConversation=factory(root.LoadnoteCoachTrainingHistory,root.LoadnoteReadiness,root.LoadnoteCoachSupport);
-})(typeof globalThis!=='undefined'?globalThis:this,function(History,Readiness,Support){
+ if(typeof module==='object'&&module.exports)module.exports=factory(require('./coach-training-history'),require('./decision-readiness'),require('./coach-support'),require('./training-continuity'),require('./program-lifecycle'),require('./training-week-start'));
+ else root.LoadnoteCoachTrainingConversation=factory(root.LoadnoteCoachTrainingHistory,root.LoadnoteReadiness,root.LoadnoteCoachSupport,root.LoadnoteTrainingContinuity,root.LoadnoteProgramLifecycle,root.LoadnoteWeekStart);
+})(typeof globalThis!=='undefined'?globalThis:this,function(History,Readiness,Support,Continuity,Lifecycle,WeekStart){
  'use strict';
  const clean=value=>String(value??'').replace(/[’‘]/g,"'").replace(/\s+/g,' ').trim();
  const normalize=value=>clean(value).toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
@@ -71,6 +71,7 @@
  // Narrow, explicit counterfactuals. The numbers here are never saved facts.
  function hypothetical(q){
   let plain=q.replace(/[?!.]+$/,'').trim().replace(/^(?:and|so)\s+/i,'');
+  plain=plain.replace(/^what should i do if\s+/i,'what if ');
   if(!/^what if\s+/i.test(plain))return null;
   plain=plain.replace(/^what if\s+/i,'').replace(/\s+(?:instead|next time|next session)$/i,'');
   const named=plain.match(/\s+(?:on|for) (?:my )?(.+)$/i);
@@ -83,9 +84,35 @@
   m=plain.match(/^(?:my |the )?rpe (?:is|was|were|gets|goes) (?:an? )?(\d+(?:\.\d+)?|higher|lower)(?: than (?:planned|expected|last time))?$/i)||
     plain.match(/^(?:i )?(?:hit|got|get) (?:an? )?rpe (\d+(?:\.\d+)?)$/i);
   if(m){const effort=m[1].toLowerCase();const rpe=Number(effort);return ['higher','lower'].includes(effort)?{kind:'effort',relative:effort,name}:rpe>=1&&rpe<=10?{kind:'effort',rpe,name}:null;}
-  if(!name&&/^(?:i )?repeat (?:(?:this|the|last|my current) week|week \d{1,2})$/i.test(plain))return {kind:'repeat-week',program:true};
-  m=plain.match(/^(?:i )?(?:miss(?:ed)?|skip(?:ped)?) (monday|tuesday|wednesday|thursday|friday|saturday|sunday|(?:a|my|the) (?:workout|session))(?:'s (?:workout|session))?$/i);
-  if(m&&!name)return {kind:'missed-session',program:true,when:m[1].toLowerCase()};
+  if(!name&&/^(?:i )?repeat (?:(?:this|the|last|my current) week|week \d{1,2})$/i.test(plain))return {kind:'repeat-week',program:true,previousWeek:/last week/i.test(plain),requestedWeek:plain.match(/week (\d{1,2})/i)?.[1]||null};
+  m=plain.match(/^(?:i )?(?:miss(?:ed)?|skip(?:ped)?) (monday|tuesday|wednesday|thursday|friday|saturday|sunday|today|tomorrow|yesterday|\d{4}-\d{2}-\d{2}|(?:a|my|the) (?:workout|session))(?:'s (?:workout|session))?$/i);
+  if(m&&!name)return {kind:'missed-session',program:true,when:/^(?:a|my|the) /i.test(m[1])?null:m[1].toLowerCase()};
+  return null;
+ }
+ // Actual user reports are conversation context, never a Calendar outcome.
+ // Narrow phrasing keeps health reports, action commands and unrelated queries
+ // in their existing routes. Resolve follow-ups from user turns only.
+ const dayRef='(?:(?:(?:last|next) )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|today|yesterday|tomorrow|\\d{4}-\\d{2}-\\d{2})';
+ const suffix="(?:'s (?:workout|session))?";
+ function continuityRequest(q,prior){
+  const plain=q.replace(/[?!.]+$/,'').trim().toLowerCase(),before=prior?.scenario?.program?prior.scenario:null;
+  const follow=/^(?:should|can|could) i (?:make (?:it|that|the workout|the session) up|make up (?:the missed workout|the missed session)|skip it|omit it)$/i;
+  const repeat=/^(?:should|can|could) i repeat (?:this|the|last|my current) week$/i;
+  const move=plain.match(new RegExp('^(?:should|can|could) i (?:(?:move|push) (?:it|that|the workout|the missed workout|the session) to|make it up) ('+dayRef+')$','i'));
+  const named=plain.match(/^(?:actually[, ]+)?i meant (.{1,160})$/i);
+  if(before?.kind==='missed-session'&&before.when&&named)return {...before,sessionName:named[1]};
+  if(before&&move)return {...before,moveTo:move[1],kind:'missed-session'};
+  if(follow.test(plain))return {...before,moveTo:null,kind:'missed-session',program:true,hypothetical:before?.hypothetical??false};
+  if(repeat.test(plain))return {...before,kind:'repeat-week',program:true,hypothetical:before?.hypothetical??false,previousWeek:/last week/.test(plain)||!!before?.previousWeek};
+  let m=plain.match(new RegExp('^i (?:missed|skipped) ('+dayRef+')'+suffix+'(?:[,.; ]+(?:what should i do|should i make it up|should i repeat (?:this|the) week))?$','i'));
+  if(!m)m=plain.match(new RegExp('^i (?:missed|skipped) (?:a|my|the) (?:workout|session) ('+dayRef+')(?:[,.; ]+(?:what should i do|should i make it up|should i repeat (?:this|the) week))?$','i'));
+  if(m)return {kind:/repeat /.test(plain)?'repeat-week':'missed-session',program:true,when:m[1],hypothetical:false};
+  m=plain.match(/^i (?:missed|skipped) (?:a|my|the) (?:workout|session)(?:[,.; ]+(?:what should i do|should i make it up))?$/i);
+  if(m)return {kind:'missed-session',program:true,hypothetical:false};
+  if(/^i missed (?:last week|a week of training)(?:[,.; ]+what should i do)?$/i.test(plain))return {kind:'repeat-week',program:true,previousWeek:true,hypothetical:false};
+  m=plain.match(/^(?:i (?:can only|only can|can) train|i only have) (one|two|three|four|five|six|seven|[1-7]) days? (?:this week|left this week)(?:[,.; ]+what should i do)?$/i);
+  if(m)return {kind:'short-week',program:true,capacity:words[m[1]]??Number(m[1]),capacityRemaining:/left this week/.test(plain),hypothetical:false};
+  if(before?.kind==='missed-session'&&!before.when&&new RegExp('^'+dayRef+suffix+'$','i').test(plain))return {...before,when:plain.replace(/'s (?:workout|session)$/i,'')};
   return null;
  }
  function turn(q,prior,identify){
@@ -100,7 +127,9 @@
   const h=historyRequest(q);
   if(h)return {...h,progress:null};
   const scenario=hypothetical(q);
-  if(scenario)return {name:scenario.program?null:scenario.name||prior?.name||null,today:false,scenario,progress:null};
+  if(scenario)return {name:scenario.program?null:scenario.name||prior?.name||null,today:false,scenario:scenario.program?{...scenario,hypothetical:true}:scenario,progress:null};
+  const continuity=continuityRequest(q,prior);
+  if(continuity)return {name:null,today:false,scenario:continuity,progress:null};
   const p=suggestion(q);
   if(p){
    if(p.name)return {name:p.name,today:false,progress:p};
@@ -146,9 +175,52 @@
   const response=(text,evidence=[],movement=null,followUps=[])=>({text,source:'Offline Coach · saved training conversation',readOnly:true,evidence,intent:{topic:'training-conversation',movement},followUps});
   if(entry.scenario?.program){
    const s=entry.scenario;
-   const why=entry.explain?'Why: ':'Hypothetical only: ';
-   const detail=entry.explain?(s.kind==='repeat-week'?'A reviewed plan arranges training stress and recovery across weeks. Repeating one week shifts the sequence and may remove a planned reduction in fatigue before a meet; actual completed work and the phase determine whether it is appropriate.':'The planned spacing between demanding sessions matters. Compressing missed volume into the remaining days can reduce recovery, so first establish the missed session and the next priority instead of automatically adding work.'):s.kind==='repeat-week'?'Repeating a week may make sense when the intended work was not completed or effort exceeded the target; it can be inappropriate during a planned taper or with a fixed meet date. Check the reviewed program phase, actual completed work and recovery before deciding. Do not automatically repeat the week.':'If you missed '+s.when+', do not automatically make up all of its sets or combine heavy sessions. Check which session or lift was planned, the remaining days, recovery, and whether a meet date fixes the timeline. Review moving or omitting the session in your plan before making a change.';
-   return response(why+detail+' I have not assumed this happened. No workout or program changed.',[],null,['Review my program','What if I repeat the week?']);
+   let report,phase=null,ambiguous=false;
+   try{
+    report=Continuity.conversation(state,{asOf,when:s.when,hypothetical:s.hypothetical,moveTo:s.moveTo,previousWeek:s.previousWeek,weekStartsOn:WeekStart?.get?.()??0});
+    const selected=Lifecycle?.select?.(state,asOf);
+    ambiguous=selected?.status==='ambiguous';
+    if(selected?.selection==='active'){
+     const p=selected.program,progress=Lifecycle.progress(p,asOf);
+     phase={name:p.name,phase:progress.phaseLabel,week:progress.week,protected:p.kind==='meet-cycle'||['deload','peaking','taper'].includes(progress.phase),eventDate:p.eventDate||null};
+    }
+   }catch{return response('I could not validate your Calendar or program. Review the saved sessions before changing training. No workout or program changed.');}
+   const lead=entry.explain?'Why: ':s.hypothetical?'Hypothetical only: ':'Training continuity: ';
+   const row=r=>r.date+' · '+r.name+' ('+(r.state==='completed'?'linked workout saved':r.state==='unconfirmed'?'outcome unconfirmed':r.state)+', '+r.roleLabel+')';
+   const c=report.counts;
+   const selectedMatches=s.sessionName?report.matches.filter(r=>normalize(r.name)===normalize(s.sessionName)):report.matches;
+   const matches=selectedMatches.length?selectedMatches:report.matches;
+   const week='Training week '+report.from+' to '+report.to+': '+c.completed+' linked workout(s), '+c.skipped+' explicitly skipped, '+c.unconfirmed+' unconfirmed, '+c.scheduled+' scheduled'+(c.cancelled?', '+c.cancelled+' cancelled':'')+'. A linked workout may be partial; unconfirmed is not missed.';
+   const caution=phase?.protected?' '+phase.name+' is in '+phase.phase+' (week '+phase.week+')'+(phase.eventDate?', event '+phase.eventDate:'')+'. Keep the fixed event timeline or planned fatigue reduction intact; review the program before moving or repeating work.':ambiguous?' More than one reviewed program is active; choose the correct program before changing training.':phase?' '+phase.name+' · '+phase.phase+' · week '+phase.week+'. Review the planned phase before changing targets.':' No single current reviewed program is established; do not assume its phase.';
+   let detail='';
+   if(s.kind==='short-week'){
+    detail=week+' You reported '+s.capacity+' training day(s) '+(s.capacityRemaining?'remaining':'available this week')+'. Calendar has '+report.remainingDays+' remaining scheduled day(s)'+(report.remaining.length?': '+report.remaining.map(row).join('; '):'')+'. ';
+    detail+=s.capacityRemaining&&report.remainingDays>s.capacity?'There are more planned days than you have time for. ':'Confirm which dates you can train and whether that count includes days already trained. ';
+    detail+='Keep the highest-priority reviewed sessions where spacing permits, and review omitting lower-priority work instead of stacking missed sets or doubling demanding sessions.';
+   }else if(s.kind==='repeat-week'){
+    detail=(s.requestedWeek?'You asked about program week '+s.requestedWeek+'. The Calendar summary below is not necessarily that program week; confirm the exact program and dates. ':'')+week+' Repeating a week may make sense when the intended work was not completed or effort exceeded the target, but do not repeat automatically. Check actual completed work, recovery, and the next phase. A repeated week shifts the training sequence.';
+   }else{
+    if(report.date&&matches.length===1&&(!s.sessionName||selectedMatches.length)){
+     const r=matches[0];detail='Calendar on '+report.date+': '+row(r)+(r.exercises.length?' · planned '+r.exercises.join(', '):'')+'. ';
+     if(r.state==='completed')detail+='A linked workout already exists. Review actual sets; do not mark it missed or duplicate it.';
+     else if(r.state==='skipped'||r.state==='cancelled')detail+='This outcome is already recorded; do not create another entry.';
+     else if(r.state==='unconfirmed')detail+='The past session has no linked saved workout. If you actually trained, log only what you completed; if you did not, review marking it explicitly skipped or rescheduling in Calendar.';
+     else detail+='This is still planned; it is not a missed session. Review moving or omitting it only if needed.';
+    }else if(report.date&&report.matches.length)detail=(s.sessionName&&!selectedMatches.length?'That exact name does not match a Calendar session on ':'More than one Calendar session falls on ')+report.date+': '+report.matches.slice(0,4).map(row).join('; ')+'. Which session did you mean? Do not assume all were missed.';
+    else if(report.date)detail='No saved Calendar session matches '+report.date+'. Was this a different date or an unscheduled workout? I cannot identify the planned work.';
+    else detail='Which date or session did you mean?'+(report.recentUnconfirmed.length?' Recent unresolved Calendar sessions: '+report.recentUnconfirmed.map(row).join('; ')+'.':' No recent unconfirmed sessions in Calendar.')+' Do not count them as missed without confirmation.';
+    if(report.next.length)detail+=' Next planned: '+report.next.map(row).join('; ')+'.';
+    if(s.moveTo&&report.destination){
+     if(report.destination<asOf)detail+=' '+report.destination+' is a past date. Review the correct date instead.';
+     else if(report.conflicts.length)detail+=' '+report.destination+' already has '+report.conflicts.map(row).join('; ')+'. Do not stack the sessions; review a different date or omit the missed work.';
+     else detail+=' '+report.destination+' has no matching Calendar entry, but that does not establish availability or recovery. Review spacing and the program before moving the workout.';
+    }
+    detail+=' Do not automatically make up all sets or combine heavy sessions.';
+   }
+   if(entry.explain)detail+=' The reason is that recovering between demanding sessions matters more than squeezing every missed set into the week; saved outcomes and the reviewed program determine the next decision.';
+   const context=report.matches.length||report.recentUnconfirmed.length||report.next.length||phase||Object.values(c).some(Boolean)?[{...report,phase,ambiguous,hypothetical:!!s.hypothetical}]:[];
+   const guidance=selectedMatches.length===1&&selectedMatches[0].state==='completed'?' Open Train → Workout history and review the linked workout.':' Open Calendar → select an unresolved or planned session → Change / reschedule to review a date or skipped outcome.';
+   return response(lead+detail+caution+guidance+' '+(s.hypothetical?'I have not assumed this happened. ':'Your message is not a saved outcome. ')+'No workout or program changed.',context,null,['Why?','Should I make it up?','Should I repeat this week?']);
   }
   if(!entry.name){
    // Time-specific load proposals need a lift, not a guessed context. Leave
