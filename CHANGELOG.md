@@ -1,3 +1,7 @@
+# v7.27.0 — Remember reviewed screenshot exercise names
+
+See [7.27.0](docs/releases-v7.27.md) for behavior and validation.
+
 # v7.26.0 — Simpler onboarding and direct spreadsheet grid import
 
 See [7.26.0](docs/releases-v7.26.md) for behavior and validation.

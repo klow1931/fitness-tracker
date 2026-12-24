@@ -651,3 +651,58 @@ test('photo-free future grid uses existing plan review and cancel leaves trainin
  await expect(program.getByRole('button',{name:'Save reviewed program'})).toBeDisabled();
  expect(await counts(page)).toEqual([0,0,0]);
 });
+
+test('optional remembered photo names survive reload as review-only suggestions and can be forgotten',async({page})=>{
+ // Includes three full app launches and multiple screenshot previews.
+ test.setTimeout(120000);
+ const mock=async()=>page.evaluate(()=>{
+  const rows=[['Day','Lift','Rep Scheme','Starting Weight','Week 1','Week 2'],
+    ['1','Rear Nelt Flu','1x10','','30x10','']];
+  Object.defineProperty(rows[1],'liftBounds',{value:{left:30,top:30,right:150,bottom:68}});
+  window.LoadnoteScreenshotImport.readGrid=()=>rows;
+  window.Tesseract={createWorker:async()=>({setParameters:async()=>{},recognize:async()=>({data:{blocks:[{}]}}),terminate:async()=>{}})};
+ });
+ const start=async()=>{
+  await mock();
+  await page.getByRole('button',{name:/Bring my program/}).click();
+  const d=await open(page);
+  await d.getByLabel('Screenshot layout').selectOption('grid');
+  await d.getByLabel('Choose screenshot').setInputFiles(await screenshot(page,['Day 1','Rear Delt Fly']));
+  await expect(d.getByRole('status')).toContainText('Grid ready');
+  await d.getByLabel('Training weekdays in Day order').fill('Mon');
+  await d.getByLabel('Default load unit').selectOption('lb');
+  await d.getByRole('button',{name:'Preview spreadsheet'}).click();
+  return d;
+ };
+ let d=await start();
+ const remember=()=>d.getByLabel('Remember this corrected name on this device');
+ await expect(remember()).not.toBeChecked();
+ await remember().check();
+ await d.getByRole('button',{name:'Use Rear Delt Fly',exact:true}).click();
+ await d.getByRole('button',{name:'Undo last name review (1 row)'}).click();
+ await expect(remember()).not.toBeChecked();
+ await remember().check();
+ await d.getByRole('button',{name:'Use Rear Delt Fly',exact:true}).click();
+ await d.getByRole('button',{name:'Cancel',exact:true}).click();
+ expect(await page.evaluate(()=>window.LoadnoteScreenshotImport.readNameMemory(localStorage))).toEqual([]);
+ await page.reload();
+ d=await start();
+ await remember().check();
+ await d.getByRole('button',{name:'Use Rear Delt Fly',exact:true}).click();
+ await d.getByLabel(/I checked the exercises/).check();
+ await d.getByRole('button',{name:'Continue to import review'}).click();
+ expect(await page.evaluate(()=>window.LoadnoteScreenshotImport.readNameMemory(localStorage))).toEqual([{from:'Rear Nelt Flu',to:'Rear Delt Fly'}]);
+ await page.reload();
+ d=await start();
+ await expect(d.getByRole('button',{name:'Use remembered name: Rear Delt Fly'})).toBeVisible();
+ await expect(d.getByLabel('Review spreadsheet grid')).toHaveValue(/Rear Nelt Flu.*30x10/);
+ await expect(d.getByRole('button',{name:'Continue to import review'})).toBeDisabled();
+ await d.getByRole('button',{name:'Use remembered name: Rear Delt Fly'}).click();
+ await expect(d.getByLabel('Review spreadsheet grid')).toHaveValue(/Rear Delt Fly.*30x10/);
+ await expect(d.getByRole('button',{name:'Continue to import review'})).toBeDisabled();
+ await d.getByText('Remembered screenshot names · 1',{exact:true}).click();
+ await d.getByRole('button',{name:'Forget remembered name Rear Nelt Flu'}).click();
+ await expect(d.getByText('Remembered screenshot names · 0',{exact:true})).toBeVisible();
+ expect(await page.evaluate(()=>window.LoadnoteScreenshotImport.readNameMemory(localStorage))).toEqual([]);
+ expect(await counts(page)).toEqual([0,0,0]);
+});
