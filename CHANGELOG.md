@@ -1,3 +1,7 @@
+# v7.28.0 — Calendar-aware missed training and continuity
+
+See [7.28.0](docs/releases-v7.28.md) for behavior and validation.
+
 # v7.27.0 — Remember reviewed screenshot exercise names
 
 See [7.27.0](docs/releases-v7.27.md) for behavior and validation.

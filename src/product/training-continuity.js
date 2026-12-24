@@ -48,5 +48,41 @@
      unresolvedOverdue,next:upcoming[0]||null,upcomingCount:upcoming.length,
      notice:'Past scheduled sessions without a linked workout stay unresolved until the athlete marks them skipped, cancelled, rescheduled, or logs the session. Loadnote does not silently count them as missed.'};
  }
- return {inspect,evidence,scheduleMeta};
+ // Read-only Calendar context for a conversation about missed training. Use
+ // the visible training-week preference without rewriting program dates.
+ const days=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+ const move=(iso,n)=>{const d=new Date(iso+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
+ const weekday=iso=>(new Date(iso+'T12:00:00Z').getUTCDay()+6)%7;
+ function referenceDate(asOf,when,{hypothetical=false,after=false}={}){
+   if(!Schedule.date(asOf))return null;
+   if(Schedule.date(when))return when;
+   if(when==='today')return asOf;
+   if(when==='yesterday')return move(asOf,-1);
+   if(when==='tomorrow')return move(asOf,1);
+   const modifier=typeof when==='string'?when.match(/^(last|next) (.+)$/):null;
+   const index=days.findIndex(d=>d.toLowerCase()===(modifier?.[2]||when));
+   if(index<0)return null;
+   const delta=(index-weekday(asOf)+7)%7;
+   return move(asOf,modifier?.[1]==='last'?(delta?delta-7:-7):modifier?.[1]==='next'?(delta||7):hypothetical||after?delta:delta?delta-7:0);
+ }
+ function conversation(state,{asOf,when=null,hypothetical=false,moveTo=null,weekStartsOn=0,previousWeek=false}={}){
+   if(!Schedule.date(asOf))throw Error('Choose a valid continuity date');
+   if(!Number.isInteger(weekStartsOn)||weekStartsOn<0||weekStartsOn>6)weekStartsOn=0;
+   const from=move(asOf,-((weekday(asOf)-weekStartsOn+7)%7)-(previousWeek?7:0)),to=move(from,6);
+   const rows=Schedule.rows(state?.scheduledSessions||[],state?.workouts||[],{asOf});
+   const summarize=s=>({id:s.id,date:s.date,name:s.name,state:s.state,role:s.role,roleLabel:Intent.SESSION_ROLES[s.role]||'Not specified',
+    exercises:(s.prescription?.plannedExercises||[]).slice(0,3).map(e=>e.name),workoutCount:s.workoutIds.length});
+   const date=referenceDate(asOf,when,{hypothetical}),destination=referenceDate(asOf,moveTo,{after:true});
+   const week=rows.filter(s=>s.date>=from&&s.date<=to),counts={completed:0,skipped:0,cancelled:0,unconfirmed:0,scheduled:0};
+   for(const row of week)counts[row.state]++;
+   const upcoming=rows.filter(s=>s.state==='scheduled'&&s.date>=asOf&&s.date!==date);
+   const remaining=week.filter(s=>s.state==='scheduled'&&s.date>=asOf);
+   return {asOf,from,to,weekStartsOn,previousWeek,counts,date,destination,
+    matches:date?rows.filter(s=>s.date===date).map(summarize):[],
+    recentUnconfirmed:rows.filter(s=>s.state==='unconfirmed'&&s.date>=move(asOf,-14)).slice(-3).map(summarize),
+    next:upcoming.slice(0,3).map(summarize),
+    remainingDays:new Set(remaining.map(s=>s.date)).size,remaining:remaining.slice(0,4).map(summarize),
+    conflicts:destination?rows.filter(s=>s.date===destination&&['scheduled','completed','unconfirmed'].includes(s.state)).map(summarize):[]};
+ }
+ return {inspect,evidence,scheduleMeta,conversation,referenceDate};
 });
