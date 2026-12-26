@@ -1,3 +1,7 @@
+# v7.29.0 — Safer spreadsheet correction review
+
+See [7.29.0](docs/releases-v7.29.md) for behavior and validation.
+
 # v7.28.0 — Calendar-aware missed training and continuity
 
 See [7.28.0](docs/releases-v7.28.md) for behavior and validation.

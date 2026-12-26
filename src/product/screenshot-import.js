@@ -221,9 +221,10 @@
   }
   return fragments.join(', ');
  }
- // Commit edits against the exact source cell, atomically across the grid.
- // A stale or incompatible correction cannot overwrite another edit.
- function applyGridCorrections(value,changes){
+ // Corrections refer to coordinates in a particular reviewed grid, not just
+ // a matching cell value. Equal weights can belong to different lifts/weeks.
+ function applyGridCorrections(value,changes,reviewedValue){
+  if(typeof reviewedValue!=='string'||String(value)!==reviewedValue)throw Error('The reviewed grid changed. Restore it or discard the unapplied corrections and preview again.');
   const lines=String(value).split('\n'),cells=new Map();
   for(const change of changes){
    const {line,column,original,kind,replacement,index}=change;
