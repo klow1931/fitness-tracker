@@ -11,7 +11,7 @@ test('three paths, beginner-first Simple view and reversible Full view preserve 
  await expect(page.locator('[data-beginner-entry]')).toHaveCount(3);
  await expect(page.locator('[data-beginner-entry=log]')).toContainText('Log your first workout');
  await page.locator('#beginner-simple-choice').check();await page.locator('[data-beginner-entry=log]').click();
- await expect(page.locator('#workout-log-card')).toBeVisible();await expect(page.locator('#beginner-workout-guide')).toBeInViewport();
+ await expect(page.locator('#workout-log-card')).toBeVisible();await expect(page.locator('#beginner-workout-guide')).toBeVisible();await expect(page.locator('#beginner-workout-guide')).not.toHaveAttribute('open');
  await expect(page.locator('body')).toHaveClass(/loadnote-simple-view/);
  await page.reload();await expect(page.locator('.ex-name')).toHaveCount(1);
  await expect(page.locator('#onboarding-card')).toBeHidden();await expect(page.locator('#home-details')).toBeHidden();

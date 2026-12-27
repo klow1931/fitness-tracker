@@ -1228,3 +1228,61 @@ body.loadnote-simple-view #today-training .today-training-actions>.btn-secondary
 /* Program setup keeps entry units and actual equipment beside their controls. */
 .designer-unit-choice{display:block;margin:12px 0}.designer-unit-choice select,.designer-equipment button{min-height:44px}.designer-equipment fieldset label{display:flex;align-items:center;gap:10px;min-height:44px}.designer-equipment input{min-width:22px;min-height:22px}.designer-equipment summary{min-height:44px;display:flex;align-items:center}
 @media(max-width:640px){#phase-dialog input[type=number],#phase-dialog select{font-size:max(16px,1rem);min-height:44px}}
+
+/* v7.36 — first set comes before optional help. Keep the original
+   logging inputs and all execution/review handlers; only layout changes. */
+@media(max-width:640px){
+ body.loadnote-guided-training #workout-log-card{padding:.8rem}
+ body.loadnote-guided-training #workout-log-card #first-workout-units{
+  margin:.25rem 0 .55rem;padding:.35rem .5rem;gap:.35rem .6rem
+ }
+ body.loadnote-guided-training #first-workout-units small{font-size:.78rem;line-height:1.3}
+ body.loadnote-guided-training #workout-log-card #logger-summary{margin-bottom:.35rem}
+ body.loadnote-guided-training #logger-summary+p{margin-bottom:.45rem;line-height:1.35}
+ body.loadnote-guided-training #exercise-rows>div{padding:.65rem}
+ body.loadnote-guided-training #exercise-rows .exercise-flow-bar{margin-bottom:.25rem}
+ body.loadnote-guided-training #workout-log-card .beginner-exercise-options{margin:0}
+ body.loadnote-guided-training #workout-log-card .quick-complete-guided{width:100%}
+ body.loadnote-guided-training #workout-log-card .quick-set-entry{padding-top:.25rem;gap:.25rem}
+ body.loadnote-guided-training #workout-log-card .beginner-effort-options>summary{font-size:.8rem}
+ body.loadnote-guided-training #workout-log-card .logger-set :is(.set-reps,.set-duration,.set-weight,.set-rpe){padding:.45rem .5rem}
+}
+/* On a typical phone, three entry fields occupy one row. Keep the existing
+   spacious stacked layout for narrow screens or enlarged root text. */
+@media(min-width:24em) and (max-width:600px){
+ body.loadnote-guided-training #workout-log-card .logger-set{
+  grid-template-columns:minmax(0,1fr) minmax(0,1.25fr) minmax(0,1fr);
+  gap:.3rem
+ }
+ body.loadnote-guided-training #workout-log-card .logger-set .beginner-set-label{grid-column:1/-1;grid-row:1;margin:0}
+ body.loadnote-guided-training #workout-log-card .logger-set :is(.set-reps,.set-duration){grid-column:1;grid-row:2}
+ body.loadnote-guided-training #workout-log-card .logger-set .set-weight{grid-column:2;grid-row:2}
+ body.loadnote-guided-training #workout-log-card .logger-set .set-rpe{grid-column:3;grid-row:2}
+ body.loadnote-guided-training #workout-log-card .logger-set .set-number{grid-column:1;grid-row:3}
+ body.loadnote-guided-training #workout-log-card .logger-set .set-done-check{grid-column:2;grid-row:3;justify-self:start}
+ body.loadnote-guided-training #workout-log-card .logger-set [data-workout-action="remove-set"]{grid-column:3;grid-row:3;justify-self:end}
+ body.loadnote-guided-training #workout-log-card .logger-set .quick-set-entry{grid-column:1/-1}
+ body.loadnote-guided-training.training-execution-active:not(.training-execution-options-open) #workout-log-card .logger-set [data-workout-action="remove-set"]{display:none}
+}
+
+@media(max-width:640px){
+ /* The flow bar immediately below already names the current exercise. Do
+    not sacrifice target/previous history, a scheduled Why, or rest/Undo. */
+ body.loadnote-guided-training #training-cockpit .training-cockpit-current:not(:has(.training-cockpit-comparison>div,[data-cockpit-why])){display:none}
+ body.loadnote-guided-training #training-cockpit .training-cockpit-top{gap:.3rem}
+}
+@media(max-width:383px){
+ /* Override the legacy compact grid, which placed reps and load in the
+    same row on the smallest phones. Each input has its own full-width lane. */
+ body.loadnote-guided-training #workout-log-card .logger-set{
+  grid-template-columns:22px minmax(0,1fr) 44px
+ }
+ body.loadnote-guided-training #workout-log-card .logger-set .beginner-set-label{grid-column:1/-1;grid-row:1}
+ body.loadnote-guided-training #workout-log-card .logger-set .set-number{grid-column:1;grid-row:2}
+ body.loadnote-guided-training #workout-log-card .logger-set .set-done-check{grid-column:1;grid-row:3}
+ body.loadnote-guided-training #workout-log-card .logger-set :is(.set-reps,.set-duration){grid-column:2;grid-row:2}
+ body.loadnote-guided-training #workout-log-card .logger-set .set-weight{grid-column:2;grid-row:3}
+ body.loadnote-guided-training #workout-log-card .logger-set .set-rpe{grid-column:2;grid-row:4}
+ body.loadnote-guided-training #workout-log-card .logger-set [data-workout-action="remove-set"]{grid-column:3;grid-row:2/5}
+ body.loadnote-guided-training #workout-log-card .logger-set .quick-set-entry{grid-column:1/-1;grid-row:auto}
+}

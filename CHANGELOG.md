@@ -1,3 +1,7 @@
+# v7.36.0 — First-set mobile workout logging
+
+See [7.36.0](docs/releases-v7.36.md) for behavior and validation.
+
 # v7.35.0 — Clearer training import navigation
 
 See [7.35.0](docs/releases-v7.35.md) for behavior and validation.

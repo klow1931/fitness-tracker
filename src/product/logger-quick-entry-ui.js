@@ -36,25 +36,25 @@
  }
  function setState(set,active){
   set.classList.toggle('logger-active-set',active);
-  const host=bar(set);host.hidden=!(active&&H().entered(snapshot(set)));
   const guided=!!window.LoadnoteBeginnerUI?.early?.().guided;
+  const host=bar(set);host.hidden=!(active&&(guided||H().entered(snapshot(set))));
   const effort=host.querySelector('.beginner-effort-options');
   if(effort.dataset.guided!==String(guided)){effort.dataset.guided=String(guided);effort.open=!guided;}
   let heading=set.querySelector('.beginner-set-label');
   if(!heading){heading=document.createElement('p');heading.className='beginner-set-label';set.prepend(heading);}
-  const units=(set.querySelector('.set-duration')?'Seconds':'Reps')+' × weight ('+unitLabel()+') · effort optional';if(heading.textContent!==units)heading.textContent=units;
+  const units=(set.querySelector('.set-duration')?'Seconds':'Reps')+' · Weight ('+unitLabel()+') · RPE optional';if(heading.textContent!==units)heading.textContent=units;
   const needsLoad=set.querySelector('.set-weight')?.value.trim()==='';
   const label=host.querySelector('.quick-set-label');
   const nextLabel=needsLoad?'Enter load (0 for bodyweight) to log':'Log set · tap RPE';
   // Avoid redundant DOM writes: the logger observes these rows for changes.
   if(label&&label.textContent!==nextLabel)label.textContent=nextLabel;
-  host.querySelectorAll('[data-quick-rpe],[data-quick-done],[data-quick-complete]').forEach(button=>{if(button.disabled!==needsLoad)button.disabled=needsLoad;});
+  host.querySelectorAll('[data-quick-rpe],[data-quick-done],[data-quick-complete]').forEach(button=>{const disabled=needsLoad||(guided&&!H().entered(snapshot(set)));if(button.disabled!==disabled)button.disabled=disabled;});
  }
  function rows(){return [...document.querySelectorAll('#exercise-rows .sets-container > div')];}
  function activeSet(){
   const all=rows(),eligible=all.filter(s=>H().entered(snapshot(s))&&!s.querySelector('.set-done-check')?.checked);
   if(focusedSet?.isConnected&&!focusedSet.querySelector('.set-done-check')?.checked)return focusedSet;
-  return eligible[0]||null;
+  return eligible[0]||(window.LoadnoteBeginnerUI?.early?.().guided?all.find(s=>!s.querySelector('.set-done-check')?.checked):null)||null;
  }
  function refresh(){
   if(!window.LoadnoteLoggerQuickEntry)return;const active=activeSet();

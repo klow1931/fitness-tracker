@@ -2,7 +2,7 @@
 (function(){
  'use strict';
  const model=window.LoadnoteBeginnerExperience;
- let preference=model.normalize(),loaded=false,viewIsExplicit=false,guideAnchor=null;
+ let preference=model.normalize(),loaded=false,viewIsExplicit=false,guideAnchor=null,fastOptionsAnchor=null;
  let freshWeb=false,firstWorkoutSession=false;
  function load(){if(!loaded){try{preference=model.read(localStorage);}catch{}loaded=true;}return preference;}
  function initialize(state){
@@ -126,15 +126,22 @@
   const host=document.getElementById('beginner-workout-guide');if(!host)return;
   if(!guideAnchor){guideAnchor=document.createComment('Workout guide position');host.before(guideAnchor);}
   const rows=document.getElementById('exercise-rows');
-  if(early().guided&&document.body.classList.contains('training-execution-active')&&rows){if(rows.nextElementSibling!==host)rows.after(host);}
+  if(early().guided&&rows){if(rows.nextElementSibling!==host)rows.after(host);}
   else if(guideAnchor.nextSibling!==host)guideAnchor.after(host);
+  // The setup disclosure remains reachable without preceding the set entry.
+  const fastOptions=document.getElementById('train-fast-options');
+  if(fastOptions){
+   if(!fastOptionsAnchor){fastOptionsAnchor=document.createComment('Workout options position');fastOptions.before(fastOptionsAnchor);}
+   if(early().guided&&rows){if(host.nextElementSibling!==fastOptions)host.after(fastOptions);}
+   else if(fastOptionsAnchor.nextSibling!==fastOptions)fastOptionsAnchor.after(fastOptions);
+  }
   const p=load(),editing=typeof workoutEdit!=='undefined'&&!!workoutEdit;
   const workouts=typeof data!=='undefined'?(data.workouts||[]):[];
   const units=document.getElementById('first-workout-units');
   if(units)units.hidden=!firstWorkoutSession||editing||workouts.length>0||p.entry!=='log';
   host.hidden=p.guide!=='active'||editing||(workouts.length>0&&p.entry===null);
   const obs=observations(),index=model.guideStage(obs);
-  const compact=document.body.classList.contains('training-execution-active')&&!obs.reviewOpen;
+  const compact=early().guided||document.body.classList.contains('training-execution-active')&&!obs.reviewOpen;
   if(host.dataset.compact!==String(compact)){host.open=!compact;host.dataset.compact=String(compact);}
   const reviewTip=document.getElementById('beginner-review-tip');
   if(reviewTip)reviewTip.hidden=host.hidden||!obs.reviewOpen;
