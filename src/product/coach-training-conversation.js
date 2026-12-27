@@ -37,6 +37,8 @@
   const plain=q.replace(/[?!.]+$/,'').trim();
   let m=plain.match(/^(?:what|how much) (?:did i|have i) (?:log(?:ged)? (?:for )?|lift(?:ed)? (?:for )?)?(.+?) (today|last time|in my last (?:workout|session))$/i);
   if(m)return {name:m[1],today:m[2].toLowerCase()==='today',direct:true};
+  m=plain.match(/^how did (?:my )?(.+?) go (today|last time)$/i);
+  if(m)return {name:m[1],today:m[2].toLowerCase()==='today',direct:true};
   m=plain.match(/^what (?:was|were) my (?:last|latest|most recent) (.+?) (?:workout|session|sets?|performance)$/i)||
     plain.match(/^(?:show|review|tell me about) (?:me )?(?:my )?(.+?) (?:history|last (?:workout|session))$/i);
   if(m)return {name:m[1],today:false};
@@ -76,17 +78,24 @@
   plain=plain.replace(/^what if\s+/i,'').replace(/\s+(?:instead|next time|next session)$/i,'');
   const named=plain.match(/\s+(?:on|for) (?:my )?(.+)$/i);
   let name;
-  if(named){name=named[1];plain=plain.slice(0,named.index);}
+  if(named&&!/^(?:the |my )?(?:last|final) set$/i.test(named[1])){name=named[1];plain=plain.slice(0,named.index);}
   const count='(\\d+|one|two|three|four|five|six|seven|eight|nine|ten)';
   let m=plain.match(new RegExp('^(?:i )?(?:only )?(?:got|get|hit|complete(?:d)?|manage(?:d)?|do|did) (?:only )?'+count+' reps?$','i'));
   if(m){const reps=words[m[1].toLowerCase()]??Number(m[1]);return reps>=1&&reps<=100?{kind:'reps',reps,name}:null;}
   if(/^(?:i )?(?:miss(?:ed)?|fail(?:ed)?) (?:a|one|the|my|another) rep$/i.test(plain))return {kind:'missed-rep',name};
-  m=plain.match(/^(?:my |the )?rpe (?:is|was|were|gets|goes) (?:an? )?(\d+(?:\.\d+)?|higher|lower)(?: than (?:planned|expected|last time))?$/i)||
-    plain.match(/^(?:i )?(?:hit|got|get) (?:an? )?rpe (\d+(?:\.\d+)?)$/i);
-  if(m){const effort=m[1].toLowerCase();const rpe=Number(effort);return ['higher','lower'].includes(effort)?{kind:'effort',relative:effort,name}:rpe>=1&&rpe<=10?{kind:'effort',rpe,name}:null;}
+  const lastSet=/\b(?:my |the )?(?:last|final) set\b/i.test(plain);
+  const effortPlain=plain.replace(/\s+(?:on|for) (?:my |the )?(?:last|final) set$/i,'');
+  m=effortPlain.match(/^(?:my |the )?rpe (?:is|was|were|gets|goes) (?:an? )?(\d+(?:\.\d+)?|higher|lower)(?: than (?:planned|expected|last time))?$/i)||
+    effortPlain.match(/^(?:i )?(?:hit|got|get) (?:an? )?rpe (\d+(?:\.\d+)?)$/i)||
+    effortPlain.match(/^(?:my |the )?(?:last|final) set (?:is|was|were|ends up at|hits) (?:an? )?rpe (\d+(?:\.\d+)?)$/i);
+  if(m){const effort=m[1].toLowerCase();const rpe=Number(effort);return ['higher','lower'].includes(effort)?{kind:'effort',relative:effort,name,lastSet}:rpe>=1&&rpe<=10?{kind:'effort',rpe,name,lastSet}:null;}
   if(!name&&/^(?:i )?repeat (?:(?:this|the|last|my current) week|week \d{1,2})$/i.test(plain))return {kind:'repeat-week',program:true,previousWeek:/last week/i.test(plain),requestedWeek:plain.match(/week (\d{1,2})/i)?.[1]||null};
   m=plain.match(/^(?:i )?(?:miss(?:ed)?|skip(?:ped)?) (monday|tuesday|wednesday|thursday|friday|saturday|sunday|today|tomorrow|yesterday|\d{4}-\d{2}-\d{2}|(?:a|my|the) (?:workout|session))(?:'s (?:workout|session))?$/i);
   if(m&&!name)return {kind:'missed-session',program:true,when:/^(?:a|my|the) /i.test(m[1])?null:m[1].toLowerCase()};
+  if(!name){
+   const namedSession=plain.match(new RegExp('^(?:i )?(?:miss(?:ed)?|skip(?:ped)?) (?:my |the )?(.{1,100}?) (?:workout|session|day) ('+dayRef+')$','i'));
+   if(namedSession&&!/^(?:a|my|the)$/.test(namedSession[1]))return {kind:'missed-session',program:true,when:namedSession[2].toLowerCase(),sessionHint:namedSession[1]};
+  }
   return null;
  }
  // Actual user reports are conversation context, never a Calendar outcome.
@@ -95,15 +104,27 @@
  const dayRef='(?:(?:(?:last|next) )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|today|yesterday|tomorrow|\\d{4}-\\d{2}-\\d{2})';
  const suffix="(?:'s (?:workout|session))?";
  function continuityRequest(q,prior){
-  const plain=q.replace(/[?!.]+$/,'').trim().toLowerCase(),before=prior?.scenario?.program?prior.scenario:null;
+  const plain=q.replace(/[?!.]+$/,'').trim().toLowerCase().replace(/^(?:and|so|then)\s+/,'');
+  const before=prior?.scenario?.program?prior.scenario:null,missed=before?.kind==='missed-session'?before:null;
   const follow=/^(?:should|can|could) i (?:make (?:it|that|the workout|the session) up|make up (?:the missed workout|the missed session)|skip it|omit it)$/i;
   const repeat=/^(?:should|can|could) i repeat (?:this|the|last|my current) week$/i;
-  const move=plain.match(new RegExp('^(?:should|can|could) i (?:(?:move|push) (?:it|that|the workout|the missed workout|the session) to|make it up) ('+dayRef+')$','i'));
+  const move=plain.match(new RegExp('^(?:should|can|could) i (?:(?:move|push) (?:it|that|the workout|the missed workout|the session) to|make it up|do (?:it|that|the workout|the session)) ('+dayRef+')(?: instead)?$','i'))||
+    plain.match(new RegExp('^(?:what|how) about ('+dayRef+')(?: instead)?$','i'));
   const named=plain.match(/^(?:actually[, ]+)?i meant (.{1,160})$/i);
-  if(before?.kind==='missed-session'&&before.when&&named)return {...before,sessionName:named[1]};
-  if(before&&move)return {...before,moveTo:move[1],kind:'missed-session'};
-  if(follow.test(plain))return {...before,moveTo:null,kind:'missed-session',program:true,hypothetical:before?.hypothetical??false};
+  const priority=/^(?:(?:which|what) (?:of these )?(?:workouts?|sessions?|training days?) (?:should|can) i (?:prioriti[sz]e|keep|focus on)(?: this week)?|(?:what|which) should i (?:prioriti[sz]e|keep|focus on)(?: this week)?|(?:how should i|can you help me) prioriti[sz]e (?:my )?(?:workouts?|sessions?)(?: this week)?)$/i;
+  if(missed?.when&&named)return {...missed,sessionName:named[1],sessionHint:null};
+  if(missed&&move)return {...missed,moveTo:move[1]};
+  if(priority.test(plain)&&(before||/\b(?:workouts?|sessions?|training days?|this week)\b/.test(plain))){
+   if(missed)return {...missed,moveTo:null,askPriorities:true};
+   if(before?.kind==='short-week')return {...before,askPriorities:true};
+   return {kind:'priorities',program:true,hypothetical:false};
+  }
+  if(follow.test(plain))return {...missed,moveTo:null,kind:'missed-session',program:true,hypothetical:missed?.hypothetical??false};
   if(repeat.test(plain))return {...before,kind:'repeat-week',program:true,hypothetical:before?.hypothetical??false,previousWeek:/last week/.test(plain)||!!before?.previousWeek};
+  const namedReport=plain.match(new RegExp("^(?:i (?:missed|skipped)|i (?:couldn't|could not|didn't|did not) do) (?:my |the )?(.{1,100}?) (?:workout|session|day) ("+dayRef+")(?:[,.; ]+(?:what should i do|should i make it up))?$",'i'));
+  if(namedReport&&!/^(?:a|my|the|last|next)$/.test(namedReport[1]))return {kind:'missed-session',program:true,when:namedReport[2],sessionHint:namedReport[1],hypothetical:false};
+  const noTraining=plain.match(new RegExp("^(?:i (?:couldn't|could not|didn't|did not) train) ("+dayRef+")(?:[,.; ]+what should i do)?$",'i'));
+  if(noTraining)return {kind:'missed-session',program:true,when:noTraining[1],hypothetical:false};
   let m=plain.match(new RegExp('^i (?:missed|skipped) ('+dayRef+')'+suffix+'(?:[,.; ]+(?:what should i do|should i make it up|should i repeat (?:this|the) week))?$','i'));
   if(!m)m=plain.match(new RegExp('^i (?:missed|skipped) (?:a|my|the) (?:workout|session) ('+dayRef+')(?:[,.; ]+(?:what should i do|should i make it up|should i repeat (?:this|the) week))?$','i'));
   if(m)return {kind:/repeat /.test(plain)?'repeat-week':'missed-session',program:true,when:m[1],hypothetical:false};
@@ -117,12 +138,19 @@
  }
  function turn(q,prior,identify){
   if(!q||noRoute(q))return null;
-  // Only split a history question and a recognized load/next-session question.
-  // Other compound queries continue to use the established Coach router.
-  const parts=q.split(/\?\s+(?:and\s+|also[, ]+)?|,?\s+and\s+(?=(?:what|should|can|could|would)\b)/i);
+  // Only split two recognized, compatible training requests. Other compound
+  // queries continue to use the established Coach router.
+  const parts=q.split(/\?\s+(?:and\s+|also[, ]+)?|[.!]\s+(?:and\s+)?(?=(?:what|how|should|can|could|would)\b)|,?\s+and\s+(?=(?:what|how|should|can|could|would)\b)/i);
   if(parts.length===2){
    const h=historyRequest(parts[0]),p=suggestion(parts[1]);
    if(h&&p&&!p.name)return {name:h.name,today:h.today,progress:p,compound:true};
+   const counter=h&&hypothetical(parts[1]);
+   if(h&&counter&&!counter.program&&!counter.name)return {name:h.name,today:h.today,scenario:counter,progress:null,compound:true};
+   // A second explicitly recognized Calendar question can build on the first.
+   const hypotheticalFirst=hypothetical(parts[0]);
+   const first=hypotheticalFirst?.program?{...hypotheticalFirst,hypothetical:true}:continuityRequest(parts[0],prior);
+   const second=first&&continuityRequest(parts[1],{scenario:first});
+   if(first&&second&&(second.moveTo||second.askPriorities))return {name:null,today:false,scenario:second,progress:null,compound:true};
   }
   const h=historyRequest(q);
   if(h)return {...h,progress:null};
@@ -188,39 +216,51 @@
    const lead=entry.explain?'Why: ':s.hypothetical?'Hypothetical only: ':'Training continuity: ';
    const row=r=>r.date+' · '+r.name+' ('+(r.state==='completed'?'linked workout saved':r.state==='unconfirmed'?'outcome unconfirmed':r.state)+', '+r.roleLabel+')';
    const c=report.counts;
-   const selectedMatches=s.sessionName?report.matches.filter(r=>normalize(r.name)===normalize(s.sessionName)):report.matches;
+   const hint=normalize(s.sessionHint);
+   const matchesHint=r=>[r.name,...r.exercises].some(label=>(' '+normalize(label)+' ').includes(' '+hint+' '));
+   const selectedMatches=s.sessionName?report.matches.filter(r=>normalize(r.name)===normalize(s.sessionName)):
+    hint?report.matches.filter(matchesHint):report.matches;
+   const named=!!(s.sessionName||hint);
    const matches=selectedMatches.length?selectedMatches:report.matches;
    const week='Training week '+report.from+' to '+report.to+': '+c.completed+' linked workout(s), '+c.skipped+' explicitly skipped, '+c.unconfirmed+' unconfirmed, '+c.scheduled+' scheduled'+(c.cancelled?', '+c.cancelled+' cancelled':'')+'. A linked workout may be partial; unconfirmed is not missed.';
    const caution=phase?.protected?' '+phase.name+' is in '+phase.phase+' (week '+phase.week+')'+(phase.eventDate?', event '+phase.eventDate:'')+'. Keep the fixed event timeline or planned fatigue reduction intact; review the program before moving or repeating work.':ambiguous?' More than one reviewed program is active; choose the correct program before changing training.':phase?' '+phase.name+' · '+phase.phase+' · week '+phase.week+'. Review the planned phase before changing targets.':' No single current reviewed program is established; do not assume its phase.';
    let detail='';
-   if(s.kind==='short-week'){
-    detail=week+' You reported '+s.capacity+' training day(s) '+(s.capacityRemaining?'remaining':'available this week')+'. Calendar has '+report.remainingDays+' remaining scheduled day(s)'+(report.remaining.length?': '+report.remaining.map(row).join('; '):'')+'. ';
+   const priorities=()=>report.remaining.length?
+    'Remaining planned sessions in this training week: '+report.remaining.map(row).join('; ')+'. Use the reviewed session roles and program phase to decide what is essential; confirm which dates you can train and spacing between demanding sessions. I cannot rank your readiness or prescribe a replacement from the Calendar alone.':
+    'No remaining planned sessions are visible in this training week. Which training days are available, and which reviewed program are you following?';
+   if(s.kind==='priorities'){
+    detail=week+' '+priorities();
+   }else if(s.kind==='short-week'){
+    detail=week+' You reported '+s.capacity+' training day(s) '+(s.capacityRemaining?'remaining':'available this week')+'. Calendar has '+report.remainingDays+' remaining scheduled day(s)'+(report.remaining.length&&!s.askPriorities?': '+report.remaining.map(row).join('; '):'')+'. ';
     detail+=s.capacityRemaining&&report.remainingDays>s.capacity?'There are more planned days than you have time for. ':'Confirm which dates you can train and whether that count includes days already trained. ';
     detail+='Keep the highest-priority reviewed sessions where spacing permits, and review omitting lower-priority work instead of stacking missed sets or doubling demanding sessions.';
+    if(s.askPriorities)detail+=' '+priorities();
    }else if(s.kind==='repeat-week'){
     detail=(s.requestedWeek?'You asked about program week '+s.requestedWeek+'. The Calendar summary below is not necessarily that program week; confirm the exact program and dates. ':'')+week+' Repeating a week may make sense when the intended work was not completed or effort exceeded the target, but do not repeat automatically. Check actual completed work, recovery, and the next phase. A repeated week shifts the training sequence.';
    }else{
-    if(report.date&&matches.length===1&&(!s.sessionName||selectedMatches.length)){
+    if(report.date&&matches.length===1&&(!named||selectedMatches.length)){
      const r=matches[0];detail='Calendar on '+report.date+': '+row(r)+(r.exercises.length?' · planned '+r.exercises.join(', '):'')+'. ';
      if(r.state==='completed')detail+='A linked workout already exists. Review actual sets; do not mark it missed or duplicate it.';
      else if(r.state==='skipped'||r.state==='cancelled')detail+='This outcome is already recorded; do not create another entry.';
      else if(r.state==='unconfirmed')detail+='The past session has no linked saved workout. If you actually trained, log only what you completed; if you did not, review marking it explicitly skipped or rescheduling in Calendar.';
      else detail+='This is still planned; it is not a missed session. Review moving or omitting it only if needed.';
-    }else if(report.date&&report.matches.length)detail=(s.sessionName&&!selectedMatches.length?'That exact name does not match a Calendar session on ':'More than one Calendar session falls on ')+report.date+': '+report.matches.slice(0,4).map(row).join('; ')+'. Which session did you mean? Do not assume all were missed.';
+    }else if(report.date&&report.matches.length)detail=(named&&!selectedMatches.length?(s.sessionName?'That exact name does not match a Calendar session on ':'Your named workout does not match a Calendar session on '):'More than one Calendar session falls on ')+report.date+': '+report.matches.slice(0,4).map(row).join('; ')+'. Which session did you mean? Do not assume all were missed.';
     else if(report.date)detail='No saved Calendar session matches '+report.date+'. Was this a different date or an unscheduled workout? I cannot identify the planned work.';
     else detail='Which date or session did you mean?'+(report.recentUnconfirmed.length?' Recent unresolved Calendar sessions: '+report.recentUnconfirmed.map(row).join('; ')+'.':' No recent unconfirmed sessions in Calendar.')+' Do not count them as missed without confirmation.';
     if(report.next.length)detail+=' Next planned: '+report.next.map(row).join('; ')+'.';
     if(s.moveTo&&report.destination){
+     if(!report.date||selectedMatches.length!==1)detail+=' Confirm the original session before considering a move. ';
      if(report.destination<asOf)detail+=' '+report.destination+' is a past date. Review the correct date instead.';
      else if(report.conflicts.length)detail+=' '+report.destination+' already has '+report.conflicts.map(row).join('; ')+'. Do not stack the sessions; review a different date or omit the missed work.';
      else detail+=' '+report.destination+' has no matching Calendar entry, but that does not establish availability or recovery. Review spacing and the program before moving the workout.';
     }
     detail+=' Do not automatically make up all sets or combine heavy sessions.';
+    if(s.askPriorities)detail+=' '+priorities();
    }
    if(entry.explain)detail+=' The reason is that recovering between demanding sessions matters more than squeezing every missed set into the week; saved outcomes and the reviewed program determine the next decision.';
    const context=report.matches.length||report.recentUnconfirmed.length||report.next.length||phase||Object.values(c).some(Boolean)?[{...report,phase,ambiguous,hypothetical:!!s.hypothetical}]:[];
    const guidance=selectedMatches.length===1&&selectedMatches[0].state==='completed'?' Open Train → Workout history and review the linked workout.':' Open Calendar → select an unresolved or planned session → Change / reschedule to review a date or skipped outcome.';
-   return response(lead+detail+caution+guidance+' '+(s.hypothetical?'I have not assumed this happened. ':'Your message is not a saved outcome. ')+'No workout or program changed.',context,null,['Why?','Should I make it up?','Should I repeat this week?']);
+   return response(lead+detail+caution+guidance+' '+(s.hypothetical?'I have not assumed this happened. ':'Your message is not a saved outcome. ')+'No workout or program changed.',context,null,['Why?','Which workouts should I prioritize?','Should I repeat this week?']);
   }
   if(!entry.name){
    // Time-specific load proposals need a lift, not a guessed context. Leave
@@ -244,7 +284,8 @@
   const summary=visible.length?visible.map(r=>r.date+': '+r.sets.slice(0,4).map(describe).join(' / ')+(r.sets.length>4?' / '+(r.sets.length-4)+' more recorded sets':'')+'. '+r.confirmed+' explicitly completed; '+r.unmarked+' completion unmarked.').join(' '):'No saved working sets for '+selected.name+(entry.today?' today ('+asOf+')':' through '+asOf)+'.';
   let text=selected.name+' — '+summary;
   if(entry.scenario){
-   const s=entry.scenario,pair=comparison(review.sessions),example=pair?.current||latest?.sets.find(usable);
+   const s=entry.scenario,pair=comparison(review.sessions),
+    last=latest?.sets.at(-1),example=s.lastSet?(last&&usable(last)?last:null):pair?.current||latest?.sets.find(usable);
    let detail;
    const hypotheticalLabel=entry.explain?'Why this matters: ':'Hypothetical only: ';
    if(s.kind==='reps'){
@@ -254,10 +295,10 @@
     detail='If you missed a rep, treat the completed reps and actual effort as the outcome, not the prescribed reps. It would not be an equivalent completed set unless reps, load and effort are confirmed. Do not force an extra attempt or increase simply to make up the miss.';
    }else{
     const effort=s.relative?s.relative+' than expected':'RPE '+s.rpe;
-    detail='If effort was '+effort+', '+(example?'the recorded reference is RPE '+example.rpe+' at '+example.reps+' reps. ':'there is no explicitly completed comparable example with known RPE to use. ');
+    detail='If '+(s.lastSet?'your last set was at ':'effort was ')+effort+', '+(example?'the recorded reference is RPE '+example.rpe+' at '+example.reps+' reps. ':'there is no explicitly completed comparable example with known RPE to use. ');
     detail+='A higher RPE at the same weight and reps is not evidence for an increase; a lower RPE alone does not establish a progression trend. Check the prescribed effort cap and recovery before reviewing the next target.';
    }
-   const evidence={...review,comparison:pair,hypothetical:{kind:s.kind,...(s.reps!=null?{reps:s.reps}:{}),...(s.rpe!=null?{rpe:s.rpe}:{}),...(s.relative?{relative:s.relative}:{})}};
+   const evidence={...review,comparison:s.lastSet?null:pair,...(s.lastSet?{lastSetReference:example||null}:{}),hypothetical:{kind:s.kind,...(s.reps!=null?{reps:s.reps}:{}),...(s.rpe!=null?{rpe:s.rpe}:{}),...(s.relative?{relative:s.relative}:{}),...(s.lastSet?{lastSet:true}:{})}};
    if(entry.explain){
     const actual=example?('The saved reference is '+example.reps+' reps × '+example.weight+' at RPE '+example.rpe+'. '):'Comparable saved effort evidence is incomplete. ';
     const reason=s.kind==='reps'?'A different rep count changes the amount of work and makes a load-only comparison ambiguous. Even an equal rep count needs comparable effort and completion.':s.kind==='missed-rep'?'A prescribed rep is a target, not evidence of a completed rep. Recording only completed work prevents a false comparison.':'RPE describes reported effort, so the same load and reps at a different RPE are not equivalent performance evidence.';
