@@ -108,7 +108,8 @@ for(const q of ['What if I repeat the week?','What if I missed Friday?']){
  const result=C.answer(state,q,{...opts,history:follow});
  assert.match(result.text,/Hypothetical only/);
  assert.match(result.text,/No workout or program changed/);
- assert.equal(result.evidence.length,0);
+ assert.equal(result.evidence[0].priorityEvidence.week.workouts,1);
+ assert.equal(result.evidence[0].matches.length,0);
  assert.equal(result.intent.movement,null);
  assert.match(C.answer(state,'Why?',{...opts,history:[user(q),assistant(result.text)]}).text,/Why:/);
  assert.match(C.answer(state,proposal,{...opts,history:[...follow,user(q)]}).text,/Which exercise/);

@@ -257,22 +257,63 @@
     detail+=' Do not automatically make up all sets or combine heavy sessions.';
     if(s.askPriorities)detail+=' '+priorities();
    }
+   const exact=selectedMatches.length===1?selectedMatches[0]:null;
+   let review=null;
+   try{review=Continuity.priorityEvidence(state,report,{sessionId:s.kind==='missed-session'?exact?.id:null,
+    phaseProtected:!!phase?.protected,ambiguous,capacity:s.capacity??null,capacityRemaining:!!s.capacityRemaining});}catch{}
+   const reviewActions=[];
+   if(review){
+    const w=review.week,r=review.recent;
+    const lines=[];
+    if(w.workouts)lines.push('Logged training: '+w.workouts+' saved workout record(s) with working-set entries across '+w.days+' day(s) in this training week, including '+w.independent+' without a Calendar link ('+w.sets+' recorded working-set entries). These are not proof of completed prescriptions.');
+    if(r.sets)lines.push('Recent 7 days: '+r.knownEffort+'/'+r.sets+' working-set entries have logged RPE; '+r.highEffort+' at RPE 9 or higher. Effort is not a recovery score.');
+    if(review.checkIn){const c=review.checkIn;lines.push('Reported check-in '+c.date+': sleep '+c.sleep+', soreness '+c.soreness+', fatigue '+c.fatigue+'.');}
+    else if(w.workouts||review.queue.length||review.missed)lines.push('No recent saved recovery check-in; sleep, soreness and fatigue are unknown.');
+    if(r.fatigueReports.length)lines.push('Fatigue was explicitly reported as a workout deviation in '+r.fatigueReports.length+' recent log(s).');
+    if(r.highEffort)lines.push('Review the logged high-effort work and spacing before adding more sessions; high RPE alone does not establish fatigue or readiness.');
+    if(review.concern)lines.push('Review recovery before adding missed work or moving demanding sessions. Do not treat reported fatigue or poor sleep as a reason to force more work.');
+    const m=review.missed;
+    if(m&&exact?.state!=='completed'){
+     if(m.sameDayUnlinked.length){
+      lines.push('Independent same-date logs contain '+m.sameDayUnlinked.map(x=>x.matchingMovement+' ('+x.sets+' set entries, '+x.confirmed+' explicitly completed)').join('; ')+'. Review those saved workouts before making it up. Matching movements do not establish that the scheduled session was completed.');
+      const independent=[...new Map(m.sameDayUnlinked.map(x=>[x.workoutId,{sessionId:x.workoutId,date:x.date}])).values()];
+      reviewActions.push(...History.navigationActions(independent).slice(0,1));
+     }else if(m.matchingSets)lines.push('The training log already contains '+m.matchingSets+' matching working-set entries for this planned session in the review week. Check actual dose before repeating it; do not assume the missed work was covered.');
+     if(m.recentMatch.length)lines.push('Recent overlapping work near '+m.nearDate+': '+m.recentMatch.slice(0,3).map(x=>x.date+' '+x.name+' ('+x.sets+' entries'+(x.highEffort?', '+x.highEffort+' at RPE 9+':'')+')').join('; ')+'.');
+     if(m.upcomingOverlap.length)lines.push('Other scheduled sessions with the same exercise identity near that date: '+m.upcomingOverlap.slice(0,3).map(x=>x.date+' '+x.name).join('; ')+'. Review whether to keep those existing sessions rather than adding missed volume.');
+    }
+    if(s.kind==='short-week'||s.kind==='priorities'||s.askPriorities){
+     if(review.capacity!=null&&review.remainingDays>review.capacity)lines.push('You reported '+review.capacity+' remaining training day(s), with '+review.remainingDays+' scheduled day(s). Review what fits without combining sessions.');
+     if(review.phaseProtected||review.ambiguous||review.concern)lines.push('No ranked replacement is appropriate until the protected phase, program choice or recovery concern is reviewed. Preserve planned recovery and event timing.');
+     else if(review.queue.length&&w.workouts){
+      const first=review.queue.filter(x=>x.category==='review-first').slice(0,3),overlap=review.queue.filter(x=>x.category==='review-overlap').slice(0,3);
+      if(first.length)lines.push('Review first (captured training roles, no matching logged work or nearby scheduled overlap found): '+first.map(x=>x.date+' '+x.name).join('; ')+'. Missing logs do not prove these are untrained movements.');
+      if(overlap.length)lines.push('Review for possible overlap before fitting more work in: '+overlap.map(x=>x.date+' '+x.name+(x.matchingSets?' · '+x.matchingSets+' matching set entries logged':'')+(x.adjacent.length?' · nearby scheduled overlap':'')).join('; ')+'.');
+      if(!first.length&&!overlap.length)lines.push('No distinct evidence-based review order established; review the captured session roles and actual availability.');
+      lines.push('This is a review order, not a readiness ranking or a replacement workout. Do not double demanding sessions or assume lower-priority work is disposable.');
+     }
+    }
+    if(lines.length)detail+='\n\n'+lines.join(' ');
+   }
    if(entry.explain)detail+=' The reason is that recovering between demanding sessions matters more than squeezing every missed set into the week; saved outcomes and the reviewed program determine the next decision.';
-   const context=report.matches.length||report.recentUnconfirmed.length||report.next.length||phase||Object.values(c).some(Boolean)?[{...report,phase,ambiguous,hypothetical:!!s.hypothetical}]:[];
+   const context=report.matches.length||report.recentUnconfirmed.length||report.next.length||phase||Object.values(c).some(Boolean)||review?.week.workouts||review?.recent.sets||review?.checkIn?[{...report,phase,ambiguous,hypothetical:!!s.hypothetical,priorityEvidence:review}]:[];
    // Only uniquely resolved missed-session references get an exact action.
    // Priority lists are independently named, not a guessed missed workout.
    const actionFor=r=>({kind:'calendar-session',label:'Review '+r.name+' · '+r.date,sessionId:r.id,date:r.date,name:r.name,state:r.state});
-   const exact=selectedMatches.length===1?selectedMatches[0]:null;
    const actions=[];
    if(s.kind==='priorities'||s.kind==='short-week'){
-    actions.push(...report.remaining.slice(0,3).map(actionFor));
+    const ranked=review?.queue?.length?review.queue.map(x=>({...x,state:'scheduled'})):report.remaining;
+    if(review?.concern)actions.push({kind:'check-in',label:'Review recovery check-in'});
+    actions.push(...ranked.slice(0,3-actions.length).map(actionFor));
    }else if(s.kind==='missed-session'&&exact){
     const linked=exact.workoutIds.length===1?(state.workouts||[]).filter(w=>String(w.id)===exact.workoutIds[0]&&w.sessionIntent?.schedule?.id===exact.id&&w.date<=asOf):[];
     if(exact.state==='completed'&&linked.length===1)actions.push({kind:'history-record',label:'Review linked workout · '+linked[0].date,workoutId:String(linked[0].id),date:linked[0].date,scheduleId:exact.id});
     actions.push(actionFor(exact));
+    actions.push(...reviewActions.slice(0,Math.max(0,3-actions.length)));
     for(const conflict of report.conflicts.filter(r=>r.id!==exact.id).slice(0,Math.max(0,3-actions.length)))actions.push(actionFor(conflict));
    }
    if(s.kind==='repeat-week')actions.push({kind:'programming',label:'Review training plan'});
+   if(review?.concern&&actions.length<3&&exact?.state!=='completed'&&!actions.some(a=>a.kind==='check-in'))actions.push({kind:'check-in',label:'Review recovery check-in'});
    actions.push({kind:'calendar',label:'Open Calendar'});
    const guidance=exact?.state==='completed'?' Review the linked workout in Workout History, or open its Calendar entry.':' Open Calendar to review the relevant sessions; any schedule change requires a separate action.';
    return response(lead+detail+caution+guidance+' '+(s.hypothetical?'I have not assumed this happened. ':'Your message is not a saved outcome. ')+'No workout or program changed.',context,null,['Why?','Which workouts should I prioritize?','Should I repeat this week?'],actions);
