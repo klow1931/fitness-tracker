@@ -38,7 +38,10 @@ function restoreViewPosition(panel) {
 }
 // An explicit destination takes precedence over a queued tab scroll restore.
 function revealNavigationTarget(id,focusSelector) {
-  const target=document.getElementById(id);if(!target)return false;
+  return revealNavigationElement(document.getElementById(id),focusSelector);
+}
+function revealNavigationElement(target,focusSelector) {
+  if(!target)return false;
   cancelAnimationFrame(LoadnoteNavigation.frame);
   for(let el=target;el;el=el.parentElement)if(el.tagName==='DETAILS')el.open=true;
   const focus=focusSelector?target.querySelector(focusSelector):target;
@@ -133,7 +136,7 @@ function initCalmNavigation(){
     const legacy=[...coach.querySelectorAll('.card')].filter(card=>{const title=card.querySelector('h2')?.textContent.trim()||'';return title==='Legacy generator selection'||title==='Legacy program library';});
     if(legacy.length){const details=document.createElement('details');details.className='card calm-advanced-programming';details.innerHTML='<summary>Advanced programming <span class="more-hint">Legacy generator and library</span></summary><div class="calm-advanced-programming-body"></div>';legacy[0].before(details);const body=details.querySelector('.calm-advanced-programming-body');for(const card of legacy)body.append(card);}
   }
-  const footer=document.getElementById('app-version');if(footer)footer.textContent='Loadnote web v7.31.0 · local-first training log';
+  const footer=document.getElementById('app-version');if(footer)footer.textContent='Loadnote web v7.32.0 · local-first training log';
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',initCalmNavigation,{once:true});else initCalmNavigation();
 document.addEventListener('click',event=>{const menu=document.getElementById('desktop-more');if(menu?.open&&!menu.contains(event.target))menu.open=false;});

@@ -1,7 +1,7 @@
 (function(){
  'use strict';
  const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
- const KINDS=new Set(['conversation-preferences','coach-memory','current-workout','coach-followthrough','starter-plan','saved-starter','beginner-log','profile-review','offline-plan','progress','training-feedback','log-workout','review','calendar','programming','proposals','check-in','wave','manage','lifecycle','adapt','preferences','guidance','intake','edit-plan','cardio','edit-learning','library','accessory-review','accessory-follow-up','workout-brief','weekly-coaching','primary-follow-up','mappings','custom-programs']);
+ const KINDS=new Set(['conversation-preferences','coach-memory','current-workout','coach-followthrough','starter-plan','saved-starter','beginner-log','profile-review','offline-plan','progress','training-feedback','log-workout','review','calendar','calendar-session','history-record','programming','proposals','check-in','wave','manage','lifecycle','adapt','preferences','guidance','intake','edit-plan','cardio','edit-learning','library','accessory-review','accessory-follow-up','workout-brief','weekly-coaching','primary-follow-up','mappings','custom-programs']);
  function route(a){if(!a||!KINDS.has(a.kind))return;
   window.LoadnoteCoachCompanionUI?.close?.();document.querySelector('#sp-record-dialog[open]')?.close();
   if(a.kind==='conversation-preferences'){window.LoadnoteCoachConversationPreferencesUI?.open(a);return;}
@@ -33,6 +33,29 @@
   if(a.kind==='adapt'){window.LoadnoteAdaptiveSessionUI?.open?.();return;}
   if(a.kind==='preferences'){window.LoadnoteAdaptiveSessionUI?.preferences?.();return;}
   if(a.kind==='guidance'){window.LoadnoteMovementGuidanceUI?.open?.();return;}
+  if(a.kind==='calendar-session'){
+   // Re-resolve against current data, not the earlier chat or a guessed date.
+   let row;try{
+    const rows=LoadnoteSchedule.rows(data.scheduledSessions||[],data.workouts||[],{asOf:today()}).filter(s=>s.id===a.sessionId);
+    if(rows.length===1)row=rows[0];
+   }catch{}
+   if(!row||row.date!==a.date||row.name!==a.name||row.state!==a.state){
+    showToast('That Calendar entry changed. Ask Coach again or open Calendar to review it.','info');return;
+   }
+   calCursor=new Date(row.date+'T12:00:00');calSelectedDate=row.date;
+   showTab('calendar');renderCalendar();
+   const card=[...document.querySelectorAll('#cal-day-detail [data-program-session]')].find(el=>el.dataset.programSession===row.id);
+   if(!revealNavigationElement(card,':scope > summary'))revealNavigationTarget('cal-day-detail');
+   return;
+  }
+  if(a.kind==='history-record'){
+   const rows=(data.workouts||[]).filter(w=>String(w.id)===a.workoutId);
+   const w=rows.length===1?rows[0]:null;
+   if(!w||w.date!==a.date||(a.scheduleId&&w.sessionIntent?.schedule?.id!==a.scheduleId)){
+    showToast('That saved workout changed. Ask Coach again or open Workout History.','info');return;
+   }
+   openWorkoutHistoryRecord(w);return;
+  }
   if(a.kind==='calendar'){showTab('calendar');return;}
   showTab('coach');showSubTab('coach','co-programs');
   if(a.kind==='custom-programs'){window.renderCustomProgramStudio?.();revealNavigationTarget('custom-program-studio');return;}

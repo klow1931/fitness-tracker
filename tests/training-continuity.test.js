@@ -149,3 +149,25 @@ assert.equal(a.evidence[0].hypothetical,true);
 assert.equal(a.evidence[0].date,'2026-10-02');
 assert.equal(a.evidence[0].destination,'2026-10-03');
 assert.match(a.text,/I have not assumed this happened/);
+
+// v7.32 actions are navigation-only and bound to uniquely identified records.
+a=ask('I missed yesterday');
+assert.deepEqual(a.actions,[{kind:'calendar',label:'Open Calendar'}]);
+a=ask('I meant Unresolved squat',[user('I missed yesterday')]);
+assert.equal(a.actions[0].kind,'calendar-session');
+assert.equal(a.actions[0].date,'2026-09-30');
+assert.equal(a.actions[0].name,'Unresolved squat');
+assert.equal(a.actions[0].state,'unconfirmed');
+assert.equal(ask('I meant Unknown session',[user('I missed yesterday')]).actions.length,1);
+assert.equal(ask('I missed my 不明 session yesterday').actions.length,1);
+a=ask('Can I do it tomorrow instead?',[user('I missed my Unresolved squat session yesterday')]);
+assert(a.actions.some(v=>v.sessionId==='fri'&&v.date==='2026-10-02'));
+assert(a.actions.some(v=>v.sessionId==='next'&&v.date==='2026-10-02'));
+a=ask('I missed my workout today');
+assert.equal(a.actions[0].kind,'history-record');
+assert.equal(a.actions[0].workoutId,String(workout.id));
+assert.equal(a.actions[0].date,workout.date);
+a=ask('Which workouts should I prioritize?');
+assert(a.actions.some(v=>v.kind==='calendar-session'&&v.sessionId==='fri'));
+assert(a.actions.every(v=>['calendar','calendar-session'].includes(v.kind)));
+assert.equal(JSON.stringify(testState),frozen);

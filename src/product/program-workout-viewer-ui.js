@@ -43,6 +43,7 @@
  }
  function sessionHtml(session,{open=false,calendar=false}={}){
    const summary=(calendar?'Planned workout':'')+(calendar?' · ':'')+dateLabel(session.date)+' · '+session.exercises.map(e=>e.name).join(' / ');
+   const change=calendar&&['scheduled','unconfirmed'].includes(session.state)?'<button type="button" class="btn-secondary" data-program-change="'+esc(session.id)+'">Change / reschedule</button>':'';
    const start=session.state==='scheduled'&&session.date===today()?'<button type="button" class="btn-primary" data-program-start="'+esc(session.id)+'">Start workout</button>':'';
    let adaptation=null;try{adaptation=window.LoadnoteAdaptationExplanation?.forSession?.(data,session.id)||null;}catch{}
    const adapted=!!adaptation?.changedLifts?.length;
@@ -50,7 +51,7 @@
    const adaptationHtml=adapted?(window.LoadnoteAdaptationExplanationUI?.render?.(adaptation,{summary:'Why this prescription changed'})||''):'';
    return '<details class="program-workout-session" data-program-session="'+esc(session.id)+'" '+(open?'open':'')+'><summary><span><b>'+esc(summary)+'</b><small>'+esc(session.name)+(session.estimatedMinutes?' · ~'+session.estimatedMinutes+' min':'')+'</small></span>'+state+'</summary>'+
      '<div class="program-workout-session-body">'+session.exercises.map(exerciseHtml).join('')+adaptationHtml+actualSummary(session.completedWorkout)+(session.reason?'<p class="more-hint">'+esc(session.reason)+'</p>':'')+
-     '<div class="program-workout-session-actions">'+start+'</div></div></details>';
+     '<div class="program-workout-session-actions">'+start+change+'</div></div></details>';
  }
  function phaseStrip(view){
    if(!view.phases?.length)return '';
@@ -73,6 +74,11 @@
      phaseStrip(view)+'<p class="program-workout-help">Open any workout to see its current scheduled prescription, target RPE, training-max context and why it was prescribed.</p>'+weeks;
  }
  function bind(host){
+   host.querySelectorAll('[data-program-change]').forEach(b=>b.addEventListener('click',()=>{
+    const rows=LoadnoteSchedule.rows(data.scheduledSessions||[],data.workouts||[],{asOf:today()}).filter(r=>r.id===b.dataset.programChange);
+    if(rows.length!==1||!['scheduled','unconfirmed'].includes(rows[0].state)){showToast('This session changed. Refresh Calendar before reviewing changes.','info');return;}
+    window.LoadnoteScheduleUI?.open?.(rows[0].id);
+   }));
    host.querySelectorAll('[data-program-start]').forEach(b=>b.addEventListener('click',()=>window.startScheduledWorkout?.(b.dataset.programStart)));
    host.querySelector('[data-program-close]')?.addEventListener('click',()=>host.closest('dialog')?.close());
  }

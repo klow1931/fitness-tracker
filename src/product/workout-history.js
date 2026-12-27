@@ -88,3 +88,18 @@ function clearHistoryFilters(){
  historyPage=0;renderWorkoutHistory();
 }
 const debouncedHistorySearch=debounce(()=>renderWorkoutHistory(),150);
+
+// Coach opens the exact saved record without starting or editing a workout.
+// All filter changes are view-local; the date range and matching record are visible.
+function openWorkoutHistoryRecord(workout){
+ showTab('workouts');showSubTab('workouts','wo-history');
+ clearHistoryFilters();
+ for(const id of ['history-from','history-to'])document.getElementById(id).value=workout.date;
+ renderWorkoutHistory();
+ const list=LoadnoteHistoryReliability.filter(data,{from:workout.date,to:workout.date});
+ const index=list.findIndex(w=>String(w.id)===String(workout.id));
+ if(index>=0){historyPage=Math.floor(index/HISTORY_PAGE_SIZE);renderWorkoutHistory();}
+ const card=[...document.querySelectorAll('#workout-history [data-hist-id]')].find(el=>el.dataset.histId===String(workout.id));
+ const detail=card?.querySelector(':scope > details:last-child');if(detail)detail.open=true;
+ if(!revealNavigationElement(card,':scope > details:last-child > summary'))revealNavigationTarget('workout-history');
+}
