@@ -104,7 +104,7 @@ async function commitReviewedWorkout(){
   showToast(editing?'Workout updated':newBest?'Workout saved · New personal best!':'Workout saved · Session complete',newBest?'milestone':'success');
   if(typeof showWorkoutRecap==='function')showWorkoutRecap(savedWorkout,previousWorkouts,recapPRs,editing);
   window.LoadnoteTrainingContinuityUI?.renderRecap(savedWorkout,data,{editing,asOf:today()});
-  revealNavigationTarget('workout-recap','h2');
+  window.revealNavigationTarget?.('workout-recap','h2');
 }
 function updateSessionComparisons(){
   const date=document.getElementById('wo-date')?.value;if(!date)return;

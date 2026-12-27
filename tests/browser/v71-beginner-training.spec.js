@@ -153,6 +153,7 @@ test('first workout recap gives actuals, one save rule, and the exact saved reco
  await page.locator('#confirm-workout-save').click();
  const recap=page.locator('#workout-recap');
  await expect(recap.getByRole('heading',{name:'First workout done!'})).toBeVisible();
+ await expect(recap.getByRole('heading',{name:'First workout done!'})).toBeFocused();
  await expect(recap.locator('.recap-saved-sets')).toContainText('Recap Press');
  await expect(recap.locator('.recap-saved-sets')).toContainText('5×135lb @RPE8');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
