@@ -1,3 +1,7 @@
+# v7.41.0 — Coach and Progress first steps
+
+See [7.41.0](docs/releases-v7.41.md) for behavior and validation.
+
 # v7.40.0 — A more welcoming first workout
 
 See [7.40.0](docs/releases-v7.40.md) for behavior and validation.

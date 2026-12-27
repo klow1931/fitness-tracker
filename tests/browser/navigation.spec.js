@@ -62,7 +62,7 @@ test('v2.60 primary navigation is Home Train Progress Coach Profile',async({page
  await expect(page.locator('#decision-readiness-card')).toBeVisible();
  await page.evaluate(()=>showTab('prs'));
  await expect(page.locator('#progress-analytics')).toBeVisible();
- await expect(page.locator('#progress-analytics')).toContainText('What your training is doing.');
+ await expect(page.locator('#progress-analytics')).toContainText('Your progress starts here.');
  await expect(page.locator('#progress-overview')).toBeHidden();
  await expect(page.locator('#training-review')).toBeHidden();
  const explore=page.locator('#progress-explore');
