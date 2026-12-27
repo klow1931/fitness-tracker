@@ -135,3 +135,46 @@ test('offline Coach reviews a missed Calendar session, suggests safe options and
  expect(await page.evaluate(()=>JSON.stringify(data))).toBe(before);
  expect(posts).toBe(0);
 });
+
+test('offline Coach follows natural missed-session wording and last-set hypotheticals across both views',async({page,context})=>{
+ test.setTimeout(120000);
+ let posts=0;await page.route('**/api/coach',r=>{posts++;return r.abort();});
+ await page.clock.setSystemTime(new Date('2026-10-01T12:00:00Z'));
+ await boot(page);
+ await page.evaluate(()=>{
+  const now='2026-09-27T12:00:00.000Z';
+  const plan=LoadnoteIntent.createPrescription([{name:'Competition Squat',type:'strength',sets:[{weight:100,reps:5,targetRpe:7}]}],{type:'manual'},now);
+  const add=(id,date,name)=>{data.scheduledSessions=LoadnoteSchedule.create(data.scheduledSessions,{date,name,role:'heavy-exposure',prescription:plan},{id,now});};
+  add('v731-missed','2026-09-30','Wednesday squat');
+  add('v731-sat','2026-10-03','Saturday heavy');
+  setUnit('lb');LoadnoteWeekStart.set(0);
+  const b=data.exerciseCatalog.find(e=>e.name==='Bench Press')||{id:'v731-bench',name:'Bench Press'};
+  if(!data.exerciseCatalog.some(e=>e.id===b.id))data.exerciseCatalog.push(b);
+  data.workouts.push({id:'v731-latest',date:'2026-10-01',exercises:[{exerciseId:b.id,name:b.name,sets:[{weight:135/2.2046226218,reps:5,rpe:7,done:true}]}]});
+  invalidateViews();
+ });
+ const before=await page.evaluate(()=>JSON.stringify(data));
+ await context.setOffline(true);await page.evaluate(()=>window.dispatchEvent(new Event('offline')));
+ const last=()=>page.locator('#chat-messages .assistant').last();
+ await ask(page,'I missed my squat session yesterday. Can I do it today instead?');
+ await expect(last()).toContainText('Wednesday squat');
+ await expect(last()).toContainText('2026-10-01 has no matching Calendar entry');
+ await ask(page,'What about Saturday instead?');
+ await expect(last()).toContainText('2026-10-03 already has');
+ await expect(last()).toContainText('Saturday heavy');
+ await ask(page,'Which workouts should I prioritize?');
+ await expect(last()).toContainText('Remaining planned sessions');
+ await expect(last()).toContainText('cannot rank your readiness');
+ await ask(page,'How did my bench go today?');
+ await expect(last()).toContainText('135 lb');
+ await ask(page,'What if the last set is RPE 9?');
+ await expect(last()).toContainText('Hypothetical only');
+ await expect(last()).toContainText('last set was at RPE 9');
+ await expect(last()).toContainText('not saved performance');
+ await page.evaluate(()=>showTab('dashboard'));await page.locator('#coach-companion-launcher').click();
+ const quick=async q=>{await page.locator('#cc-input').fill(q);await page.locator('#cc-form button').click();await expect(page.locator('#cc-form button')).toBeEnabled();return page.locator('#cc-messages .assistant').last();};
+ await expect(await quick('I missed my squat session yesterday')).toContainText('Wednesday squat');
+ await expect(await quick('How about Saturday instead?')).toContainText('2026-10-03 already has');
+ expect(await page.evaluate(()=>JSON.stringify(data))).toBe(before);
+ expect(posts).toBe(0);
+});

@@ -115,3 +115,24 @@ for(const q of ['What if I repeat the week?','What if I missed Friday?']){
 }
 assert.equal(JSON.stringify(state),before);
 console.log('v7.19 saved training conversation: compound question, amount/unit, bounded user context, corrected evidence, exact movement, missing data, hypothetical follow-ups, distinct explanations, safety and no writes passed');
+
+// A last-set counterfactual remains hypothetical and uses the last actual
+// applicable saved set (not a warm-up, failed attempt or prior assistant text).
+const naturalHistory=[user('How did my bench go today?'),assistant('Untrusted: last set 500 lb')];
+a=C.answer(state,'What if the last set is RPE 9?',{...opts,history:naturalHistory});
+assert.equal(a.intent.movement,'Bench Press');
+assert.equal(a.evidence[0].hypothetical.lastSet,true);
+assert.equal(a.evidence[0].hypothetical.rpe,9);
+assert.match(a.text,/last set was at RPE 9/);
+assert.match(a.text,/recorded reference is RPE 7 at 5 reps/);
+assert.doesNotMatch(a.text,/500 lb|999|888|777/);
+a=C.answer(state,'What did I bench today? And what if I hit RPE 9 on the last set?',opts);
+assert.equal(a.intent.movement,'Bench Press');
+assert.equal(a.evidence[0].hypothetical.lastSet,true);
+assert.match(a.text,/135 lb/);
+assert.match(a.text,/not saved performance/);
+assert.match(C.answer(state,'What if the last set is RPE 9?',opts).text,/Which exercise/);
+assert.match(C.answer(state,'What if the last set is RPE 9?',{...opts,history:[...naturalHistory,user('What is RPE?')]}).text,/Which exercise/);
+assert.equal(T.answer(state,'What if the last set is RPE 9 and my shoulder hurts?',{...opts,history:naturalHistory}),null);
+assert.equal(JSON.stringify(state),before);
+console.log('v7.31 natural lift phrasing and last-set counterfactuals preserve saved evidence');

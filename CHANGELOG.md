@@ -1,3 +1,7 @@
+# v7.31.0 — Natural offline Coach follow-ups
+
+See [7.31.0](docs/releases-v7.31.md) for behavior and validation.
+
 # v7.30.0 — Flexible spreadsheet training notation
 
 See [7.30.0](docs/releases-v7.30.md) for behavior and validation.
