@@ -47,3 +47,156 @@ body.dark .appearance-preview {background:var(--theme-dark-soft);color:var(--ink
 .appearance-actions button {min-height:44px;margin:0;}
 #appearance-status {font-size:.78rem;color:var(--muted);overflow-wrap:anywhere;}
 @media(max-width:380px){.appearance-palette{grid-template-columns:repeat(2,minmax(0,1fr))}.appearance-mode{gap:.25rem}.appearance-mode button{font-size:.76rem;padding:.45rem .15rem}}
+
+/* v7.37 — a role-based visual language shared by the main app screens.
+   Keep device-native fonts, theme tokens, and status/data colors; avoid
+   replacing compact chart labels, numeric fields, or specialized controls. */
+:root{
+ --ln-font:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+ --ln-title:1.625rem;
+ --ln-heading:1.25rem;
+ --ln-body:1rem;
+ --ln-hint:.875rem;
+ --ln-tab:.8125rem;
+ --ln-weight-regular:400;
+ --ln-weight-medium:600;
+ --ln-weight-bold:700;
+ --ln-space-1:.25rem;
+ --ln-space-2:.5rem;
+ --ln-space-3:.75rem;
+ --ln-space-4:1rem;
+ --ln-card-radius:1rem;
+ --ln-control-radius:.75rem;
+}
+body{font-family:var(--ln-font)}
+button,input,select,textarea{font-family:inherit}
+.app-shell>header h1,
+.measure-hero h1,
+#panel-prs .measure-hero h1,
+#panel-profile .measure-hero h1,
+#athlete-home-command .v1-command-title{
+ font-size:var(--ln-title);font-weight:var(--ln-weight-bold);
+ letter-spacing:-.032em;line-height:1.2
+}
+.app-shell :is(.card,.measure-card,.profile-card) h2,
+.app-shell .decision-section-heading h2,
+.app-shell .progress-story-head h2,
+#today-training .today-training-head h2,
+#workout-mode-title,
+#workout-review-title{
+ font-size:var(--ln-heading);font-weight:var(--ln-weight-bold);
+ letter-spacing:-.02em;line-height:1.3;overflow-wrap:anywhere
+}
+.app-shell :is(.card,.measure-card,.profile-card) h3,
+.app-shell :is(.progress-story-section-head,.decision-section-heading) h3{
+ font-size:var(--ln-body);font-weight:var(--ln-weight-medium);line-height:1.4
+}
+.app-shell :is(.more-hint,.measure-hint,.section-hint),
+.app-shell :is(.card,.measure-card,.profile-card) :is(p,small).text-xs,
+.app-shell :is(.card,.measure-card,.profile-card) .label{
+ font-size:var(--ln-hint);line-height:1.45
+}
+.app-shell .more-hint{color:var(--muted)}
+.app-shell .label{font-weight:var(--ln-weight-medium)}
+.app-shell :is(.card,.measure-card,.measure-stat,.profile-card),
+.app-shell .measure-hero{border-radius:var(--ln-card-radius)}
+.app-shell :is(.btn-primary,.btn-secondary,.btn-danger),
+dialog :is(.btn-primary,.btn-secondary,.btn-danger){
+ border-radius:var(--ln-control-radius);
+ font-size:var(--ln-body);line-height:1.35;
+ font-weight:var(--ln-weight-medium)
+}
+.app-shell .btn-primary,dialog .btn-primary{font-weight:var(--ln-weight-bold)}
+.app-shell :is(.btn-primary,.btn-secondary,.btn-danger):is(.text-sm,.text-xs),
+dialog :is(.btn-primary,.btn-secondary,.btn-danger):is(.text-sm,.text-xs){
+ font-size:var(--ln-hint)
+}
+.app-shell .input,dialog .input{border-radius:var(--ln-control-radius)}
+.app-shell .input:is(input,select,textarea),
+dialog .input:is(input,select,textarea){font-size:max(16px,var(--ln-body))}
+.app-shell .tab-btn,
+.app-shell .section-tab,
+#panel-coach .section-tab,
+.progress-story-tabs button{
+ font-size:var(--ln-tab);font-weight:var(--ln-weight-medium);line-height:1.3
+}
+.app-shell .section-tabs{border-radius:var(--ln-control-radius);gap:var(--ln-space-1)}
+.app-shell .section-tab{border-radius:var(--ln-control-radius)}
+/* Welcome's dismiss is deliberately tertiary, not a bigger-text CTA.
+   Use the same text roles for all three start paths and their descriptions. */
+#onboarding-card{border:1px solid var(--line);background:var(--surface)}
+#onboarding-card>div:first-child>div>h2{font-size:var(--ln-heading)}
+#onboarding-card>div:first-child>button{
+ font-size:var(--ln-hint);font-weight:var(--ln-weight-medium);
+ color:var(--muted);background:transparent;border:1px solid var(--line)
+}
+#onboarding-card>div:first-child>div>p{font-size:var(--ln-hint);line-height:1.45}
+#onboarding-card .onboard-tip,
+#home-import-choice .onboard-tip{
+ color:var(--ink);background:var(--surface);border:1px solid var(--line);
+ border-radius:var(--ln-control-radius);font-size:var(--ln-body);line-height:1.35
+}
+#onboarding-card .beginner-first-workout{
+ background:var(--theme-soft,#eef2ff);border:2px solid var(--brand)
+}
+body.dark #onboarding-card .beginner-first-workout{
+ background:var(--theme-dark-soft,#312e81);border-color:var(--theme-dark-accent,#a5b4fc)
+}
+#onboarding-card .onboard-tip b,
+#home-import-choice .onboard-tip b{font-size:var(--ln-body);font-weight:var(--ln-weight-bold)}
+#onboarding-card .beginner-entry-desc,
+#home-import-choice .beginner-entry-desc,
+#onboarding-card .starting-units small{font-size:var(--ln-hint);line-height:1.45;color:var(--muted)}
+#onboarding-card .beginner-simple-choice{font-size:var(--ln-hint)}
+#onboarding-card .beginner-secondary-choices{gap:var(--ln-space-2)}
+#onboarding-card .beginner-first-workout>span:first-child{font-size:var(--ln-heading);color:var(--brand)}
+body.dark #onboarding-card .beginner-first-workout>span:first-child{color:var(--theme-dark-accent)}
+#onboarding-card #onboarding-account{font-size:var(--ln-hint)}
+#onboarding-card .starting-units{border-radius:var(--ln-control-radius)}
+/* Shared treatment of link cards without recoloring warnings or completed sets. */
+.app-shell .profile-destination{
+ border-radius:var(--ln-control-radius);gap:var(--ln-space-1)
+}
+.app-shell .profile-destination b{font-size:var(--ln-body);font-weight:var(--ln-weight-medium)}
+.app-shell .profile-destination small{font-size:var(--ln-hint);line-height:1.4;color:var(--muted)}
+#panel-profile #profile-hub,.app-shell .profile-grid{gap:var(--ln-space-4)}
+#panel-profile .setup-checklist button,
+#panel-profile .profile-actions>button,
+#profile-preferences .profile-preference-row button{font-size:var(--ln-hint)}
+#coach-context-questions>button,
+#coach-more-topics #coach-quick-links button{font-size:var(--ln-hint);border-radius:var(--ln-control-radius)}
+#chat-send-btn{font-size:var(--ln-body)}
+#chat-messages{font-size:var(--ln-body);line-height:1.5}
+@media(max-width:768px){
+ #mobile-nav{border-top-color:var(--line)}
+ #mobile-nav .mobile-nav-btn{
+  min-width:0;flex:1 1 0;min-height:44px;padding-inline:2px;
+  color:var(--muted);font-size:var(--ln-tab);line-height:1.2;
+  font-weight:var(--ln-weight-medium);border-radius:var(--ln-control-radius)
+ }
+ #mobile-nav .mobile-nav-btn>span:last-child{
+  max-width:100%;overflow-wrap:anywhere;text-align:center
+ }
+ #mobile-nav .mobile-nav-btn.nav-active{color:var(--brand)}
+ body.dark #mobile-nav .mobile-nav-btn.nav-active{color:var(--theme-dark-accent)}
+ #mobile-nav .mobile-nav-icon svg{width:23px;height:23px}
+ .app-shell>header h1{font-size:var(--ln-heading)}
+ .app-shell>section>.card:not(.v1-command-card),
+ #onboarding-card,.app-shell .profile-card{padding:var(--ln-space-4)}
+}
+@media(max-width:360px){
+ #mobile-nav .mobile-nav-btn{padding-inline:1px}
+}
+#onboarding-card .starting-units button,
+#workout-log-card .starting-units button{font-size:var(--ln-body);line-height:1.35}
+#onboarding-account b{font-weight:var(--ln-weight-bold)}
+#panel-prs .measure-hero,#panel-profile .measure-hero{border-radius:var(--ln-card-radius)}
+/* Gym mode's larger entry controls remain in Train. Elsewhere a selected
+   Gym mode need not make unrelated actions larger than their headings. */
+body.gym-mode :is(#panel-dashboard,#panel-prs,#panel-coach,#panel-profile) :is(.btn-primary,.btn-secondary){
+ font-size:var(--ln-body);line-height:1.35
+}
+body.gym-mode :is(#panel-dashboard,#panel-prs,#panel-coach,#panel-profile) :is(.btn-primary,.btn-secondary):is(.text-xs,.text-sm),
+body.gym-mode #panel-profile :is(.setup-checklist,.profile-preference-row) button{font-size:var(--ln-hint)}
+#onboarding-card .start-workout-icon{display:block;width:23px;height:23px}
+body.gym-mode #panel-workouts h2{font-size:var(--ln-heading);font-weight:var(--ln-weight-bold);line-height:1.3}

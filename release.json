@@ -1,10 +1,10 @@
 {
-  "version": "7.36.0",
-  "buildNumber": 40239,
+  "version": "7.37.0",
+  "buildNumber": 40240,
   "assets": {
-    "./": "805d7e6d4cf5b0645e6c51800624b92d629d6ecfbfa3c2bf2f4e291fca9ed9dd",
+    "./": "5fdf76f06ba2b60038b0b159b672a253000ead96d4bcf5df4dae256fd09bdc5a",
     "./app.js": "bb5cad8ea900180007a8b2402fab0fe403afbe623a7481870a367667fa699e0b",
-    "./appearance.css": "90b7a9f4e22a918070f5acff5877ccb0dc809438d7168de13f46b453789f63ba",
+    "./appearance.css": "8c9f18cc594a1cb8d1fa684b9e4063c811867e7deb80306eb364d2c6c7467291",
     "./apple-touch-icon.png": "31ef27e6dc357259c7830bc70c98f1d9e549463c282fede7b8a3a5e9cdac0298",
     "./assets/chart.umd.js": "74401d738dd3e03ee5dfb3b6841210fe2c4ead8a960c4011ca4ba0b78a9fd8f3",
     "./assets/tailwind.css": "ba3813c5b3de11fbf6e0a4fc08ae2bc132966d7d6e35476ffb44c2a2bdc9627a",
@@ -21,11 +21,11 @@
     "./energy.css": "fca945fb96fbf84fbb8698e2cd10ce926b48986868a413f027af4609a1644787",
     "./icon-192.png": "721422a6ac708c6a221fbac82a0ac591dc6f6b522367c363c591affa17710d85",
     "./icon-512.png": "c3b3beb18338028add264ba40fdc1b69dd98ebba521685378dde1d2394d4144b",
-    "./index.html": "805d7e6d4cf5b0645e6c51800624b92d629d6ecfbfa3c2bf2f4e291fca9ed9dd",
+    "./index.html": "5fdf76f06ba2b60038b0b159b672a253000ead96d4bcf5df4dae256fd09bdc5a",
     "./manifest.webmanifest": "9ce25a6a821c597fc4df12c4fe4cb5c3264dcdc57dc859f6494b294571385722",
     "./privacy.html": "ef308fdd6f19c3f1f2335db669242176b757484aba39c1398ee4aa40d54e460c",
     "./src/coach/coach-engine.js": "8b9bc98dec09cfbf781801e68501118cb1c398c24ad6aedbd11e1626ca1de353",
-    "./src/core/loadnote-core.js": "b2411a7f783b62919e1a3cbf97ac8e6b519ec3614db1b93c296fb5071bed9f15",
+    "./src/core/loadnote-core.js": "480a698908f26b81f9361b54b5845a19eed681ee42ed6c0bf57eef22a4cb18db",
     "./src/core/ui-utils.js": "268699808033eb3abea0cd3f1cdb60d06a5016280005dd631e7d274cf66990d7",
     "./src/local-ai/coach-worker.mjs": "052a05b460ee6d19f436671433f139b6341cee837e19e3f5d8b0f2c76a01eeb4",
     "./src/product/accessory-follow-up-ui.js": "ea29c8037e9e7f2929e3494f00e8305f154cbb6028f332948a3ae24bf5b1746a",
@@ -195,7 +195,7 @@
     "./src/product/muscle-workload-review-ui.js": "88e53f108e007a7e0b13c4ff22239da0eda2707a12fb5eadaba06319fcd4c506",
     "./src/product/muscle-workload-review.js": "1fc2cc5eee60ecaf237a17db330bb512e3698404cb14dd86f6932779df108e5f",
     "./src/product/native-backup.js": "6b1caf8f60adfc95238be3b80f4c003c79e48d78c1ce6d0f1ba27ec481738fcd",
-    "./src/product/navigation.js": "d427ac15cfbc79d65d25f8970eb18c555e128a00242ed7294e2aea48f56ec5ed",
+    "./src/product/navigation.js": "05288df458ca9025ed04543c929f2c54a39a09bbe8fd14c0bd0ed296086b337a",
     "./src/product/next-block-handoff-ui.js": "9ac18971082f69fde8df9c1080f2e38227af509d1c869e466867499cffa48599",
     "./src/product/next-block-handoff.js": "30b8a1ce851e297fd9884a44664d125e5772256b11037662b7e9ea12453d324f",
     "./src/product/nutrition-forms.js": "4ca8c5fa12fb6d0bfa6e4774206d98ba41d2db52831ddc98e855298db43fa42f",
@@ -332,7 +332,7 @@
     "./src/programming-adaptive.js": "04b77fe3d8ac098592ecf2318a072052d751bd0d0aa96d140e50255ea33dbd28",
     "./src/programming-athlete.js": "b45009db5f2ece531060a62b394617fc3f3472cfe22258dcf583ca30ee4209da",
     "./src/programming-mesocycle.js": "d1c056e1847388f29ccc98b260c9efe05cb35db61e4dc667ec4146a60fabeaf9",
-    "./src/release.js": "213f94fef745f4f6da44ebf34d442da35e0708eabd6221b631bfff89c248626f",
+    "./src/release.js": "ee90db3a3b3318ae78f37ccca0f503d08583bf8b27b2941167ad47c6daad03eb",
     "./src/training/adaptive.js": "31d9fafe56f1dea6fb13ccca789f07a84ad4066b3f4806464d4902ac2257ede8",
     "./src/training/analytics.js": "d54d971278c6b405ecaf039ba7c00f6c0a77d074cd46e8f090f3cf3ca5efad86",
     "./src/training/exercises.js": "f5f8ab5214ce2216491d58c953bfc2fc89bf0f0b34a193a27d26dff23963310d",
@@ -340,6 +340,6 @@
     "./src/training/progression.js": "d9a2f08bbfc2d4abc5f86fa48cf9c34b5f9a12660a7b2ab1be88326d02bec6c5",
     "./styles.css": "fa9121a3e802860d5ffe9c5ce833b338b0c09c2ddd5af3c80ed585d3f13152b6",
     "./support.html": "e9f34126deb96ec4a2cf061359011e5a4b8a5b69b9895725fe07d245e94deb52",
-    "./sw.js": "62f505a493fcf2982f90ecaae146b79df175ef280d9ba791004f646bc5193b94"
+    "./sw.js": "b32199dfbb3ecb764db01c9cca13ad24252c9d4ff39bc20faa2f1bff9f382e07"
   }
 }
