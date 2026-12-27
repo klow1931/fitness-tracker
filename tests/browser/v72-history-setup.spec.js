@@ -3,7 +3,7 @@ const {test,expect}=require('playwright/test');
 async function nav(page,tab){await page.locator('#tab-'+tab+':visible, #mobile-nav [data-tab="'+tab+'"]:visible').click();}
 test.beforeEach(async({page})=>{await page.goto('/');await expect(page.locator('.ex-name')).toHaveCount(1);});
 test('first-run pounds choice saves actual loads in kg and preserves the preference after reload',async({page})=>{
- await page.locator('[data-start-unit=lb]').click();await expect(page.locator('[data-start-unit=lb]')).toHaveAttribute('aria-pressed','true');
+ await page.locator('#welcome-setup > summary').click();await page.locator('[data-start-unit=lb]').click();await expect(page.locator('[data-start-unit=lb]')).toHaveAttribute('aria-pressed','true');
  await page.locator('[data-beginner-entry=log]').click();await page.locator('.ex-name').first().fill('Goblet Squat');await page.locator('.set-weight').first().fill('100');await page.locator('.set-reps').first().fill('8');
  await expect(page.locator('.beginner-set-label').first()).toContainText('(lb)');
  await page.locator('[data-quick-complete]').first().click();await page.locator('[data-cockpit-review]').click();await expect(page.locator('#workout-review-content')).toContainText('100lb');await page.locator('#confirm-workout-save').click();

@@ -33,3 +33,7 @@ assert.equal(B.guideStage({namedExercise:true,enteredSet:true}),2);
 assert.equal(B.guideStage({namedExercise:true,enteredSet:true,reviewOpen:true}),3);
 assert.equal(B.guideStage({reviewOpen:true}),3,'Review is visual only; not proof of saved work');
 console.log('v3.92 first-use eligibility and read-only logging milestones passed');
+
+assert.equal(B.hasSavedActivity({exerciseCatalog:[{id:'built-in'}],foodLibrary:[{}]}),false);
+for(const key of ['workouts','scheduledSessions','bodyweight','prs','templates','hypertrophyPrograms','progressPhotos','athleteGoals'])assert.equal(B.hasSavedActivity({[key]:[{}]}),true,key);
+assert.equal(B.hasSavedActivity({athleteProfile:{history:'saved'}}),true);

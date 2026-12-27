@@ -1,3 +1,7 @@
+# v7.40.0 — A more welcoming first workout
+
+See [7.40.0](docs/releases-v7.40.md) for behavior and validation.
+
 # v7.39.0 — Clear workout completion and exact saved recap
 
 See [7.39.0](docs/releases-v7.39.md) for behavior and validation.

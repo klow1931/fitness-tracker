@@ -114,6 +114,7 @@ test('primary navigation and Home hide secondary tools without removing them',as
   return;
  }
  expect(await page.locator('.desktop-tabs > button').allTextContents()).toEqual(['Home','Train','Progress','Coach','Profile']);
+ if(await page.locator('#welcome-explore').isVisible())await page.locator('#welcome-explore').click();
  await expect(page.locator('#home-details')).not.toHaveAttribute('open','');
  await expect(page.locator('#athlete-home-command')).toBeVisible();
  await expect(page.locator('#home-week-plan')).not.toHaveAttribute('open','');

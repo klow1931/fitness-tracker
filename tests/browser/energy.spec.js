@@ -40,6 +40,7 @@ test('New PR feedback distinguishes improvement from correction',async({page})=>
 });
 test('Energy layout fits and honors reduced motion',async({page})=>{
  await page.emulateMedia({reducedMotion:'reduce'});
+ await page.locator('#welcome-explore').click();
  for(const dark of [false,true]){
    await page.evaluate(dark=>{data.dark=dark;applyDark();},dark);
    await expect(page.locator('#athlete-home-command')).toBeVisible();

@@ -68,16 +68,18 @@
       if (!card) return;
       let essentialsComplete=false;
       try{essentialsComplete=!!LoadnoteProgrammingProfile.current(data.programmingProfiles||[])&&(data.workouts||[]).some(w=>w.date<=today());}catch{}
-      card.classList.toggle('hidden', !!data.onboardingDismissed||essentialsComplete||!!window.LoadnoteBeginnerUI?.selected());
+      const show=window.LoadnoteBeginnerUI?.shouldShowWelcome?.(data);
+      card.classList.toggle('hidden', show===undefined?(!!data.onboardingDismissed||essentialsComplete||!!window.LoadnoteBeginnerUI?.selected()):!show);
       window.LoadnoteBeginnerUI?.refreshHomeImport?.();
     }
 
     function dismissOnboarding() {
       data.onboardingDismissed = true;
+      window.LoadnoteBeginnerUI?.closeWelcome?.();
       saveData(data);
       updateOnboardingUI();
       window.renderTodayTraining?.();
-      showToast('Setup tips dismissed', 'info');
+      showToast('Starting choices are available in Profile', 'info');
     }
 
     function toggleDark() {
