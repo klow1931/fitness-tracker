@@ -39,7 +39,7 @@ test('first set has reversible options, one finish path and an optional-effort s
  await page.locator('.beginner-exercise-options summary').click();
  await logOne(page);
  expect(await page.evaluate(()=>data.workouts[0].exercises[0].sets[0].rpe)).toBeFalsy();
- await expect(page.locator('#workout-recap')).toContainText('Workout saved. Nice work.');
+ await expect(page.locator('#workout-recap')).toContainText('First workout done!');
  await expect(page.locator('#workout-recap>.beginner-recap-details')).not.toHaveAttribute('open');
  await page.locator('#tab-prs:visible, #mobile-nav [data-tab="prs"]:visible').click();await expect(page.locator('#progress-analytics')).toContainText('1 workout saved in the last 7 days');
  await expect(page.locator('#progress-analytics')).not.toContainText('demonstrated-capacity');
@@ -134,4 +134,64 @@ test('narrow enlarged-text logging keeps fields and optional tips reachable and 
  await expect(page.locator('.set-rpe')).toHaveValue('');
  expect(await page.evaluate(()=>data.workouts.length)).toBe(0);
  await expect(page.locator('.set-weight')).toHaveValue('135.25');
+});
+
+test('first workout recap gives actuals, one save rule, and the exact saved record at 320px',async({page})=>{
+ await page.setViewportSize({width:320,height:740});
+ await page.locator('[data-beginner-entry=log]').click();
+ await page.locator('[data-first-workout-unit=lb]').click();
+ await page.evaluate(()=>document.documentElement.style.fontSize='20px');
+ await page.locator('.ex-name').fill('Recap Press');
+ await page.locator('.set-weight').fill('135');await page.locator('.set-reps').fill('5');await page.locator('.set-rpe').fill('8');
+ // A typed but unmarked manual set is included, not assumed to be checked.
+ await page.locator('[data-cockpit-review]').click();
+ const review=page.locator('#workout-review');
+ await expect(review.locator('.review-save-rule')).toHaveCount(1);
+ await expect(review.locator('.review-save-rule')).toContainText('including unchecked sets or cardio');
+ await expect(page.locator('#workout-save-status')).toBeEmpty();
+ expect(await page.evaluate(()=>data.workouts.length)).toBe(0);
+ await page.locator('#confirm-workout-save').click();
+ const recap=page.locator('#workout-recap');
+ await expect(recap.getByRole('heading',{name:'First workout done!'})).toBeVisible();
+ await expect(recap.getByRole('heading',{name:'First workout done!'})).toBeFocused();
+ await expect(recap.locator('.recap-saved-sets')).toContainText('Recap Press');
+ await expect(recap.locator('.recap-saved-sets')).toContainText('5×135lb @RPE8');
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+ const id=await page.evaluate(()=>data.workouts[0].id);
+ expect(await page.evaluate(()=>data.workouts[0].exercises[0].sets[0].done)).not.toBe(true);
+ await recap.getByRole('button',{name:'View workout',exact:true}).click();
+ const card=page.locator('[data-hist-id="'+id+'"]');
+ await expect(card.locator(':scope > details:last-child')).toHaveAttribute('open','');
+ await expect(card.locator(':scope > details:last-child > summary')).toBeFocused();
+ await expect(card).toContainText('5×135lb @RPE8');
+ await expect(recap).toBeHidden();expect(await page.evaluate(()=>data.workouts.length)).toBe(1);
+});
+
+test('recap opens the exact just-saved workout even with another same-day record and history filters',async({page})=>{
+ await page.locator('[data-beginner-entry=log]').click();
+ await page.evaluate(async()=>{
+  data.workouts=[{id:'existing-same-day',date:today(),notes:'Existing session',exercises:[{name:'Existing Squat',type:'strength',trackBy:'reps',sets:[{weight:100,reps:5,rpe:8}]}]}];
+  const plan=LoadnoteIntent.createPrescription([{name:'Scheduled Deadlift',type:'strength',sets:[{weight:100,reps:3,targetRpe:7}]}],{type:'manual',label:'Scheduled Deadlift'});
+  data.scheduledSessions=LoadnoteSchedule.create(data.scheduledSessions||[],{name:'Scheduled Deadlift',date:today(),prescription:plan},{id:'still-scheduled'});
+  await persistNow(data);
+  document.getElementById('history-search').value='Existing Squat';
+  fillWorkoutForm([{name:'New Bench',type:'strength',trackBy:'reps',sets:[{weight:50,reps:3,rpe:7}]}],'New session',false);
+  document.getElementById('wo-date').value=today();saveLoggerDraft();reviewWorkout();
+ });
+ await page.locator('#confirm-workout-save').click();
+ const recap=page.locator('#workout-recap');
+ await expect(recap.locator('.recap-saved-sets')).toContainText('New Bench');
+ await expect(recap).not.toContainText('First workout done!');
+ const id=await page.evaluate(()=>data.workouts.find(w=>w.id!=='existing-same-day').id);
+ const before=await page.evaluate(()=>JSON.stringify(data.workouts));
+ await recap.getByRole('button',{name:'View workout',exact:true}).click();
+ const record=page.locator('[data-hist-id="'+id+'"]');
+ await expect(record.locator(':scope > details:last-child')).toHaveAttribute('open','');
+ await expect(record.locator(':scope > details:last-child > summary')).toBeFocused();
+ await expect(record).toContainText('New Bench');
+ await expect(page.locator('[data-hist-id="existing-same-day"] > details:last-child')).not.toHaveAttribute('open','');
+ expect(await page.evaluate(()=>JSON.stringify(data.workouts))).toBe(before);
+ expect(await page.evaluate(()=>!!workoutEdit)).toBe(false);
+ await page.evaluate(()=>{showTab('dashboard');renderDashboard();});
+ await expect(page.locator('#today-training [data-today-train]')).toHaveAttribute('data-today-train','still-scheduled');
 });

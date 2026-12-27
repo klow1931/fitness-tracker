@@ -15,11 +15,12 @@
  function render(host,draft){
   const report=LoadnoteWorkoutReviewSets.inspect(draft);
   const add=(parent,tag,text)=>{const el=document.createElement(tag);el.textContent=text;parent.append(el);return el;};
-  if(report.missingRpe||report.excluded){
-   const notice=add(host,'section','');notice.className='review-recording-notice';notice.setAttribute('aria-label','Recording notes');
-   if(report.missingRpe)add(notice,'p',report.missingRpe+' included strength set'+(report.missingRpe===1?' has':'s have')+' no recorded RPE. You can save without it; effort-based comparisons will have less evidence.');
-   if(report.excluded)add(notice,'p',report.excluded+' unchecked target'+(report.excluded===1?' is':'s are')+' excluded. Only completed work from this prescribed workout will be saved.');
-  }
+  const notice=add(host,'section','');notice.className='review-recording-notice';notice.setAttribute('aria-label','Recording notes');
+  const pending=draft.edit?'Changes not saved yet. ':'Not saved yet. ';
+  const completedOnly=!!draft.sessionIntent?.prescription&&!draft.edit;
+  const rule=completedOnly?'Only work marked complete and shown below will be saved. '+(report.excluded?report.excluded+' unchecked target'+(report.excluded===1?' is':'s are')+' excluded.':'Unchecked targets are excluded.'):'All entered work shown below will be saved, including unchecked sets or cardio.';
+  add(notice,'p',pending+rule).className='review-save-rule';
+  if(report.missingRpe)add(notice,'p',report.missingRpe+' included strength set'+(report.missingRpe===1?' has':'s have')+' no recorded RPE. You can save without it; effort-based comparisons will have less evidence.');
   for(const {rowIndex,exercise,setNumbers} of report.exercises){
    const section=add(host,'section','');section.className='review-exercise';
    const head=add(section,'div','');head.className='review-exercise-head';add(head,'h3',exercise.name);

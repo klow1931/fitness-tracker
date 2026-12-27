@@ -32,7 +32,7 @@ function duplicateWorkout(id){
 }
 function reviewWorkout(){
   if(window.loggerSaving || !validateWorkoutForm())return;
-  document.getElementById('workout-save-status').textContent='Not yet saved. Confirm the reviewed workout to save it.';
+  document.getElementById('workout-save-status').textContent='';
   const draft=captureLoggerDraft();
   if(!draft.date)return showToast('Please select a date','error');
   const workout=LoadnoteSession.fromDraft(draft,workoutEdit?.id || window.LoadnoteCore.createId());
@@ -59,10 +59,6 @@ function reviewWorkout(){
   if(workout.notes)add('p','Notes: '+workout.notes);
   if(duplicateMatches.length){const warning=add('p','Possible duplicate: '+duplicateMatches.length+' saved workout'+(duplicateMatches.length===1?' has':'s have')+' the same date and recorded content. Save only if this is intentionally a separate session.');warning.className='workout-duplicate-warning';}
   if(workout.sessionIntent&&(workout.sessionIntent.deviationReason!=='none'||workout.sessionIntent.deviationNotes)){const reason=window.LoadnoteIntent.DEVIATION_REASONS[workout.sessionIntent.deviationReason]||'Other';add('p','Plan change: '+reason+(workout.sessionIntent.deviationNotes?' · '+workout.sessionIntent.deviationNotes:''));}
-  const unchecked=draft.rows.reduce((n,r)=>n+(r.sets || []).filter(s=>Number(s.reps || s.duration)>0 && !s.done).length,0);
-  const plannedActuals=!!draft.sessionIntent?.prescription&&!workoutEdit;
-  if(plannedActuals)add('p','Only sets and cardio marked complete are included as performed work. Unchecked targets are excluded.');
-  else add('p',unchecked?`${unchecked} manually entered or previously saved sets are unchecked. They are included in this review and will be saved.`:'All entered sets shown above will be saved.');
   const button=document.getElementById('confirm-workout-save');button.textContent=duplicateMatches.length?(workoutEdit?'Save duplicate change anyway':'Save duplicate anyway'):(workoutEdit?'Save changes':'Save workout');button.disabled=false;
   const dialog=document.getElementById('workout-review');if(!dialog.open)dialog.showModal();
 }
@@ -94,7 +90,7 @@ async function commitReviewedWorkout(){
   try{clearTimeout(saveTimer);await persistNow(next);}
   catch(error){lockSessionSaving(false);saveStatus.textContent='Workout not saved. Your entered sets remain here. Retry Save workout (or Save changes) before closing.';showToast('Could not save. Your draft and saved workout are unchanged.','error');return;}
   const editing=!!reviewedSession.edit;
-  const savedWorkout=reviewedSession.workout,previousWorkouts=data.workouts;
+  const savedWorkout=next.workouts.find(w=>String(w.id)===String(reviewedSession.workout.id))||reviewedSession.workout,previousWorkouts=data.workouts;
   const recapPRs=editing?[]:next.prs.filter(p=>p.sourceWorkoutId===savedWorkout.id&&!data.prs.some(old=>old.exercise.toLowerCase()===p.exercise.toLowerCase()&&estimated1RM(old.weight,old.reps)>=p.estimated1RM));
   const newBest=!editing && next.prs.some(p=>p.sourceWorkoutId===reviewedSession.workout.id && !data.prs.some(old=>old.exercise.toLowerCase()===p.exercise.toLowerCase() && estimated1RM(old.weight,old.reps)>=p.estimated1RM));
   data=next;
@@ -108,6 +104,7 @@ async function commitReviewedWorkout(){
   showToast(editing?'Workout updated':newBest?'Workout saved · New personal best!':'Workout saved · Session complete',newBest?'milestone':'success');
   if(typeof showWorkoutRecap==='function')showWorkoutRecap(savedWorkout,previousWorkouts,recapPRs,editing);
   window.LoadnoteTrainingContinuityUI?.renderRecap(savedWorkout,data,{editing,asOf:today()});
+  window.revealNavigationTarget?.('workout-recap','h2');
 }
 function updateSessionComparisons(){
   const date=document.getElementById('wo-date')?.value;if(!date)return;
