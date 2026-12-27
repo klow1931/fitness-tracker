@@ -62,6 +62,7 @@
   const communication=Communication?.answer(question,{preferences});if(communication)return communication;
   if(memoryReply)return memoryReply;
   const programmingLanguage=KnowledgeLinks?.programmingLanguage(question);if(programmingLanguage)return programmingLanguage;
+  const insight=(typeof module==='object'&&module.exports?require('./coach-training-history'):globalThis.LoadnoteCoachTrainingHistory)?.answerInsight(state,question,{asOf,unit});if(insight)return insight;
   const volume=(typeof module==='object'&&module.exports?require('./coach-training-history'):globalThis.LoadnoteCoachTrainingHistory)?.answerVolume(state,question,{asOf,unit,history});if(volume)return volume;
   const dateRange=(typeof module==='object'&&module.exports?require('./coach-training-history'):globalThis.LoadnoteCoachTrainingHistory)?.answerPeriod(state,question,{asOf,unit});if(dateRange)return dateRange;
   // An explicitly opened reflection workspace can discuss everyday topics.

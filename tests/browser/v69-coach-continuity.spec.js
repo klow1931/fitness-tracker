@@ -304,3 +304,68 @@ test('v7.33 offline Coach reviews independent logged work, planned overlap and s
  await expect(last.getByRole('button',{name:'Review recovery check-in',exact:true})).toBeVisible();
  expect(await page.evaluate(()=>JSON.stringify(data))).toBe(checked);expect(posts).toBe(0);
 });
+
+test('v7.34 one Home insight and both offline Coach views reconcile completed-week volume with recovery',async({page,context})=>{
+ test.setTimeout(120000);
+ let posts=0;await page.route('**/api/coach',r=>{posts++;return r.abort();});
+ await page.clock.setSystemTime(new Date('2026-12-27T12:00:00Z'));await boot(page);
+ await page.evaluate(()=>{
+  const name='Synthetic Close Grip Bench',id='v734-close';
+  data.exerciseCatalog.push({id,name,aliases:[]});
+  data.workouts.push(...['2026-11-30','2026-12-07','2026-12-14','2026-12-21'].map((date,i)=>({id:'v734-workout-'+i,date,exercises:[{exerciseId:id,name,sets:[{weight:70,reps:5,rpe:7}]}]})));
+  data.coachingReviews.push({version:1,id:'v734-check-in',kind:'weekly',asOf:'2026-12-27',from:'2026-12-21',createdAt:'2026-12-27T11:00:00.000Z',evidenceSignature:'synthetic',checkIn:{sleep:'poor',soreness:'elevated',fatigue:'elevated',notes:''}});
+  LoadnoteWeekStart.set(6);invalidateViews();showTab('dashboard');
+ });
+ const before=await page.evaluate(()=>JSON.stringify(data));await context.setOffline(true);
+ const card=page.locator('#home-training-insight');
+ await expect(card).toBeVisible();
+ await expect(card).toContainText('Review recovery before changing training');
+ await expect(card).toContainText('2 → 2 recorded sets');
+ await expect(card).toContainText('2026-11-29–2026-12-12');
+ await expect(card).toContainText('4 set entries lack completion');
+ await expect(card.getByRole('button')).toHaveCount(1);
+ await expect(card).not.toContainText('Consider increasing');
+ await page.evaluate(()=>LoadnoteWeekStart.set(0));
+ await expect(card).toContainText('2026-11-23–2026-12-06');
+ await expect(card).toContainText('1 → 2 recorded sets');
+ await page.evaluate(()=>LoadnoteWeekStart.set(6));
+ await card.getByRole('button',{name:'Review recovery check-in',exact:true}).click();
+ await expect(page.locator('#coaching-week-form')).toBeVisible();
+ expect(await page.evaluate(()=>JSON.stringify(data))).toBe(before);
+ await page.evaluate(()=>{showTab('coach');showSubTab('coach','co-chat');});
+ await ask(page,'Review my Synthetic Close Grip Bench volume');
+ const last=()=>page.locator('#chat-messages .assistant').last();
+ await expect(last()).toContainText('Review before changing volume');
+ await expect(last()).not.toContainText('Consider increasing');
+ await expect(last()).toContainText('4 saved set(s) did not retain a completion flag');
+ await expect(last()).toContainText('sleep poor, soreness elevated, fatigue elevated');
+ await ask(page,'Show my training insight');
+ await expect(last()).toContainText('Review recovery before changing training');
+ expect(await page.evaluate(()=>JSON.stringify(data))).toBe(before);
+ await page.evaluate(()=>showTab('dashboard'));await page.locator('#coach-companion-launcher').click();
+ await page.locator('#cc-input').fill('Show my training insight');await page.locator('#cc-form button').click();
+ await expect(page.locator('#cc-form button')).toBeEnabled();
+ await expect(page.locator('#cc-messages .assistant').last()).toContainText('Review recovery before changing training');
+ expect(await page.evaluate(()=>JSON.stringify(data))).toBe(before);expect(posts).toBe(0);
+});
+
+test('v7.34 Home insight links a comparable recorded improvement to the actual saved workout',async({page,context})=>{
+ test.setTimeout(120000);
+ await page.clock.setSystemTime(new Date('2026-12-27T12:00:00Z'));await boot(page);
+ await page.evaluate(()=>{
+  const name='Synthetic Seated Row',id='v734-row';
+  data.exerciseCatalog.push({id,name,aliases:[]});
+  data.workouts.push(...['2026-11-30','2026-12-07','2026-12-14','2026-12-21'].map((date,i)=>({id:'v734-progress-'+i,date,exercises:[{exerciseId:id,name,sets:[{weight:i<2?70:75,reps:5,rpe:7,done:true}]}]})));
+  LoadnoteWeekStart.set(6);setUnit('kg');invalidateViews();showTab('dashboard');
+ });
+ const before=await page.evaluate(()=>JSON.stringify(data));await context.setOffline(true);
+ const card=page.locator('#home-training-insight');
+ await expect(card).toContainText('Comparable logged progress');
+ await expect(card).toContainText('not proof of readiness');
+ await card.getByRole('button',{name:'Review saved workout · 2026-12-21',exact:true}).click();
+ const record=page.locator('#workout-history [data-hist-id="v734-progress-3"]');
+ await expect(record).toBeVisible();
+ await expect(record.locator(':scope > details:last-child')).toHaveAttribute('open','');
+ await expect(record).toContainText('Synthetic Seated Row');
+ expect(await page.evaluate(()=>JSON.stringify(data))).toBe(before);
+});

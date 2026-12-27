@@ -1,3 +1,7 @@
+# v7.34.0 — Personal training insights
+
+See [7.34.0](docs/releases-v7.34.md) for behavior and validation.
+
 # v7.33.0 — Evidence-based training continuity
 
 See [7.33.0](docs/releases-v7.33.md) for behavior and validation.

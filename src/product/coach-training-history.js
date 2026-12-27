@@ -199,24 +199,58 @@
   const comparable=r=>r.weight>0&&r.reps!==null&&r.rpe!==null;
   const matches=(r,p)=>earlier.some(a=>comparable(a)&&a.reps===r.reps&&p(a,r));
   const sameLoad=(a,b)=>Math.abs(a.weight-b.weight)<=0.5;
-  const harder=compare(recent,r=>comparable(r)&&matches(r,(a,b)=>sameLoad(a,b)&&b.rpe-a.rpe>=1)&&
+  const higherEffortRows=recent.filter(r=>comparable(r)&&matches(r,(a,b)=>sameLoad(a,b)&&b.rpe-a.rpe>=1)&&
     !matches(r,(a,b)=>sameLoad(a,b)&&b.rpe-a.rpe<1));
-  const improved=compare(recent,r=>comparable(r)&&matches(r,(a,b)=>b.rpe===a.rpe&&b.weight>a.weight+0.5)&&
+  const improvedRows=recent.filter(r=>comparable(r)&&matches(r,(a,b)=>b.rpe===a.rpe&&b.weight>a.weight+0.5)&&
     !matches(r,(a,b)=>b.rpe===a.rpe&&b.weight<a.weight-0.5));
+  const harder=compare(higherEffortRows,()=>true),improved=compare(improvedRows,()=>true);
+  const ref=rows=>({sessionId:rows.at(-1).workoutId,date:rows.at(-1).date});
   const comparableDays=compare(recent,r=>comparable(r)&&matches(r,(a,b)=>sameLoad(a,b)&&Math.abs(a.rpe-b.rpe)<=0.5));
-  if(harder>=2&&recent.length>=earlier.length&&!improved)return {direction:'reduce',reason:'On multiple recent days, the same load and reps took at least one more RPE point and set count did not fall. Review removing a small amount of work if this was not a planned hard week.'};
-  if(improved>=2&&!harder)return {direction:'hold',reason:'Load improved at the same reps and logged RPE on multiple days. The current workload is producing progress; no case to add sets yet.'};
+  if(harder>=2&&recent.length>=earlier.length&&!improved)return {direction:'reduce',signal:'higher-effort',reference:ref(higherEffortRows),reason:'On multiple recent days, the same load and reps took at least one more RPE point and set count did not fall. Review removing a small amount of work if this was not a planned hard week.'};
+  if(improved>=2&&!harder)return {direction:'hold',signal:'matched-progress',reference:ref(improvedRows),reason:'Load improved at the same reps and logged RPE on multiple days. The current workload is producing progress; no case to add sets yet.'};
   if(comparableDays>=2&&recent.length===earlier.length&&!harder&&!improved&&recent.every(r=>r.rpe<=7.5)&&
      weekly.every(rows=>rows.length===weekly[0].length)&&new Set(recent.map(r=>r.date)).size===new Set(earlier.map(r=>r.date)).size)
-   return {direction:'increase',reason:'Set count and matched work were steady, with all recent sets at RPE 7.5 or lower. If recovery is good and the current phase calls for more work, trial one extra set, then reassess.'};
-  if(comparableDays>=2&&!harder&&!improved&&recent.length>=earlier.length)return {direction:'hold',reason:'Matched work and effort were broadly steady, without clear evidence to add or cut sets.'};
+   return {direction:'increase',signal:'steady-low-effort',reason:'Set count and matched work were steady, with all recent sets at RPE 7.5 or lower. If recovery is good and the current phase calls for more work, trial one extra set, then reassess.'};
+  if(comparableDays>=2&&!harder&&!improved&&recent.length>=earlier.length)return {direction:'hold',signal:'steady',reason:'Matched work and effort were broadly steady, without clear evidence to add or cut sets.'};
   return {direction:'insufficient',reason:'The logged efforts, loads or set counts do not give a consistent signal. Keep the plan unchanged until you can compare similar sessions.'};
  }
- function answerVolume(state,question,{asOf,unit='kg',history=[],weekStart=globalThis.LoadnoteWeekStart?.get?.()??0}={}){
+ // Reuse the same saved recovery and phase evidence as continuity guidance.
+ // Reports are not measured readiness and cannot authorize a training change.
+ function volumeReviewContext(state,{asOf,weekStart=0}){
+  const continuity=typeof module==='object'&&module.exports?require('./training-continuity'):globalThis.LoadnoteTrainingContinuity;
+  const lifecycle=typeof module==='object'&&module.exports?require('./program-lifecycle'):globalThis.LoadnoteProgramLifecycle;
+  let phase=null,ambiguous=false,protectedPhase=false;
+  try{
+   const selected=lifecycle.select(state,asOf);
+   ambiguous=selected.status==='ambiguous';
+   if(selected.selection==='active'){
+    const p=selected.program,progress=lifecycle.progress(p,asOf);
+    phase={name:p.name,label:progress.phaseLabel};
+    protectedPhase=p.kind==='meet-cycle'||['deload','peaking','taper'].includes(progress.phase);
+   }
+   const report=continuity.conversation(state,{asOf,weekStartsOn:weekStart});
+   const evidence=continuity.priorityEvidence(state,report,{phaseProtected:protectedPhase,ambiguous});
+   const c=evidence.checkIn;
+   const recovery=evidence.concern?'concern':c&&c.sleep==='adequate'&&c.soreness==='usual'&&c.fatigue==='usual'?'reported':'unknown';
+   return {recovery,checkIn:c,fatigueReports:evidence.recent.fatigueReports.length,phase,protectedPhase,ambiguous};
+  }catch{return {recovery:'unknown',checkIn:null,fatigueReports:0,phase:null,protectedPhase:false,ambiguous:true};}
+ }
+ function guardedDirection(candidate,unmarked,context){
+  if(!candidate||candidate.direction==='insufficient')return candidate;
+  const reasons=[];
+  if(unmarked)reasons.push(unmarked+' set entries have unmarked completion; comparable completed work is not established.');
+  if(context.recovery==='concern')reasons.push('Recent recovery reports flag poor sleep, soreness or fatigue; review the check-in before changing volume.');
+  if(context.protectedPhase||context.ambiguous)reasons.push('Preserve the reviewed phase and event timeline; resolve program context before changing volume.');
+  if(candidate.direction==='increase'&&context.recovery==='unknown')reasons.push('Recovery is unknown; a low RPE is not proof of recovery.');
+  if(candidate.direction==='increase'&&!context.phase&&!context.ambiguous)reasons.push('No single current reviewed phase is established.');
+  if(reasons.length)return {direction:'review',signal:candidate.signal||null,reason:reasons.join(' ')+' Keep the reviewed plan unchanged until the evidence is resolved.'};
+  return candidate;
+ }
+ function answerVolume(state,question,{asOf,unit='kg',history=[],weekStart=globalThis.LoadnoteWeekStart?.get?.()??0,includeAllMovements=false}={}){
   const request=scopedRequest(question,history);
   if(!request||!validDay(asOf)||Support.health(question)||/\b(?:save|apply|rewrite|delete|schedule|replace)\b/i.test(question))return null;
-  const result=(text,evidence=[],followUps=[])=>({text,source:'Offline Coach · logged training volume and progress',readOnly:true,exactLoggedVolume:true,
-   evidence,intent:{topic:request.volume?'logged-volume':'imported-progress'},followUps});
+  const result=(text,evidence=[],followUps=[],actions=[])=>({text,source:'Offline Coach · logged training volume and progress',readOnly:true,exactLoggedVolume:true,
+   evidence,intent:{topic:request.volume?'logged-volume':'imported-progress'},followUps,actions});
   const catalog=state.exerciseCatalog||[], mappings=Readiness.list(state.exerciseRoles||[]);
   let workouts=Readiness.workoutsAt(state,asOf,null,true).workouts;
   let ranges,title;
@@ -256,11 +290,11 @@
    const group=groups.get(key)||{id,name,role:role||suggested,mapped:!!role,ambiguous:id===null&&owners.length>1,rows:[],unmarked:0};
    for(const s of e.sets||[]){
     if(!done(s))continue;
-    if(s.done!==true&&s.completed!==true)group.unmarked++;
     const numeric=(v)=>v==null||v===''||typeof v==='boolean'||!Number.isFinite(Number(v))?null:Number(v);
     const reps=numeric(s.reps),weight=numeric(s.weight),rpe=numeric(s.rpe);
     if(reps===null&&weight===null)continue;
-    group.rows.push({date:w.date,reps:Number.isInteger(reps)&&reps>0?reps:null,weight:weight!==null&&weight>=0?weight:null,rpe:rpe!==null&&rpe>=1&&rpe<=10?rpe:null});
+    const confirmed=s.done===true||s.completed===true;if(!confirmed)group.unmarked++;
+    group.rows.push({date:w.date,workoutId:String(w.id),confirmed,reps:Number.isInteger(reps)&&reps>0?reps:null,weight:weight!==null&&weight>=0?weight:null,rpe:rpe!==null&&rpe>=1&&rpe<=10?rpe:null});
    }
    groups.set(key,group);
   }
@@ -291,11 +325,12 @@
    const variations=entries.filter(e=>e.role?.role==='close-variation');
    if(variations.length)selected.push({name:'Close lift variations (separate)',aggregate:true,rows:variations.flatMap(e=>e.rows),unmarked:variations.reduce((n,e)=>n+e.unmarked,0)});
   }
+  if(includeAllMovements)selected.push(...entries.filter(e=>!e.ambiguous&&!selected.includes(e)));
   if(!selected.length)return result(title+' Name the exercise you want to review, or ask for squat, bench, deadlift or accessory volume.');
   const shownUnit=unit==='lb'?'lb':'kg',fmt=x=>Number((x*(shownUnit==='lb'?2.2046226218:1)).toFixed(1)).toLocaleString('en-US')+' '+shownUnit;
   const tally=s=>s.sets+' sets / '+s.reps+(s.unknownReps?' known':'')+' reps / '+(s.weightedSets?fmt(s.volumeKg)+' load × reps':'no loaded tonnage recorded')+
    (s.sets-s.weightedSets?' ('+(s.sets-s.weightedSets)+' sets without calculable external tonnage)':'');
-  const lines=[title],evidence=[];
+  const lines=[title],evidence=[],reviewContext=historical?null:volumeReviewContext(state,{asOf,weekStart});
   for(const e of [...new Set(selected)]){
    if(e.clarify||!e.rows.length){
     lines.push(e.name+': '+(e.clarify||'No confirmed working sets in this window.' )+(e.unmarked?' '+e.unmarked+' saved set(s) did not retain a completion flag.':''));
@@ -325,16 +360,58 @@
    }else{
     const earlier=e.rows.filter(r=>r.date<ranges[2]),recent=e.rows.filter(r=>r.date>=ranges[2]);
     const prior=stats(earlier),latest=stats(recent);
-    const decision=e.aggregate?null:volumeDirection(earlier,recent,ranges[2]);
+    const candidate=e.aggregate?null:volumeDirection(earlier,recent,ranges[2]);
+    const decision=guardedDirection(candidate,e.unmarked,reviewContext);
     lines.push(e.name+': '+tally(prior)+' → '+tally(latest)+'.'+note+
-      (decision?' '+({reduce:'Consider reducing',hold:'Keep the same',increase:'Consider increasing',insufficient:'Not enough evidence'}[decision.direction])+': '+decision.reason:' Decide per exercise, not from the combined tonnage.'));
-    evidence.push({name:e.name,prior,latest,decision});
+      (decision?' '+({reduce:'Consider reducing',hold:'Keep the same',increase:'Consider increasing',insufficient:'Not enough evidence',review:'Review before changing volume'}[decision.direction])+': '+decision.reason:' Decide per exercise, not from the combined tonnage.'));
+    const refs=[...new Map(e.rows.map(r=>[r.workoutId,{sessionId:r.workoutId,date:r.date}])).values()].reverse();
+    evidence.push({name:e.name,prior,latest,decision,unmarked:e.unmarked,aggregate:!!e.aggregate,refs:refs.slice(0,3)});
    }
   }
+  if(reviewContext?.checkIn){const c=reviewContext.checkIn;lines.push('Saved check-in '+c.date+': sleep '+c.sleep+', soreness '+c.soreness+', fatigue '+c.fatigue+'. These are reported observations, not a measured recovery score.');}
+  if(reviewContext?.fatigueReports)lines.push('Recent logs include '+reviewContext.fatigueReports+' reported fatigue deviation(s).');
   if(access.length>10&&(accessories||scopeAll))lines.push('Accessory total includes all '+access.length+' exercises; the ten with most logged sets are listed. Ask by exercise name for the rest.');
   if(entries.some(e=>e.ambiguous))lines.push('Ambiguous exercise names were excluded; resolve them in Exercises.');
   lines.push(historical?'This is a historical comparison, not a current volume recommendation. No workout or program changed.':'Recommendations use logged sets, comparable work and actual effort, not tonnage alone. Check recovery and planned deloads, tapers or peaks before adjusting. No workout or program changed.');
-  return result(lines.join('\n\n'),[{ranges,unit:shownUnit,exercises:evidence}],request.imported?['What about bench?','What about deadlift?']:['What about accessories?','What about squat?']);
+  const actions=[];
+  if(reviewContext?.recovery==='concern'||evidence.some(e=>e.decision?.direction==='review'&&e.decision.signal==='steady-low-effort'&&reviewContext?.recovery==='unknown'))actions.push({kind:'check-in',label:'Review recovery check-in'});
+  if(reviewContext?.protectedPhase||reviewContext?.ambiguous)actions.push({kind:'programming',label:'Review training plan'});
+  if(!historical&&evidence.length===1)actions.push(...navigationActions(evidence[0].refs||[]).slice(0,Math.max(0,4-actions.length)));
+  return result(lines.join('\n\n'),[{ranges,unit:shownUnit,exercises:evidence,...(reviewContext?{reviewContext}:{})}],request.imported?['What about bench?','What about deadlift?']:['What about accessories?','What about squat?'],actions);
  }
- return {resolve,inspect,answer,answerPeriod,answerVolume,navigationActions};
+ function insight(state,{asOf,unit='kg',weekStart=globalThis.LoadnoteWeekStart?.get?.()??0}={}){
+  if(!validDay(asOf)||!(state.workouts||[]).some(w=>w.date<=asOf))return null;
+  const result=answerVolume(state,'Review my weekly training volume',{asOf,unit,weekStart,includeAllMovements:true});
+  const data=result?.evidence?.[0];if(!data?.reviewContext)return null;
+  const ctx=data.reviewContext,rows=data.exercises.filter(e=>!e.aggregate&&e.prior&&e.latest&&e.latest.sets>0);
+  const score=e=>e.decision?.direction==='review'&&e.decision.signal?0:e.decision?.signal==='matched-progress'?1:e.decision?.signal==='higher-effort'?2:e.decision?.signal==='steady-low-effort'?3:4;
+  const row=rows.slice().sort((a,b)=>score(a)-score(b)||b.latest.sets-a.latest.sets||a.name.localeCompare(b.name))[0];
+  if(!row&&ctx.recovery!=='concern')return null;
+  const dates=data.ranges[0]+'–'+data.ranges[1]+' vs '+data.ranges[2]+'–'+data.ranges[3]+' (completed weeks)';
+  const fmt=x=>Number((x*(data.unit==='lb'?2.2046226218:1)).toFixed(1)).toLocaleString('en-US');
+  const totals=row?row.name+': '+row.prior.sets+' → '+row.latest.sets+' recorded sets, '+row.prior.reps+' → '+row.latest.reps+' recorded reps'+(row.prior.unknownReps||row.latest.unknownReps?' (some reps unknown)':'')+', '+(row.prior.weightedSets&&row.latest.weightedSets?fmt(row.prior.volumeKg)+' → '+fmt(row.latest.volumeKg)+' '+data.unit+' load × reps':'external tonnage not comparable')+'. ':'';
+  let title,reason,action;
+  if(ctx.recovery==='concern'){
+   title='Review recovery before changing training';reason='Recent saved recovery reports flag a concern. '+(row?.unmarked?row.unmarked+' set entries lack completion confirmation. ':'')+'Do not add work on the basis of tonnage or RPE alone.';action={kind:'check-in',label:'Review recovery check-in'};
+  }else if(ctx.protectedPhase||ctx.ambiguous){
+   title='Keep the reviewed phase intact';reason='Review program context and preserve planned recovery and any event timeline.';action={kind:'programming',label:'Review training plan'};
+  }else if(row?.unmarked){
+   title='Confirm recorded training evidence';reason=row.unmarked+' set entries have unmarked completion. Review the actual saved work before interpreting progress or changing volume.';action=navigationActions(row.refs)[0];
+  }else if(row?.decision?.signal==='matched-progress'){
+   title='Comparable logged progress';reason='Multiple comparable days show more load at the same reps and recorded RPE. This is observed progress, not proof of readiness.';action=navigationActions(row.decision.reference?[row.decision.reference]:row.refs)[0];
+  }else if(row?.decision?.signal==='higher-effort'){
+   title='Review effort and workload';reason='The same load and reps required more reported effort on multiple days; review the actual sets and recovery before changing work.';action=navigationActions(row.decision.reference?[row.decision.reference]:row.refs)[0];
+  }else if(row?.decision?.signal==='steady-low-effort'&&ctx.recovery==='unknown'){
+   title='Check recovery alongside steady work';reason='Matched low-effort work was steady, but recovery remains unknown.';action={kind:'check-in',label:'Review recovery check-in'};
+  }else{
+   title='Review recent training volume';reason='Compare actual sets, reps and effort against your reviewed plan; missing history is not zero and these totals do not establish readiness.';action=row?navigationActions(row.refs)[0]:null;
+  }
+  if(!action)action={kind:'progress',label:'Review progress'};
+  return {title,text:totals+reason,dates,action,evidence:row?{...data,exercises:[row]}:data};
+ }
+ function answerInsight(state,question,opts={}){
+  if(!/^(?:what is my|show(?: me)? my|review my|what are my|show(?: me)?) (?:latest |recent |weekly )?training insights?[?!.]*$/i.test(clean(question))||Support.health(question))return null;
+  const r=insight(state,opts);return {text:r?r.title+'. '+r.dates+'. '+r.text+' No workout or program changed.':'No completed-week strength evidence is available yet. Log actual workouts or review a recovery check-in. No training changed.',source:'Offline Coach · personal training insight',readOnly:true,evidence:r?[r.evidence]:[],actions:r?[r.action]:[],intent:{topic:'training-insight'}};
+ }
+ return {resolve,inspect,answer,answerPeriod,answerVolume,navigationActions,insight,answerInsight,volumeReviewContext};
 });

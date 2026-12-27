@@ -84,7 +84,9 @@ test('cached Coach reviews imported progress and accessory tonnage without a mod
   const volume=await ask('Review my accessory volume');
   await expect(volume).toContainText('All accessory work');
   await expect(volume).toContainText('2 sets / 10 reps');
-  await expect(volume).toContainText('Consider increasing');
+  await expect(volume).toContainText('Review before changing volume');
+  await expect(volume).toContainText('Recovery is unknown');
+  await expect(volume).not.toContainText('Consider increasing');
   expect(await page.evaluate(()=>JSON.stringify(data.workouts))).toBe(before);
  }finally{await context.close();await host.stop();}
 });
