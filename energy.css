@@ -1014,8 +1014,6 @@ body.dark .coach-research-sources a{color:#a5b4fc}
  .app-shell>header{margin-bottom:.45rem;gap:.25rem}
  .app-shell>header h1{font-size:1.25rem}
  .loadnote-focus-message{padding-block:.3rem;font-size:.72rem}
- #simple-view-banner{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem;padding:.5rem .65rem;margin-bottom:.65rem;font-size:.75rem}
- #simple-view-banner button{min-height:44px;font-size:.75rem;padding:.4rem .5rem;margin:0}
  #panel-prs .measure-hero,#panel-profile .measure-hero{padding:.65rem .8rem;border-radius:.75rem}
  #panel-prs .measure-hero h1,#panel-profile .measure-hero h1{font-size:1.2rem;margin:.2rem 0}
  #panel-prs .measure-hero p:not(.measure-eyebrow),#panel-profile .measure-hero p:not(.measure-eyebrow){display:none}
@@ -1156,13 +1154,8 @@ body.loadnote-guided-training #workout-recap.beginner-recap:not([hidden])~[data-
 .workout-continuation p{flex-basis:100%;font-size:.8rem;margin:0;color:var(--muted)}
 .workout-continuation button{min-height:44px;font-size:.8rem;white-space:normal;overflow-wrap:anywhere;max-width:100%}
 
-/* Two-way Home mode control stays visible in both modes; summary is read-only. */
-#simple-view-banner{display:block;padding:0;margin-bottom:.8rem;overflow:hidden}
-#simple-view-banner[hidden],#simple-home-summary[hidden]{display:none!important}
-#simple-view-banner #simple-show-all{display:flex;align-items:center;justify-content:space-between;gap:1rem;width:100%;min-height:64px;margin:0;padding:.85rem 1rem;border:0;border-radius:inherit;background:transparent;color:inherit;text-align:left;font:inherit;cursor:pointer}
-#simple-show-all [data-home-current]{font-weight:750}
-#simple-show-all [data-home-action]{font-size:.85rem;color:inherit;text-decoration:underline;text-underline-offset:.2em}
-#simple-show-all:focus-visible{outline:3px solid var(--accent,#4f46e5);outline-offset:-4px}
+/* Simple Home summary remains read-only; view mode lives in Profile. */
+#simple-home-summary[hidden]{display:none!important}
 #simple-home-summary{overflow-wrap:anywhere}
 .simple-home-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:1rem}
 .simple-home-heading h2{font-size:1.15rem;margin:.2rem 0 .5rem}
@@ -1174,11 +1167,8 @@ body.loadnote-guided-training #workout-recap.beginner-recap:not([hidden])~[data-
 .simple-home-latest p{margin:.3rem 0 .6rem}
 .simple-home-links{display:flex;flex-wrap:wrap;gap:.6rem}
 #simple-home-summary button{min-height:44px;white-space:normal}
-@media(max-width:480px){.simple-home-heading{flex-direction:column}.simple-home-count{max-width:none}.simple-home-links>*{flex:1 1 8rem}#simple-show-all [data-home-action]{max-width:50%;text-align:right}}
+@media(max-width:480px){.simple-home-heading{flex-direction:column}.simple-home-count{max-width:none}.simple-home-links>*{flex:1 1 8rem}}
 /* v7.10 — calmer hierarchy, shared goal and thumb-friendly set entry. */
-#simple-view-banner.home-view-bar{display:flex;justify-content:flex-end;padding:0;margin-bottom:.5rem;box-shadow:none;border:0;background:transparent}
-#simple-view-banner #simple-show-all.home-view-switch{width:auto;min-height:44px;max-width:100%;padding:.5rem .75rem;gap:1rem;border:1px solid var(--line,#cbd5e1);border-radius:.75rem;background:transparent;color:inherit;font-size:.85rem}
-#simple-show-all [data-home-current]{font-weight:700}
 #simple-home-goal[hidden]{display:none!important}
 #simple-home-goal h2{font-size:1.15rem;margin:0 0 .75rem}
 .home-goal-picker{display:grid;gap:.35rem;font-size:.85rem}
@@ -1206,7 +1196,6 @@ body.mobile-keyboard-open.logger-numeric-entry #coach-companion-launcher{display
  .training-cockpit-current{padding:.6rem}
  .training-cockpit-rest-actions button,.training-cockpit-link,.quick-done-button{min-height:44px}
  #simple-home-summary .simple-home-heading{flex-direction:row;flex-wrap:wrap}
- #simple-show-all [data-home-action]{max-width:none}
 }
 @media(max-width:360px){.training-cockpit-comparison{grid-template-columns:minmax(0,1fr)}.home-goal-values{gap:.35rem;font-size:.85rem}}
 
@@ -1222,7 +1211,6 @@ body.loadnote-simple-view #today-training .today-training-actions>.btn-secondary
 .simple-home-method>summary,.home-goal-choice>summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-size:.85rem;text-decoration:underline}
 .home-goal-name{font-size:1rem;overflow-wrap:anywhere;margin:.25rem 0}
 #simple-home-goal .home-goal-choice{margin:.5rem 0}
-#simple-view-banner.home-view-bar{justify-content:space-between;align-items:center;gap:.5rem;overflow:visible}
 #coach-companion-launcher.coach-home-access{position:static;flex:0 0 auto;min-height:44px;border:1px solid var(--line,#cbd5e1);border-radius:.75rem;background:transparent;color:inherit;box-shadow:none;margin:0;padding:.5rem .7rem;font-size:.85rem}
 
 /* Program setup keeps entry units and actual equipment beside their controls. */
@@ -1286,3 +1274,12 @@ body.loadnote-simple-view #today-training .today-training-actions>.btn-secondary
  body.loadnote-guided-training #workout-log-card .logger-set [data-workout-action="remove-set"]{grid-column:3;grid-row:2/5}
  body.loadnote-guided-training #workout-log-card .logger-set .quick-set-entry{grid-column:1/-1;grid-row:auto}
 }
+
+/* v7.38 — the Today action comes before secondary tools. Home mode is
+   controlled in Profile; importing remains reachable after onboarding. */
+#home-quick-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;margin-top:.65rem}
+#home-quick-actions>div[hidden]{display:none!important}
+#home-quick-actions button{min-height:44px;max-width:100%;font-size:.875rem;line-height:1.35;white-space:normal}
+#home-import-access{min-width:0}
+#home-import-access:empty{display:none}
+#coach-companion-launcher.coach-home-access{flex:0 1 auto}

@@ -76,6 +76,7 @@
       data.onboardingDismissed = true;
       saveData(data);
       updateOnboardingUI();
+      window.renderTodayTraining?.();
       showToast('Setup tips dismissed', 'info');
     }
 

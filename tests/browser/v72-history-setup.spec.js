@@ -1,3 +1,4 @@
+const {toggleHomeView}=require('./helpers/home-view');
 const {test,expect}=require('playwright/test');
 async function nav(page,tab){await page.locator('#tab-'+tab+':visible, #mobile-nav [data-tab="'+tab+'"]:visible').click();}
 test.beforeEach(async({page})=>{await page.goto('/');await expect(page.locator('.ex-name')).toHaveCount(1);});
@@ -20,7 +21,7 @@ test('Simple history puts sessions and search first while preserving filters and
  await page.locator('#history-extra-filters>summary').click();await page.locator('#history-from').fill('2020-01-01');await page.locator('#history-search').fill('morning');await expect(page.locator('[data-hist-id]')).toHaveCount(1);
  await page.locator('[data-hist-id=bench] .history-card-more>summary').click();await expect(page.locator('[data-hist-id=bench] [data-workout-action=duplicate]')).toBeVisible();
  await page.locator('#history-manage>summary').click();await expect(page.locator('[data-workout-action=export-json]')).toBeVisible();
- await nav(page,'dashboard');await page.locator('#simple-show-all').click();await page.evaluate(()=>{showTab('workouts');showSubTab('workouts','wo-history');});
+ await nav(page,'dashboard');await toggleHomeView(page);await page.evaluate(()=>{showTab('workouts');showSubTab('workouts','wo-history');});
  await expect(page.locator('#history-from')).toBeVisible();await expect(page.locator('#history-from')).toHaveValue('2020-01-01');await expect(page.locator('#history-search')).toHaveValue('morning');await expect(page.locator('[data-hist-id]')).toHaveCount(1);
  await nav(page,'profile');await page.locator('#profile-simple-view').click();await page.evaluate(()=>{showTab('workouts');showSubTab('workouts','wo-history');});
  await expect(page.locator('#history-extra-filters')).toHaveAttribute('open');await expect(page.locator('#history-from')).toHaveValue('2020-01-01');

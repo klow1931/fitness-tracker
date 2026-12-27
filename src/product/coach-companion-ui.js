@@ -228,7 +228,7 @@
   const launcher=document.getElementById('coach-companion-launcher'),dock=document.getElementById('gym-floor-dock');
   if(!launcher)return;
   launcher.style.bottom='';
-  const homeBar=surface()==='home'?document.getElementById('simple-view-banner'):null;
+  const homeBar=surface()==='home'?document.getElementById('home-quick-actions'):null;
   const training=surface()==='train'&&!document.body.classList.contains('train-launch-mode');
   let slot=document.getElementById('workout-coach-access');
   if(homeBar){if(launcher.parentElement!==homeBar)homeBar.prepend(launcher);}

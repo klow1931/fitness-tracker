@@ -1,3 +1,4 @@
+const {toggleHomeView}=require('./helpers/home-view');
 const {test,expect}=require('playwright/test');
 async function history(page){await page.evaluate(()=>{showTab('workouts');showSubTab('workouts','wo-history');});}
 test.beforeEach(async({page})=>{
@@ -11,7 +12,7 @@ test('active filters stay understandable and clearable with controls closed and 
  await expect(page.locator('#history-filter-status')).toBeVisible();await expect(page.locator('#history-filter-status')).toContainText('Source: Repeated workout');await expect(page.locator('#history-filter-status')).toContainText('Oldest first');await expect(page.locator('#workout-history')).toContainText('No matching workouts');
  await page.getByRole('button',{name:'Clear filters',exact:true}).click();await expect(page.locator('[data-hist-id]')).toHaveCount(1);await expect(page.locator('#history-filter-status')).toBeHidden();await expect(page.locator('#history-sort')).toHaveValue('newest');
  await page.locator('#history-search').fill('missing');await expect(page.locator('#history-filter-status')).toContainText('Search: missing');
- await page.evaluate(()=>showTab('dashboard'));await page.locator('#simple-show-all').click();await history(page);await expect(page.locator('#history-search')).toHaveValue('missing');await expect(page.locator('#history-filter-status')).toBeVisible();await page.getByRole('button',{name:'Clear filters',exact:true}).click();await expect(page.locator('[data-hist-id]')).toHaveCount(1);
+ await page.evaluate(()=>showTab('dashboard'));await toggleHomeView(page);await history(page);await expect(page.locator('#history-search')).toHaveValue('missing');await expect(page.locator('#history-filter-status')).toBeVisible();await page.getByRole('button',{name:'Clear filters',exact:true}).click();await expect(page.locator('[data-hist-id]')).toHaveCount(1);
  expect(await page.evaluate(()=>JSON.stringify(data.workouts))).toBe(before);
 });
 test('invalid dates have a visible recovery path and resetting returns to the first page',async({page})=>{

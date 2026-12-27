@@ -6,6 +6,8 @@
 
  function loggerDraft(){try{return typeof readLoggerDraft==='function'?readLoggerDraft():null;}catch{return null;}}
  function meaningfulDraftRows(draft){return (draft?.rows||[]).filter(row=>row?.name||(row?.sets||[]).some(set=>set?.reps||set?.duration||set?.weight||set?.rpe));}
+ function draftDetail(draft){return draft?.date?'Draft from '+esc(draft.date)+(meaningfulDraftRows(draft)[0]?.name?' · '+esc(meaningfulDraftRows(draft)[0].name):''):'Unfinished training';}
+ function draftNotice(draft){return draft&&window.LoadnoteDraftSaveHealth!=='failed'?'Your unfinished workout is saved on this device.':'Your unfinished workout is still open. Keep this page open and retry draft save if needed.';}
  function sessionContext(active,lifecycle,belongs){
   let session=null;
   if(active&&belongs&&window.LoadnoteProgramWorkoutViewer)try{session=LoadnoteProgramWorkoutViewer.day(data,today(),{asOf:today()}).find(s=>s.id===active.id)||null;}catch{}
@@ -93,7 +95,50 @@
   requestAnimationFrame(()=>{ensureFastStartUI();window.LoadnoteBeginnerUI?.renderGuide();const units=document.getElementById('first-workout-units');if(focusFirstWorkout&&units&&!units.hidden){units.focus({preventScroll:true});document.getElementById('workout-log-card')?.scrollIntoView({block:'start'});return;}const guide=document.getElementById('beginner-workout-guide'),cockpit=document.getElementById('training-cockpit'),first=document.querySelector('#exercise-rows > div');(window.LoadnoteBeginnerUI?.early?.().guided&&first?first:guide&&!guide.hidden?guide:cockpit&&!cockpit.hidden?cockpit:first||document.getElementById('workout-mode-title'))?.scrollIntoView({block:'start'});});
  }
  function leaveFastStart(destination){closeLaunchMode();document.body.classList.remove('train-fast-start-active','train-fast-options-open');destination();}
- function goTrain(){openFastStartLogger({compact:true});}
+ // Re-read at the action boundary. A stored draft, a live-only draft
+ // (including a failed checkpoint), or an edit must win over a new Start.
+ function trainingContext(){
+  const draft=loggerDraft(),report=LoadnoteTodayTraining.inspect(data,{day:today(),draft}),active=report.active;
+  let live=false;
+  try{live=typeof loggerHasContent==='function'&&loggerHasContent()||!!workoutEdit||
+   [...document.querySelectorAll('#exercise-rows input')].some(input=>input.validity?.badInput);}catch{}
+  if((draft||live)&&!report.openDraft){report.openDraft=true;report.unlinkedDraft=!active?.draftOpen;}
+  const lifecycle=window.LoadnoteProgramLifecycleUI?.currentReport?.()||null;
+  const belongs=!!(active&&lifecycle?.program&&['phase:','meet:','hypertrophy:','sport:'].some(prefix=>active.id.startsWith(prefix+lifecycle.program.id+':')));
+  const lifecycleGate=belongs&&['resolve-overdue','review-week','review-phase','review-programs'].includes(lifecycle.nextAction?.kind);
+  return {draft,report,active,lifecycle,belongs,lifecycleGate};
+ }
+ function runTrainingAction(action,{sessionId=null,revisionAt=null,sourceId=null}={}){
+  if(window.loggerSaving)return false;
+  const {report,active,lifecycle,lifecycleGate}=trainingContext();
+  if(report.openDraft){openFastStartLogger({compact:!document.getElementById('workout-edit-banner')||document.getElementById('workout-edit-banner').hidden});return true;}
+  if(action==='resume'){
+   window.showToast?.('There is no unfinished workout to resume. Choose Start workout when ready.','info');render();renderTrainLauncher();return false;
+  }
+  if(action==='today')action='start';
+  if(action==='start'||action==='review'){
+   // Do not silently start a different session after a rendered target changed.
+   if(!sessionId||!active||active.id!==sessionId||revisionAt&&active.revisionAt!==revisionAt){
+    window.showToast?.('Today’s training changed. Review the updated workout first.','info');render();renderTrainLauncher();return false;
+   }
+   if(lifecycleGate){closeLaunchMode();window.LoadnoteProgramLifecycleUI?.route?.(lifecycle);return true;}
+   if(action==='review'){
+    window.showToast?.('Program review status changed. Review today’s workout first.','info');render();renderTrainLauncher();return false;
+   }
+   window.startScheduledWorkout?.(sessionId);
+   requestAnimationFrame(()=>{if(loggerDraft()?.sessionIntent?.schedule?.id===sessionId)openFastStartLogger({compact:true});});
+   return true;
+  }
+  if(action==='repeat'){
+   if(window.repeatLastWorkout?.({sourceId,quiet:!!sourceId})===true){openFastStartLogger({compact:true});return true;}
+   return false;
+  }
+  if(action==='empty'){
+   if(typeof clearWorkoutForm==='function'){clearWorkoutForm(true);saveLoggerDraft?.();}
+   openFastStartLogger({compact:true});return true;
+  }
+  return false;
+ }
  function otherActions(report,primaryAction){
   const parts=[];
   if(!report?.openDraft&&(data.workouts||[]).length)parts.push('<button type="button" class="btn-secondary" data-train-repeat>Repeat last workout</button>');
@@ -102,21 +147,12 @@
   parts.push('<button type="button" class="btn-secondary" data-train-history>Workout history</button>');
   return parts.length?'<div class="train-launch-secondary"><span class="train-launch-secondary-label">Other ways to train</span>'+parts.join('')+'</div>':'';
  }
- function bindLauncher(host,report,active,lifecycle,lifecycleGate){
-  host.querySelector('[data-train-primary]')?.addEventListener('click',()=>{
-   const action=host.querySelector('[data-train-primary]').dataset.trainPrimary;
-   if(action==='resume'){openFastStartLogger({compact:true});return;}
-   if(action==='review'){closeLaunchMode();window.LoadnoteProgramLifecycleUI?.route?.(lifecycle);return;}
-   if(action==='start'){
-    const id=active?.id;window.startScheduledWorkout?.(id);
-    requestAnimationFrame(()=>{const draft=loggerDraft();if(draft?.sessionIntent?.schedule?.id===id)openFastStartLogger({compact:true});});return;
-   }
-   if(action==='empty'){if(!report.openDraft&&typeof clearWorkoutForm==='function'){clearWorkoutForm(true);saveLoggerDraft?.();}openFastStartLogger({compact:true});}
-  });
-  host.querySelector('[data-train-repeat]')?.addEventListener('click',()=>{openFastStartLogger({compact:true});requestAnimationFrame(()=>document.querySelector('[data-workout-action="repeat"]')?.click());});
+ function bindLauncher(host,active){
+  host.querySelector('[data-train-primary]')?.addEventListener('click',event=>runTrainingAction(event.currentTarget.dataset.trainPrimary,{sessionId:active?.id,revisionAt:active?.revisionAt}));
+  host.querySelector('[data-train-repeat]')?.addEventListener('click',()=>runTrainingAction('repeat'));
   host.querySelector('[data-train-templates]')?.addEventListener('click',()=>leaveFastStart(()=>{showTab('workouts');showSubTab('workouts','wo-templates');}));
   host.querySelector('[data-train-history]')?.addEventListener('click',()=>leaveFastStart(()=>{showTab('workouts');showSubTab('workouts','wo-history');}));
-  host.querySelector('[data-train-empty]')?.addEventListener('click',()=>{if(!report.openDraft&&typeof clearWorkoutForm==='function'){clearWorkoutForm(true);saveLoggerDraft?.();}openFastStartLogger({compact:true});});
+  host.querySelector('[data-train-empty]')?.addEventListener('click',()=>runTrainingAction('empty'));
  }
  function renderTrainLauncher(){
   if(!trainLaunchRequested)return;
@@ -124,17 +160,14 @@
   const editBanner=document.getElementById('workout-edit-banner');if(editBanner&&!editBanner.hidden){openFastStartLogger({compact:false});return;}
   showSubTab('workouts','wo-log');
   const host=document.getElementById('train-launcher');if(!host)return;
-  const draft=loggerDraft(),report=LoadnoteTodayTraining.inspect(data,{day:today(),draft}),active=report.active;
-  const lifecycle=window.LoadnoteProgramLifecycleUI?.currentReport?.()||null;
-  const belongs=!!(active&&lifecycle?.program&&(active.id.startsWith('phase:'+lifecycle.program.id+':')||active.id.startsWith('meet:'+lifecycle.program.id+':')));
-  const lifecycleGate=belongs&&['resolve-overdue','review-week','review-phase','review-programs'].includes(lifecycle.nextAction?.kind);
+  const {draft,report,active,lifecycle,belongs,lifecycleGate}=trainingContext();
   document.body.classList.add('train-launch-mode');document.body.classList.remove('train-fast-start-active','train-fast-options-open');
   let title='',subtitle='',badge='',preview='',primaryAction='',primaryLabel='';
   if(active?.draftOpen){
    title=active.name;subtitle='Your scheduled workout is already in progress.';badge='In progress';primaryAction='resume';primaryLabel='Resume workout';
    preview=exercisePreview(active);
   }else if(report.unlinkedDraft){
-   const rows=meaningfulDraftRows(draft);title='Workout in progress';subtitle='Your unfinished workout is saved on this device. Resume it before starting something new.';badge='Resume first';primaryAction='resume';primaryLabel='Resume workout';
+   const rows=meaningfulDraftRows(draft);title='Workout in progress';subtitle=draftNotice(draft)+' Resume it before starting something new.';badge='Resume first';primaryAction='resume';primaryLabel='Resume workout';
    preview=rows.slice(0,4).map(row=>'<div class="train-launch-exercise"><b>'+esc(row.name||'Exercise')+'</b><span>'+esc((row.sets||[]).length)+' set'+((row.sets||[]).length===1?'':'s')+'</span></div>').join('');
   }else if(active){
    title=active.name;subtitle=lifecycleGate?lifecycle.nextAction.label:(active.goal||'Today’s scheduled workout is ready.');badge=lifecycleGate?'Review first':'Ready';primaryAction=lifecycleGate?'review':'start';primaryLabel=lifecycleGate?lifecycle.nextAction.label:'Start workout';
@@ -142,28 +175,24 @@
   }else if(report.completed||report.loggedToday){
    title='Training logged';subtitle=report.completed?'Today’s scheduled training is complete. Start another session only if you intend to train again.':'Your workout is saved for today. You can train again or review your history.';badge='Complete';primaryAction='empty';primaryLabel='Start another workout';
   }else{
-   title='What are you training today?';subtitle='Nothing is scheduled today. Start simple, repeat something familiar, or choose a saved template.';badge='Open training';primaryAction='empty';primaryLabel='Start empty workout';
+   title='What are you training today?';subtitle='Nothing is scheduled today. Start simple, repeat something familiar, or choose a saved template.';badge='Open training';primaryAction='empty';primaryLabel='Start workout';
   }
-  host.innerHTML='<div class="train-launch-head"><div><p class="eyebrow">Train</p><h2>'+esc(title)+'</h2><p>'+esc(subtitle)+'</p></div><span class="badge">'+esc(badge)+'</span></div>'+(active?'<p class="more-hint">'+esc(sessionContext(active,lifecycle,belongs).meta)+'</p>':'')+(active&&!report.openDraft&&!lifecycleGate?performanceLine(active):nextScheduledCard(report,lifecycle))+'<div class="train-launch-actions"><button type="button" class="btn-primary" data-train-primary="'+esc(primaryAction)+'">'+esc(primaryLabel)+'</button></div>'+preview+otherActions(report,primaryAction);
-  bindLauncher(host,report,active,lifecycle,lifecycleGate);
+  host.innerHTML='<div class="train-launch-head"><div><p class="eyebrow">Train</p><h2>'+esc(title)+'</h2><p>'+esc(subtitle)+'</p></div><span class="badge">'+esc(badge)+'</span></div>'+(report.unlinkedDraft?'<p class="more-hint">'+draftDetail(draft)+'</p>':active?'<p class="more-hint">'+esc(sessionContext(active,lifecycle,belongs).meta)+'</p>':'')+(active&&!report.openDraft&&!lifecycleGate?performanceLine(active):nextScheduledCard(report,lifecycle))+'<div class="train-launch-actions"><button type="button" class="btn-primary" data-train-primary="'+esc(primaryAction)+'">'+esc(primaryLabel)+'</button></div>'+preview+otherActions(report,primaryAction);
+  bindLauncher(host,active);
  }
  function requestTrainLauncher(){trainLaunchRequested=true;requestAnimationFrame(renderTrainLauncher);}
 
  function render(){
   const host=document.getElementById('today-training');if(!host||!window.LoadnoteTodayTraining)return;
-  const draft=loggerDraft(),report=LoadnoteTodayTraining.inspect(data,{day:today(),draft});
+  const {draft,report,active,lifecycle,belongs,lifecycleGate}=trainingContext();
   const continuity=window.LoadnoteTrainingContinuity?.inspect(data,{asOf:today()})||null;
   const continuityHtml=window.LoadnoteTrainingContinuityUI?.home(continuity)||'';
-  const lifecycle=window.LoadnoteProgramLifecycleUI?.currentReport?.()||null;
-  const active=report.active;
-  const belongs=!!(active&&lifecycle?.program&&(active.id.startsWith('phase:'+lifecycle.program.id+':')||active.id.startsWith('meet:'+lifecycle.program.id+':')));
-  const lifecycleGate=belongs&&['resolve-overdue','review-week','review-phase','review-programs'].includes(lifecycle.nextAction?.kind);
   const context=sessionContext(active,lifecycle,belongs),sessionMeta=context.meta;
   if(active?.draftOpen){
 
-   host.innerHTML='<div class="today-training-head"><div><p class="eyebrow">Today</p><h2>'+esc(active.name)+'</h2><p>Workout in progress</p></div><span class="badge">In progress</span></div>'+(sessionMeta?'<p class="more-hint">'+esc(sessionMeta)+'</p>':'')+focusLine(active)+'<p class="more-hint">'+active.exerciseCount+' planned exercise'+(active.exerciseCount===1?'':'s')+' · '+active.setCount+' planned set'+(active.setCount===1?'':'s')+'.</p><div class="today-training-actions"><button type="button" class="btn-primary" data-today-resume>Resume workout</button></div>'+exercisePreview(active);
+   host.innerHTML='<div class="today-training-head"><div><p class="eyebrow">Today</p><h2>'+esc(active.name)+'</h2><p>Workout in progress</p></div><span class="badge">In progress</span></div>'+(sessionMeta?'<p class="more-hint">'+esc(sessionMeta)+'</p>':'')+focusLine(active)+'<p class="more-hint">'+active.exerciseCount+' planned exercise'+(active.exerciseCount===1?'':'s')+' · '+active.setCount+' planned set'+(active.setCount===1?'':'s')+'.</p><div class="today-training-actions"><button type="button" class="btn-primary" data-today-resume data-today-action="resume">Resume workout</button></div>'+exercisePreview(active);
   }else if(report.unlinkedDraft){
-   host.innerHTML='<p class="eyebrow">Today</p><h2>Workout in progress</h2><p>Your unfinished workout is saved on this device. Resume it before starting a new scheduled session.</p><button type="button" class="btn-primary" data-today-resume>Resume workout</button>';
+   host.innerHTML='<p class="eyebrow">Today</p><h2>Workout in progress</h2><p>'+draftDetail(draft)+'</p><p>'+esc(draftNotice(draft))+' Resume it before starting a new scheduled session.</p><button type="button" class="btn-primary" data-today-resume data-today-action="resume">Resume workout</button>';
   }else if(active){
 
    const adaptation=window.LoadnoteAdaptationExplanation?.forSession(data,active.id);
@@ -172,21 +201,22 @@
    host.innerHTML='<div class="today-training-head"><div><p class="eyebrow">Today</p><h2>'+esc(active.name)+'</h2><p>'+esc(lifecycleGate?lifecycle.nextAction.label:sessionMeta||'Scheduled training')+'</p></div><span class="badge">'+(lifecycleGate?'Review first':'Ready')+'</span></div>'+focusLine(active)+'<p class="more-hint">'+active.exerciseCount+' planned exercise'+(active.exerciseCount===1?'':'s')+' · '+active.setCount+' planned set'+(active.setCount===1?'':'s')+'. Targets are planned; log what you do.</p>'+(lifecycleGate?'':performanceLine(active))+adaptationHtml+'<div class="today-training-actions"><button type="button" class="btn-primary" '+(lifecycleGate?'data-today-lifecycle':'data-today-train="'+esc(active.id)+'"')+'>'+esc(lifecycleGate?lifecycle.nextAction.label:'Start workout')+'</button>'+viewWorkout+'<button type="button" class="btn-secondary" data-today-calendar>Calendar</button></div>'+exercisePreview(active);
   }else if(report.completed||report.loggedToday){
    const count=report.loggedToday||report.completed;
-   host.innerHTML='<p class="eyebrow">Today</p><h2>Training logged</h2><p>'+count+' workout'+(count===1?'':'s')+' saved today.</p>'+nextScheduledCard(report,lifecycle)+continuityHtml+'<div class="today-training-actions"><button type="button" class="btn-primary" data-today-resume>Start another workout</button><button type="button" class="btn-secondary" data-today-history>View workout history</button><button type="button" class="btn-secondary" data-today-calendar>View calendar</button></div>';
+   host.innerHTML='<p class="eyebrow">Today</p><h2>Training logged</h2><p>'+count+' workout'+(count===1?'':'s')+' saved today.</p>'+nextScheduledCard(report,lifecycle)+continuityHtml+'<div class="today-training-actions"><button type="button" class="btn-primary" data-today-resume data-today-action="empty">Start another workout</button><button type="button" class="btn-secondary" data-today-history>View workout history</button><button type="button" class="btn-secondary" data-today-calendar>View calendar</button></div>';
   }else{
-   const firstRun=window.LoadnoteBeginnerUI?.firstWorkoutEntry?.()&&!document.getElementById('onboarding-card')?.classList.contains('hidden');
-   host.innerHTML='<p class="eyebrow">Today</p><h2>No workout scheduled</h2><p>Train freely or use Calendar to schedule a reviewed plan.</p>'+nextScheduledCard(report,lifecycle)+continuityHtml+'<div class="today-training-actions"><button type="button" class="'+(firstRun?'btn-secondary':'btn-primary')+'" data-today-resume>Log workout</button><button type="button" class="btn-secondary" data-today-calendar>Open calendar</button></div>';
+   const onboarding=document.getElementById('onboarding-card'),firstRun=onboarding&&!onboarding.classList.contains('hidden');
+   host.innerHTML='<p class="eyebrow">Today</p><h2>No workout scheduled</h2><p>Train freely or use Calendar to schedule a reviewed plan.</p>'+nextScheduledCard(report,lifecycle)+continuityHtml+'<div class="today-training-actions">'+(firstRun?'':'<button type="button" class="btn-primary" data-today-resume data-today-action="empty">Start workout</button>')+'<button type="button" class="btn-secondary" data-today-calendar>Open calendar</button></div>';
   }
-  host.querySelector('[data-today-train]')?.addEventListener('click',e=>{const id=e.currentTarget.dataset.todayTrain;window.startScheduledWorkout?.(id);requestAnimationFrame(()=>{const next=loggerDraft();if(next?.sessionIntent?.schedule?.id===id)goTrain();});});
-  host.querySelector('[data-today-lifecycle]')?.addEventListener('click',()=>window.LoadnoteProgramLifecycleUI?.route?.(lifecycle));
+  host.querySelector('[data-today-train]')?.addEventListener('click',e=>runTrainingAction('start',{sessionId:e.currentTarget.dataset.todayTrain,revisionAt:active?.revisionAt}));
+  host.querySelector('[data-today-lifecycle]')?.addEventListener('click',()=>runTrainingAction('review',{sessionId:active?.id,revisionAt:active?.revisionAt}));
   host.querySelector('[data-today-view-workout]')?.addEventListener('click',()=>window.LoadnoteProgramWorkoutViewerUI?.open?.(lifecycle?.program?.id,active?.id));
-  host.querySelector('[data-today-resume]')?.addEventListener('click',goTrain);
+  host.querySelector('[data-today-resume]')?.addEventListener('click',event=>runTrainingAction(event.currentTarget.dataset.todayAction));
   host.querySelector('[data-today-history]')?.addEventListener('click',()=>{showTab('workouts');showSubTab('workouts','wo-history');});
   host.querySelector('[data-today-calendar]')?.addEventListener('click',()=>showTab('calendar'));
   window.LoadnoteBeginnerFirstWeekUI?.render?.(host,data,{asOf:today(),report,continuity});
  }
 
  document.addEventListener('click',event=>{if(event.target.closest?.('#tab-workouts,.mobile-nav-btn[data-tab="workouts"]'))requestTrainLauncher();},true);
+ window.LoadnoteTodayTrainingUI={action:runTrainingAction};
  window.renderTodayTraining=render;
  window.renderTrainLauncher=renderTrainLauncher;
  window.openFastStartLogger=openFastStartLogger;
