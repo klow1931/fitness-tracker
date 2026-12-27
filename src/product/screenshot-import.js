@@ -60,14 +60,14 @@
    else lines.push({y:w.y,words:[w]});
   }
   const lineWords=({words})=>words.sort((a,b)=>a.x-b.x).map(w=>w.text).join(' ');
-  const headings=['lifts?','rep\\s*scheme','starting\\s*(?:weight|load)','week\\s*#?\\s*1'];
+  const headings=['(?:lifts?|exercises?)','(?:rep\\s*scheme|sets\\s*(?:[x×/]|and)\\s*reps)','(?:starting|start)\\s*(?:weight|load)','week\\s*#?\\s*1'];
   const findHeader=line=>{
    const list=line.words;
    const joined=lineWords(line);
    const full=new RegExp(headings.join('\\s+')+'(?:\\s+week\\s*#?\\s*\\d+)+','i');
    const hit=joined.match(full);
    if(!hit)return null;
-   const found=[...hit[0].matchAll(/lifts?|rep\s*scheme|starting\s*(?:weight|load)|week\s*#?\s*(\d+)/gi)];
+   const found=[...hit[0].matchAll(/lifts?|exercises?|rep\s*scheme|sets\s*(?:[x×/]|and)\s*reps|(?:starting|start)\s*(?:weight|load)|week\s*#?\s*(\d+)/gi)];
    if(found.length<5||found.slice(3).some((m,i)=>Number(m[1])!==i+1))return null;
    let offset=0;
    const spans=list.map(w=>{const start=offset;offset+=w.text.length+1;return {w,start,end:offset-1};});
@@ -262,6 +262,8 @@
  }
  const gridTemplate='Day\tLift\tRep Scheme\tStarting Weight\tWeek 1\tWeek 2';
  const gridText=rows=>rows.map(row=>row.map(value=>clean(value).replace(/[\r\n\t]/g,' ')).join('\t')).join('\n');
+ const dayNumber=value=>clean(value).match(/^(?:day\s*#?\s*)?([1-7])\s*:?$/i)?.[1]||'';
+ const skipped=value=>/^(?:no|skip|skipped|not done|—|-)$/i.test(value);
  const weekdays=['mon','tue','wed','thu','fri','sat','sun'];
  const fullDays=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
  function gridRows(value){
@@ -270,21 +272,32 @@
   const split=x=>x.line.split(x.line.includes('\t')?'\t':'|').map(clean);
   const header=entries.shift();
   const head=header?split(header):[];
-  if(head.length<5||head.length>56||!/^day$/i.test(head[0])||!/^lifts?$/i.test(head[1])||
-   !/^rep scheme$/i.test(head[2])||!/^starting (?:weight|load)$/i.test(head[3])||head.slice(4).some((w,i)=>w.toLowerCase()!=='week '+(i+1)))throw Error('Keep the source header: Day | Lift | Rep Scheme | Starting Weight | Week 1 | Week 2 …');
-  const rows=entries.map(split);
-  if(!rows.length||rows.length>120)throw Error('Add 1–120 exercise rows, one per line.');
-  const rowLines=new Map(rows.map((row,i)=>[row,entries[i].number]));
-  const issues=[];
-  for(const [i,row] of rows.entries()){
-   const day=/^[1-7]$/.test(row[0])?'Day '+row[0]+' · ':'',line=rowLines.get(row),where=day+'exercise row '+(i+1)+' (grid line '+line+')';
-   if(!day)issues.push({line,column:0,message:where+': enter a Day number from 1 to 7.'});
+  if(head.length<5||head.length>56||!/^day$/i.test(head[0])||!/^(?:lifts?|exercises?)$/i.test(head[1])||
+   !/^(?:rep scheme|sets\s*(?:[x×/]|and)\s*reps)$/i.test(head[2])||!/^(?:starting|start) (?:weight|load)$/i.test(head[3])||
+   head.slice(4).some((w,i)=>!new RegExp('^week\\s*#?\\s*'+(i+1)+'$','i').test(w)))throw Error('Keep the source header: Day | Lift | Rep Scheme | Starting Weight | Week 1 | Week 2 …');
+  const rows=[],rowLines=new Map(),issues=[];
+  let activeDay='',previousLine=header.number,continued=0;
+  for(const entry of entries){
+   const row=split(entry),explicit=dayNumber(row[0]),line=entry.number;
+   // Blank Day cells can inherit only a visible, valid day from the same
+   // contiguous section. Never infer a leading day or cross a blank line.
+   if(line!==previousLine+1)activeDay='';
+   previousLine=line;
+   if(row[0])activeDay=explicit;
+   else if(activeDay&&row[1]){row[0]=activeDay;continued++;}
+   if(explicit)row[0]=explicit;
+   // A clearly labeled day-only separator is not an exercise row.
+   if(explicit&&/^day\b/i.test(split(entry)[0])&&row.slice(1).every(v=>!v)&&row.length<=head.length)continue;
+   rows.push(row);rowLines.set(row,line);
+   const day=/^[1-7]$/.test(row[0])?'Day '+row[0]+' · ':'',where=day+'exercise row '+rows.length+' (grid line '+line+')';
+   if(!day)issues.push({line,column:0,message:where+': enter a Day number from 1 to 7, or continue a clearly labeled day.'});
    if(row.length>head.length)issues.push({line,column:head.length,message:where+': extra column after '+head.at(-1)+'. Check the separators.'});
    if(!row[1])issues.push({line,column:1,message:where+': lift name missing. Enter the exercise in the Lift column.'});
    else if(row[1].length>120||!/[\p{L}\p{N}]/u.test(row[1]))issues.push({line,column:1,message:where+': lift name unreadable. Correct the Lift column.'});
   }
   if(issues.length){const error=Error(issues[0].message);error.gridIssues=issues;throw error;}
-  return {head,rows,rowLines};
+  if(!rows.length||rows.length>120)throw Error('Add 1–120 exercise rows, one per line.');
+  return {head,rows,rowLines,continued};
  }
 
  // Local, exact OCR name suggestions only. Never learn loads, reps, dates or
@@ -347,9 +360,11 @@
   const name=clean(replacement);
   if(!name||name.length>120||/[|\t\r\n]/.test(name)||!/[\p{L}\p{N}]/u.test(name))throw Error('Enter one exercise name.');
   const lines=value.split('\n'),keys=[];
+  const {rows,rowLines}=gridRows(value);
+  const byLine=new Map(rows.map(row=>[rowLines.get(row),row]));
   for(const target of targets){
    const index=target.line-1,row=lines[index]??'',sep=row.includes('\t')?'\t':'|',cells=row.split(sep);
-   if(target.column!==1||target.name!==targets[0].name||clean(cells[0])!==target.day||clean(cells[1])!==target.name)
+   if(target.column!==1||target.name!==targets[0].name||byLine.get(target.line)?.[0]!==target.day||clean(cells[1])!==target.name)
     throw Error('The grid changed. Preview it again before correcting names.');
    cells[1]=name;lines[index]=cells.join(sep);keys.push(reviewKey(target.line,name));
   }
@@ -366,7 +381,7 @@
   }
   for(const row of rows){
    const [day,name]=row,line=rowLines.get(row),label=liftKey(name);
-   if(known.has(label)||confirmed.has(reviewKey(line,name))||!row.slice(4).some(x=>x&&!/^(?:no|skip|skipped|not done|—|-)$/i.test(x)))continue;
+   if(known.has(label)||confirmed.has(reviewKey(line,name))||!row.slice(4).some(x=>x&&!skipped(x)))continue;
    const scores=new Map(),limit=Math.min(4,Math.max(1,Math.floor(label.length/3)));
    if(label.length>=3&&label.length<=64)for(const [candidate,display] of known){
     if(visualKey(label)===visualKey(candidate)){
@@ -382,6 +397,17 @@
   return issues;
  }
  const load=/^(\d{1,4}(?:\.\d{1,3})?)\s*(lbs?|kg)?(?:\s*[x×]\s*(\d{1,3}))?(?:\s*(lbs?|kg))?(?:\s+RPE\s*(\d{1,2}(?:\.\d)?))?$/i;
+ // Only interpret @ as effort after an explicit load × reps expression.
+ // A bare load @ number, percentages and out-of-range effort remain unclear.
+ function historyLoad(fragment){
+  const explicit=fragment.match(load);
+  if(explicit)return explicit;
+  const shorthand=fragment.match(/^(.+?)\s*@\s*(\d{1,2}(?:\.\d)?)$/);
+  if(!shorthand)return null;
+  const parsed=(shorthand[1]+' RPE '+shorthand[2]).match(load);
+  return parsed?.[3]&&Number(parsed[5])>=1&&Number(parsed[5])<=10?parsed:null;
+ }
+ const holdPattern=/^(?::\s*(\d{1,3})|(\d{1,2}):\s*(\d{2})|(\d{1,4})\s*(?:s|sec|seconds))$/i;
  function expandScheme(text){
   const groups=text.replace(/\s+(?:ea\.?|each)$/i,'').split(',').map(v=>v.trim().match(/^(\d{1,2})\s*[x×]\s*(\d{1,2})$/i));
   if(groups.some(g=>!g||Number(g[1])<1||Number(g[1])>12||Number(g[2])<1||Number(g[2])>50))return [];
@@ -391,7 +417,7 @@
  function convertGrid(value,mode,{weekStart='',dayMap='',unit='',useScheme=false,weekStartsOn=0}={}){
   if(!['history','program'].includes(mode))throw Error('Choose Program or Workout History.');
   if(!['lb','kg'].includes(unit))throw Error('Choose the default load unit; explicit units in cells take precedence.');
-  const {head,rows,rowLines}=gridRows(value);
+  const {head,rows,rowLines,continued}=gridRows(value);
   const aliases={tues:'tue',weds:'wed',thur:'thu',thurs:'thu'};
   const map=dayMap.split(',').map(v=>{const key=clean(v).toLowerCase().replace(/\.$/,'');return fullDays.findIndex((d,i)=>key===d.toLowerCase()||(aliases[key]||key)===weekdays[i]);});
   const maxDay=Math.max(...rows.map(r=>Number(r[0])));
@@ -408,9 +434,9 @@
    if(!/^\d{4}-\d{2}-\d{2}$/.test(weekStart)||!Number.isFinite(+start)||start.toISOString().slice(0,10)!==weekStart||(start.getUTCDay()+6)%7!==weekStartsOn)throw Error('Enter the '+fullDays[weekStartsOn]+' date of Week 1.');
   }
   const fields=mode==='history'?['Date','Exercise','Actual reps','Actual weight','Unit','Actual RPE','Type','Actual hold sec','Cardio minutes']:['Week','Day','Exercise','Sets','Reps','Weight','Unit','RPE','Type','Minutes'];
-  const results=[],groups=[],warnings=[],issues=[],weekReview=[],previousLoads=new Map();
+  const results=[],groups=[],warnings=[],issues=[],weekReview=[],previousLoads=new Map(),previousUnits=new Map();
   for(let w=0;w<head.length-4;w++){
-   const summary={week:w+1,sessions:0,included:0,skippedCells:0,blankCells:0,omitted:0,firstIssue:null};
+   const summary={week:w+1,sessions:0,included:0,skippedCells:0,skippedEntries:0,blankCells:0,omitted:0,firstIssue:null};
    weekReview.push(summary);
    for(let day=1;day<=maxDay;day++){
     const weekday=map[day-1];
@@ -426,7 +452,7 @@
       if(weeks.slice(0,w).some(Boolean)&&weeks.slice(w+1).some(Boolean))warn('blank week cell; no entry was imported. Leave blank if intentional.');
       continue;
      }
-     if(/^(?:no|skip|skipped|not done|—|-)$/i.test(cell)){summary.skippedCells++;continue;}
+     if(skipped(cell)){summary.skippedCells++;continue;}
      const key=name.toLowerCase().replace(/\s+/g,' ');
      if(names.has(key)){
       const line=rowLines.get(row),message=group.label+' · '+name+' (grid line '+line+'): repeated lift. Combine the entries or give them distinct names.';
@@ -439,12 +465,17 @@
      let kind='';
      const unclear=[];
      const missingReps=[];
+     // A bare number alongside explicit holds, or in a timed prescription,
+     // is ambiguous. Preserve good holds without inventing a missing colon.
+     const timedContext=mode==='history'&&(fragments.some(v=>holdPattern.test(v))||/(:\s*\d|\b\d+\s*(?:s|sec|seconds)\b)/i.test(scheme));
      const plannedRpe=target.match(/^RPE\s*(\d{1,2}(?:\.\d)?)\s*(?:\(All Sets\))?$/i)?.[1]||'';
      for(const [i,fragment] of fragments.entries()){
-      const flag=()=>unclear.push({index:i,original:fragment});
-      const hold=fragment.match(/^(?::\s*(\d{1,3})|(\d{1,2}):\s*(\d{2})|(\d{1,4})\s*(?:s|sec|seconds))$/i);
+      if(skipped(fragment)){summary.skippedEntries++;continue;}
+      const flag=extra=>unclear.push({index:i,original:fragment,...extra});
+      const hold=fragment.match(holdPattern);
       const minutes=fragment.match(/^(\d{1,4})\s*(?:min|minutes)$/i);
-      const numeric=fragment.match(load);
+      const numeric=mode==='history'?historyLoad(fragment):fragment.match(load);
+      if(timedContext&&/^\d{1,4}(?:\.\d{1,3})?$/.test(fragment)){flag({duration:true});continue;}
       if(hold&&mode==='history'){
        const sec=hold[1]||hold[4]||Number(hold[2])*60+Number(hold[3]);
        if(Number(sec)<1||Number(sec)>3600||Number(hold[3])>=60){flag();continue;}
@@ -467,7 +498,7 @@
       sets.push({kind:'strength',reps,weight:numeric[1],unit:u,rpe});
      }
      for(const set of sets){if(kind&&kind!==set.kind){kind='mixed';break;}kind=set.kind;}
-     if(kind==='mixed'){summary.omitted+=fragments.length;warn('mixed activity types; nothing imported for this cell',{omitted:fragments.length});continue;}
+     if(kind==='mixed'){const omitted=fragments.filter(v=>!skipped(v)).length;summary.omitted+=omitted;warn('mixed activity types; nothing imported for this cell',{omitted});continue;}
      summary.omitted+=unclear.length;
      summary.included+=sets.length;
      if(unclear.length){
@@ -477,6 +508,13 @@
      }
      if(expected&&fragments.length<expected)warn('only '+fragments.length+' of '+expected+' prescribed sets listed; no sets added to fill the gap');
      if(!sets.length)continue;
+     if(kind==='strength'){
+      const units=[...new Set(sets.map(set=>set.unit))].sort().join('/');
+      const prior=previousUnits.get(rowLines.get(row));
+      if(units.includes('/')||prior&&prior.week===w-1&&prior.units!==units)
+       warn('load units differ '+(units.includes('/')?'within this cell':'from the previous week')+'; check default and explicit units (values are unchanged).',{suspect:true});
+      previousUnits.set(rowLines.get(row),{week:w,units});
+     }
      if(kind==='strength'&&!unclear.length){
       // Flag unusually large changes only for equivalent, positive loads
       // in adjacent weeks. A warning is not a guessed correction.
@@ -515,7 +553,7 @@
    }
   }
   if(results.length>(mode==='history'?3000:1500))throw Error('Too many sets. Import a smaller grid at a time.');
-  return {value:results.length?csv([fields,...results]):'',count:results.length,groups,warnings,issues,weekReview};
+  return {value:results.length?csv([fields,...results]):'',count:results.length,groups,warnings,issues,weekReview,continued};
  }
  return {prepare,maxText,readNameMemory,nameMemorySuggestion,saveNameMemory,forgetNameMemory,readGrid,readGridTiles,compareGridReadings,gridReadCoverage,correctEntries,applyActualReps,applyGridCorrections,checkGridNames,correctGridNames,reviewKey,gridTemplate,gridText,convertGrid,fullDays:Object.freeze(fullDays)};
 });
