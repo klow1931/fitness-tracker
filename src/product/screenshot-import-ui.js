@@ -171,7 +171,7 @@
    labelWeekStart();
    const help=dialog.querySelector('[data-example]');
    let worker=null,token=0,busy=false,gridValue='',currentImage=null,gridMode=false;
-   let conflicts=[],photoNames=null,editors=[],omittedCount=0;
+   let conflicts=[],photoNames=null,editors=[],omittedCount=0,reviewSnapshot=null;
    const omission=document.createElement('label'),omit=document.createElement('input'),omitText=document.createElement('span');
    omit.type='checkbox';omission.hidden=true;omission.style.display='none';omission.append(omit,' ',omitText);
    confirm.closest('label').before(omission);omit.onchange=sync;
@@ -245,26 +245,39 @@
     if(pasteOnly){draft.closest('label').style.display='none';help.style.display='none';}
    }
    function pendingChanges(){return editors.filter(e=>e.field.value!==e.initial);}
+   function reviewOptions(){return {weekStart:start?.value,dayMap:days.value,unit:unit.value,useScheme:assume?.checked,weekStartsOn:Number(weekDay.value)};}
+   function snapshot(){return {text:input.value,context:JSON.stringify([mode,reviewOptions(),!recovery.hidden,acceptRecovery.checked])};}
+   function reviewMatches(){
+    const current=snapshot();
+    return reviewSnapshot!==null&&current.text===reviewSnapshot.text&&current.context===reviewSnapshot.context;
+   }
+   const staleMessage='The grid or import settings changed since this review. Your corrections are kept but cannot be applied here. Restore the reviewed grid and settings, or discard unapplied corrections and preview again.';
+   function requireCurrentReview(){
+    if(reviewMatches())return true;
+    confirm.checked=false;omit.checked=false;gridValue='';
+    error.textContent=staleMessage;sync();return false;
+   }
    function invalidate({reset=false}={}){
     gridValue='';confirm.checked=false;omit.checked=false;omittedCount=0;omission.hidden=true;omission.style.display='none';error.textContent='';
-    if(reset||!pendingChanges().length){editors=[];review.replaceChildren();}
-    else error.textContent='You have unapplied corrections. Apply them with the next preview, or discard them explicitly.';
+    if(reset||!pendingChanges().length){editors=[];reviewSnapshot=null;review.replaceChildren();}
+    else error.textContent=reviewMatches()?'You have unapplied corrections. Apply them with the next preview, or discard them explicitly.':staleMessage;
     sync();
    }
    function registerCorrection(issue,field,kind,index){
-    const row=input.value.split('\n')[issue.line-1]||'',cell=row.split(row.includes('\t')?'\t':'|')[issue.column]??'';
+    const row=reviewSnapshot.text.split('\n')[issue.line-1]||'',cell=row.split(row.includes('\t')?'\t':'|')[issue.column]??'';
     editors.push({field,initial:field.value,line:issue.line,column:issue.column,original:cell,kind,index});
     field.addEventListener('input',()=>{confirm.checked=false;omit.checked=false;sync();});
    }
    function applyPending(){
     const pending=pendingChanges();if(!pending.length)return true;
+    if(!requireCurrentReview())return false;
     if(pending.some(e=>!e.field.reportValidity()))return false;
     try{
-     const next=format.applyGridCorrections(input.value,pending.map(({field,line,column,original,kind,index})=>({line,column,original,kind,index,replacement:field.value})));
+     const next=format.applyGridCorrections(input.value,pending.map(({field,line,column,original,kind,index})=>({line,column,original,kind,index,replacement:field.value})),reviewSnapshot.text);
      input.value=next;editors=[];return true;
     }catch(e){error.textContent=e.message;pending[0].field.focus();sync();return false;}
    }
-   function applyPreview(){if(applyPending())gridButton.click();}
+   function applyPreview(){gridButton.click();}
 
    // Editing a proposed cell value must not remove its own editor.
    // Apply explicitly rebuilds the preview after committing it.
@@ -279,6 +292,7 @@
     showLayout(selector.value==='grid');input.value=format.gridTemplate;invalidate({reset:true});
    };
    function jumpToCell(issue){
+    if(!requireCurrentReview())return;
     const lines=input.value.split('\n'),index=issue.line-1;
     if(index<0||index>=lines.length)return;
     const row=lines[index],sep=row.includes('\t')?'\t':'|',cells=row.split(sep);
@@ -365,6 +379,7 @@
       box.append(option,locations);
      }
      function choose(value){
+      if(!requireCurrentReview())return;
       const targets=repeat.checked?matches:[issue];
       let result;
       try{result=format.correctGridNames(input.value,targets,value);}
@@ -409,6 +424,7 @@
      edit.type='button';edit.className='btn-secondary';edit.textContent='Edit only this cell';
      edit.setAttribute('aria-label','Edit only this cell: '+issue.message);
      edit.onclick=()=>{
+      if(!requireCurrentReview())return;
       const lines=input.value.split('\n'),index=issue.line-1;
       if(index<1||index>=lines.length)return;
       const sep=lines[index].includes('\t')?'\t':'|';
@@ -461,13 +477,16 @@
    gridButton.onclick=()=>{
     if(!applyPending())return;
     invalidate({reset:true});
+    // Bind all issue coordinates and editor values to this reviewed source.
+    reviewSnapshot=snapshot();
     try{
      if(photoNames){
       if(undoNames&&undoNames.after===input.value){
        const undo=document.createElement('button');undo.type='button';undo.className='btn-secondary';
        undo.textContent='Undo last name review ('+undoNames.count+' '+(undoNames.count===1?'row':'rows')+')';
        undo.onclick=()=>{
-        if(!undoNames||input.value!==undoNames.after)return;
+        if(!undoNames||input.value!==undoNames.after||!requireCurrentReview())return;
+        if(pendingChanges().length){error.textContent='Apply or discard your unapplied corrections before undoing the name review.';sync();return;}
         input.value=undoNames.before;confirmedNames.clear();
         for(const key of undoNames.confirmed)confirmedNames.add(key);
         pendingMemory=undoNames.memory;nameDecisions=undoNames.decisions;
@@ -480,7 +499,7 @@
       const issues=format.checkGridNames(input.value,catalog,confirmedNames);
       if(issues.length){showNameReview(issues);sync();return;}
      }
-     const result=format.convertGrid(input.value,mode,{weekStart:start?.value,dayMap:days.value,unit:unit.value,useScheme:assume?.checked,weekStartsOn:Number(weekDay.value)});
+     const result=format.convertGrid(input.value,mode,reviewOptions());
      gridValue=result.value;
      const summary=document.createElement('p');
      summary.textContent=result.count?result.count+(result.count===1?' import row across ':' import rows across ')+result.groups.length+(result.groups.length===1?' session.':' sessions.')+' Open sessions to check the values.':'No importable entries yet. Check the grid and the flagged cells.';
@@ -516,7 +535,7 @@
     }
     sync();
    };
-   function sync(){submit.disabled=busy||!confirm.checked||(gridMode&&(pendingChanges().length>0||omittedCount>0&&!omit.checked))||!(gridMode?gridValue:draft.value.trim());gridButton.disabled=busy||conflicts.length>0||(!recovery.hidden&&!acceptRecovery.checked);}
+   function sync(){submit.disabled=busy||!confirm.checked||(gridMode&&(!reviewMatches()||pendingChanges().length>0||omittedCount>0&&!omit.checked))||!(gridMode?gridValue:draft.value.trim());gridButton.disabled=busy||conflicts.length>0||(!recovery.hidden&&!acceptRecovery.checked);}
    function stop(){
     token++;busy=false;
     if(worker){worker.terminate().catch(()=>{});worker=null;}
@@ -650,6 +669,7 @@
    }
    submit.onclick=()=>{
     if(submit.disabled)return;
+    if(gridMode&&!requireCurrentReview())return;
     try{
      const value=gridMode?gridValue:format.prepare(draft.value,mode);
      if(mode==='history'&&receiveCompleted){

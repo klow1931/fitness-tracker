@@ -231,14 +231,14 @@ test('batch corrections preserve edits across cells and combine set and rep corr
   {line:2,column:4,original:'135x5,13Sx5,125 lb RPE 8',kind:'reps',index:2,replacement:'4'},
   {line:3,column:4,original:'2O5x3,185 kg',kind:'set',index:0,replacement:'205x3'},
   {line:3,column:4,original:'2O5x3,185 kg',kind:'reps',index:1,replacement:'3'}];
- const fixed=applyGridCorrections(raw,changes);
+ const fixed=applyGridCorrections(raw,changes,raw);
  assert.match(fixed,/135x5, 135x5, 125 lb × 4 RPE 8\|No/);
  assert.match(fixed,/205x3, 185 kg × 3\|$/);
  const result=convertGrid(fixed,'history',{weekStart:'2026-11-02',dayMap:'Mon,Thu',unit:'lb'});
  assert.equal(result.count,5);assert.equal(result.weekReview[0].omitted,0);assert.equal(result.weekReview[1].included,0);
- assert.throws(()=>applyGridCorrections(raw,[...changes,{...changes[0],kind:'cell',replacement:'125x4'}]),/either/);
- assert.throws(()=>applyGridCorrections(raw.replace('2O5x3','215x3'),changes),/source cell changed/);
- assert.throws(()=>applyGridCorrections(raw,[...changes.slice(0,3),{...changes[3],replacement:'0'}]),/actual reps/);
+ assert.throws(()=>applyGridCorrections(raw,[...changes,{...changes[0],kind:'cell',replacement:'125x4'}],raw),/either/);
+ assert.throws(()=>applyGridCorrections(raw.replace('2O5x3','215x3'),changes,raw),/reviewed grid changed/);
+ assert.throws(()=>applyGridCorrections(raw,[...changes.slice(0,3),{...changes[3],replacement:'0'}],raw),/actual reps/);
 });
 
 test('close-up coverage reports uncertain and additional rows without inventing data',()=>{
@@ -279,4 +279,17 @@ test('remembered names are exact, bounded, explicit suggestions and never change
  const broken={getItem:()=>'{malformed',setItem:()=>{throw Error('quota')},removeItem:()=>{}};
  assert.deepEqual(F.readNameMemory(broken),[]);
  assert.throws(()=>F.saveNameMemory(broken,[{from:'Typo',to:'Exercise'}]),/quota/);
+});
+
+test('correction coordinates stay bound to exact reviewed rows and columns, even at equal weights',()=>{
+ const {applyGridCorrections}=require('../src/product/screenshot-import');
+ const header='Day|Lift|Rep Scheme|Starting Weight|Week 1|Week 2';
+ const bench='1|Bench Press|1x5||135 lb|135 lb',squat='1|Squat|1x5||135 lb|135 lb';
+ const raw=[header,bench,squat].join('\n');
+ const changes=[{line:2,column:4,original:'135 lb',kind:'reps',index:0,replacement:'4'}];
+ for(const changed of [[header,squat,bench].join('\n'),raw.replace('Bench Press','Deadlift'),raw.replace('Week 1|Week 2','Week 2|Week 1'),raw.replace('1|Squat','2|Squat')]){
+  assert.throws(()=>applyGridCorrections(changed,changes,raw),/reviewed grid changed/);
+ }
+ assert.throws(()=>applyGridCorrections(raw,changes),/reviewed grid changed/);
+ assert.equal(applyGridCorrections(raw,changes,raw),[header,bench.replace('135 lb|','135 lb × 4|'),squat].join('\n'));
 });

@@ -706,3 +706,68 @@ test('optional remembered photo names survive reload as review-only suggestions 
  expect(await page.evaluate(()=>window.LoadnoteScreenshotImport.readNameMemory(localStorage))).toEqual([]);
  expect(await counts(page)).toEqual([0,0,0]);
 });
+
+test('stale equal-weight corrections cannot move between exercises, weeks, or settings',async({page})=>{
+ await page.getByRole('button',{name:/Bring my program/}).click();
+ await page.getByRole('button',{name:'Paste spreadsheet grid',exact:true}).click();
+ const d=page.getByRole('dialog',{name:'Paste spreadsheet grid',exact:true});
+ await d.getByLabel('Spreadsheet contains').selectOption('history');
+ const grid=d.getByLabel('Review spreadsheet grid'),preview=d.getByRole('button',{name:'Preview spreadsheet',exact:true});
+ const header='Day|Lift|Rep Scheme|Starting Weight|Week 1|Week 2';
+ const bench='1|Bench Press|1x5||135 lb|135 lb',squat='1|Squat|1x5||135 lb|135 lb';
+ const original=[header,bench,squat].join('\n'),swapped=[header,squat,bench].join('\n');
+ await grid.fill(original);
+ await d.getByLabel('Monday of Week 1').fill('2025-11-03');
+ await d.getByLabel('Training weekdays in Day order').fill('Mon');
+ await d.getByLabel('Default load unit').selectOption('lb');
+ const next=d.getByRole('button',{name:'Continue to import review'});
+ const before=await counts(page);
+ await preview.click();
+ const first=d.getByLabel('Actual reps for set 1 (135 lb)').first();
+ await first.fill('4');
+ const assertStale=async(expected)=>{
+  await expect(d.getByRole('alert')).toContainText('changed since this review');
+  await expect(grid).toHaveValue(expected);
+  await expect(first).toHaveValue('4');
+  await expect(next).toBeDisabled();
+  expect(await counts(page)).toEqual(before);
+ };
+ await grid.fill(swapped);
+ await d.getByRole('button',{name:'Apply all corrections and preview'}).click();
+ await assertStale(swapped);
+ await d.getByRole('button',{name:/Edit only this cell:.*Squat/}).first().click();
+ await expect(d.getByLabel('Cell value',{exact:true})).toHaveCount(0);
+ await assertStale(swapped);
+ const renamed=original.replace('Bench Press','Deadlift');
+ await grid.fill(renamed);await preview.click();await assertStale(renamed);
+ const moved=original.replace('Week 1|Week 2','Week 2|Week 1');
+ await grid.fill(moved);await d.getByRole('button',{name:'Apply actual reps'}).first().click();await assertStale(moved);
+ await grid.fill(original);
+ // Every setting that changes the meaning of an entry must be reviewed again.
+ await d.getByLabel('Default load unit').selectOption('kg');await preview.click();await assertStale(original);
+ await d.getByLabel('Default load unit').selectOption('lb');
+ await d.getByLabel('Monday of Week 1').fill('2025-11-10');await preview.click();await assertStale(original);
+ await d.getByLabel('Monday of Week 1').fill('2025-11-03');
+ await d.getByLabel('Training weekdays in Day order').fill('Tue');await preview.click();await assertStale(original);
+ await d.getByLabel('Training weekdays in Day order').fill('Mon');
+ await d.getByLabel('Training week starts on').selectOption({label:'Sunday'});await preview.click();await assertStale(original);
+ await d.getByLabel('Training week starts on').selectOption({label:'Monday'});
+ await d.getByLabel('For weight-only sets, I performed the prescribed reps.').check();await preview.click();await assertStale(original);
+ await d.getByLabel('For weight-only sets, I performed the prescribed reps.').uncheck();
+ await d.getByLabel('Spreadsheet contains').selectOption('program');await preview.click();await assertStale(original);
+ await d.getByLabel('Spreadsheet contains').selectOption('history');
+ // Restoring the exact review is safe; only Bench Press receives the correction.
+ await d.getByRole('button',{name:'Apply all corrections and preview'}).click();
+ const corrected=[header,bench.replace('135 lb|','135 lb × 4|'),squat].join('\n');
+ await expect(grid).toHaveValue(corrected);
+ await expect(next).toBeDisabled();
+ expect(await counts(page)).toEqual(before);
+ // Discarding stale proposals refreshes the new source, without transferring edits.
+ await d.getByLabel('Actual reps for set 1 (135 lb)').first().fill('3');
+ await grid.fill(swapped);await preview.click();
+ await d.getByRole('button',{name:'Discard unapplied corrections'}).click();
+ await expect(grid).toHaveValue(swapped);
+ await expect(d.getByLabel('Actual reps for set 1 (135 lb)').first()).toHaveValue('');
+ await expect(next).toBeDisabled();
+ expect(await counts(page)).toEqual(before);
+});
