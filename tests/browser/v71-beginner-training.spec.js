@@ -71,3 +71,66 @@ test('narrow and enlarged-text first workout has reachable options and no horizo
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
  await page.locator('[data-cockpit-options]').click();await expect(page.locator('[data-workout-action=track-duration]').first()).toBeVisible();
 });
+
+test('phone first set and primary action fit above tabs before entering weight or reps',async({page},info)=>{
+ test.skip(!info.project.name.startsWith('mobile-'),'Mobile first-set acceptance');
+ await page.setViewportSize({width:390,height:844});
+ await page.locator('[data-beginner-entry=log]').click();
+ const guide=page.locator('#beginner-workout-guide'),complete=page.locator('[data-quick-complete]:visible');
+ await expect(guide).not.toHaveAttribute('open');
+ await expect(complete).toBeDisabled();
+ await expect.poll(()=>page.evaluate(()=>{
+  const nav=document.getElementById('mobile-nav').getBoundingClientRect();
+  return ['.ex-name','.set-reps','.set-weight','.set-rpe','[data-quick-complete]'].every(selector=>{
+   const rect=document.querySelector(selector).getBoundingClientRect();
+   return rect.top>=0&&rect.bottom<=nav.top&&rect.width>0&&rect.height>=44;
+  });
+ })).toBe(true);
+ await page.locator('.ex-name').fill('Goblet Squat');await page.locator('.set-reps').fill('8');
+ await expect(complete).toBeDisabled();
+ await page.locator('.set-weight').fill('22.5');await page.locator('.set-rpe').fill('7.5');
+ await expect(complete).toBeEnabled();
+ await expect.poll(()=>page.evaluate(()=>{
+  const nav=document.getElementById('mobile-nav').getBoundingClientRect();
+  return ['.set-reps','.set-weight','.set-rpe','[data-quick-complete]'].every(selector=>{
+   const rect=document.querySelector(selector).getBoundingClientRect();
+   return rect.top>=0&&rect.bottom<=nav.top&&rect.width>0;
+  });
+ })).toBe(true);
+ await complete.click();
+ await expect(page.locator('.set-done-check')).toBeChecked();
+ await page.locator('[data-cockpit-undo]').click();
+ await expect(page.locator('.set-done-check')).not.toBeChecked();
+ await expect(page.locator('.set-rpe')).toHaveValue('7.5');
+ await complete.click();
+ await page.locator('[data-cockpit-review]').click();
+ await page.locator('#confirm-workout-save').click();
+ await expect.poll(()=>page.evaluate(()=>data.workouts.length)).toBe(1);
+ expect(await page.evaluate(()=>data.workouts[0].exercises[0].sets[0].rpe)).toBe(7.5);
+});
+
+test('narrow enlarged-text logging keeps fields and optional tips reachable and restores the draft',async({page},info)=>{
+ test.skip(!info.project.name.startsWith('mobile-'),'Mobile first-set acceptance');
+ await page.setViewportSize({width:320,height:740});
+ await page.locator('[data-beginner-entry=log]').click();
+ await page.locator('[data-first-workout-unit=kg]').click();
+ await page.evaluate(()=>document.documentElement.style.fontSize='20px');
+ await page.locator('.ex-name').fill('Goblet Squat');
+ await page.locator('.set-reps').fill('8');await page.locator('.set-weight').fill('135.25');
+ await expect(page.locator('[data-quick-complete]:visible')).toBeEnabled();
+ expect(await page.evaluate(()=>{
+  const [reps,load,rpe]=['.set-reps','.set-weight','.set-rpe'].map(s=>document.querySelector(s).getBoundingClientRect());
+  return reps.bottom<=load.top&&load.bottom<=rpe.top&&load.width>=100;
+ })).toBe(true);
+ const guide=page.locator('#beginner-workout-guide');
+ await guide.locator('summary').click();await expect(guide).toHaveAttribute('open','');
+ await guide.locator('summary').click();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+ await page.reload();
+ await expect(page.locator('.ex-name')).toHaveCount(1);
+ await page.evaluate(()=>{showTab('workouts');showSubTab('workouts','wo-log');});
+ await expect(page.locator('.set-reps')).toHaveValue('8');
+ await expect(page.locator('.set-rpe')).toHaveValue('');
+ expect(await page.evaluate(()=>data.workouts.length)).toBe(0);
+ await expect(page.locator('.set-weight')).toHaveValue('135.25');
+});
