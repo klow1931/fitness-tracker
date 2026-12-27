@@ -79,3 +79,54 @@ test('Appearance title stays on one line while its description fits enlarged pho
  }
  await page.screenshot({path:info.outputPath('appearance-enlarged-text.png')});
 });
+
+test('welcome uses consistent text roles and emphasizes first workout over Dismiss',async({page},info)=>{
+ await page.evaluate(()=>showTab('dashboard'));
+ await expect(page.locator('#onboarding-card')).toBeVisible();
+ const roles=await page.evaluate(()=>{
+  const getSize=s=>getComputedStyle(document.querySelector(s)).fontSize;
+  const sizes=[...document.querySelectorAll('#onboarding-card *')].filter(e=>e.getClientRects().length&&[...e.childNodes].some(n=>n.nodeType===3&&n.textContent.trim())).map(e=>getComputedStyle(e).fontSize);
+  return {heading:getSize('#onboarding-card h2'),primary:getSize('#first-workout-entry-label'),dismiss:getSize('#onboarding-card button[onclick="dismissOnboarding()"]'),hint:getSize('#first-workout-entry-description'),secondary:getSize('#onboarding-card [data-beginner-entry=help] b'),sizes:[...new Set(sizes)]};
+ });
+ expect(roles.heading).toBe('20px');expect(roles.primary).toBe('16px');expect(roles.dismiss).toBe('14px');expect(roles.secondary).toBe(roles.primary);expect(roles.hint).toBe('14px');
+ expect(roles.sizes.every(s=>['14px','16px','20px'].includes(s))).toBe(true);
+ await page.screenshot({path:info.outputPath('welcome-type-scale.png')});
+});
+
+test('shared type and control roles across Train, Progress, Coach and Profile are legible on phone',async({page},info)=>{
+ await page.setViewportSize({width:390,height:844});
+ const sizes=selectors=>page.evaluate(selectors=>selectors.map(selector=>{
+  const e=document.querySelector(selector),s=getComputedStyle(e);
+  return {size:s.fontSize,weight:s.fontWeight,radius:s.borderTopLeftRadius};
+ }),selectors);
+ await expect(page.locator('#profile-training-setup h2')).toBeVisible();
+ const profile=await sizes(['#profile-training-setup h2','#profile-training-setup','#profile-edit-training']);
+ await page.evaluate(()=>showTab('prs'));await expect(page.locator('#panel-prs .measure-hero h1')).toBeVisible();
+ const progress=await sizes(['#panel-prs .measure-hero h1','#panel-prs .measure-hero']);
+ await page.evaluate(()=>{showTab('coach');showSubTab('coach','co-chat');});
+ await expect(page.locator('.coach-chat-card h2')).toBeVisible();
+ const coach=await sizes(['.coach-chat-card h2','.coach-chat-card','#chat-send-btn']);
+ await page.evaluate(()=>{showTab('workouts');showSubTab('workouts','wo-log');});
+ await expect(page.locator('#workout-mode-title')).toBeVisible();
+ const train=await sizes(['#workout-mode-title','#workout-log-card','.set-weight']);
+ expect([profile[0].size,coach[0].size,train[0].size]).toEqual(['20px','20px','20px']);
+ expect(progress[0].size).toBe('26px');
+ expect([profile[1].radius,progress[1].radius,coach[1].radius,train[1].radius]).toEqual(['16px','16px','16px','16px']);
+ expect([profile[2].radius,coach[2].radius,train[2].radius]).toEqual(['12px','12px','12px']);
+ expect(parseFloat(train[2].size)).toBeGreaterThanOrEqual(16); // Gym-mode number inputs intentionally remain larger.
+ expect(await sizes(['#mobile-nav .mobile-nav-btn'])).toEqual([{size:'13px',weight:'600',radius:'12px'}]);
+ const icon=await page.locator('#mobile-nav .mobile-nav-btn').first().locator('svg').boundingBox();
+ expect(icon.width).toBe(23);expect(icon.height).toBe(23);
+ await page.setViewportSize({width:320,height:740});await page.evaluate(()=>document.documentElement.style.fontSize='20px');
+ for(const tab of ['dashboard','workouts','prs','coach','profile']){
+  await page.locator('#mobile-nav [data-tab="'+tab+'"]').click();
+  expect(await page.evaluate(()=>{
+   const nav=document.getElementById('mobile-nav'),rect=nav.getBoundingClientRect();
+   return document.documentElement.scrollWidth<=innerWidth+1&&[...nav.querySelectorAll('button')].every(b=>{
+    const r=b.getBoundingClientRect(),label=b.lastElementChild;
+    return r.left>=rect.left&&r.right<=rect.right+1&&r.height>=44&&label.scrollWidth<=label.clientWidth+1;
+   });
+  })).toBe(true);
+ }
+ await page.screenshot({path:info.outputPath('visual-scale-enlarged.png')});
+});

@@ -115,7 +115,7 @@
         <button onclick="dismissOnboarding()" class="btn-secondary text-xs py-1 px-2">Dismiss</button>
       </div>
       <button type="button" class="onboard-tip beginner-first-workout" data-beginner-entry="log">
-        <span aria-hidden="true">▶</span>
+        <span aria-hidden="true"><svg class="start-workout-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8v8m4-11v14m0-7h10m0-7v14m4-11v8"/></svg></span>
         <span><b id="first-workout-entry-label">Start my first workout</b><span class="beginner-entry-desc" id="first-workout-entry-description">Add an exercise, enter your sets, and save. No program or max required.</span></span>
       </button>
       <div class="beginner-secondary-choices">
@@ -1472,7 +1472,7 @@
     </section>
 
     <footer class="mt-10 mb-6 text-center text-xs text-slate-400 space-y-1 app-footer">
-      <p id="app-version">Loadnote web v7.36.0 · local-first training log</p>
+      <p id="app-version">Loadnote web v7.37.0 · local-first training log</p>
       
       <p><button type="button" onclick="showTab('tools'); setTimeout(function(){ document.getElementById('privacy-policy')?.scrollIntoView({behavior:'smooth'}); }, 100);" class="underline text-slate-500 hover:text-indigo-600">Privacy policy</button></p>
     </footer>

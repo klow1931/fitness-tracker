@@ -1,3 +1,7 @@
+# v7.37.0 — Shared visual language and typography
+
+See [7.37.0](docs/releases-v7.37.md) for behavior and validation.
+
 # v7.36.0 — First-set mobile workout logging
 
 See [7.36.0](docs/releases-v7.36.md) for behavior and validation.
