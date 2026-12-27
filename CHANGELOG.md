@@ -1,3 +1,7 @@
+# v7.30.0 — Flexible spreadsheet training notation
+
+See [7.30.0](docs/releases-v7.30.md) for behavior and validation.
+
 # v7.29.0 — Safer spreadsheet correction review
 
 See [7.29.0](docs/releases-v7.29.md) for behavior and validation.

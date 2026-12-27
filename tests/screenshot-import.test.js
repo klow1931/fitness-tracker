@@ -213,9 +213,9 @@ test('weekly review counts source entries before target compaction and exposes e
   const r=convertGrid(grid,mode,opts);
   assert.equal(r.count,mode==='history'?4:3);
   assert.deepEqual(r.weekReview,[
-   {week:1,sessions:1,included:2,skippedCells:1,blankCells:0,omitted:0,firstIssue:null},
-   {week:2,sessions:0,included:0,skippedCells:1,blankCells:1,omitted:0,firstIssue:{line:2,column:5}},
-   {week:3,sessions:2,included:2,skippedCells:0,blankCells:0,omitted:1,firstIssue:{line:2,column:6}}
+   {week:1,sessions:1,included:2,skippedCells:1,skippedEntries:0,blankCells:0,omitted:0,firstIssue:null},
+   {week:2,sessions:0,included:0,skippedCells:1,skippedEntries:0,blankCells:1,omitted:0,firstIssue:{line:2,column:5}},
+   {week:3,sessions:2,included:2,skippedCells:0,skippedEntries:0,blankCells:0,omitted:1,firstIssue:{line:2,column:6}}
   ]);
  }
  const mixed=convertGrid('Day|Lift|Rep Scheme|Starting Weight|Week 1\n1|Row|2x6||60x6,:30','history',{...opts,dayMap:'Mon'});
@@ -254,7 +254,7 @@ test('suspicious adjacent comparable loads are review warnings only',()=>{
  const grid=['Day|Lift|Rep Scheme|Starting Weight|Week 1|Week 2|Week 3','1|Bench|2x5||135x5,135x5|315x5,315x5|140 kg x 5,140 kg x 5','1|Row|1x5||100x5||220x5'].join('\n');
  const r=convertGrid(grid,'history',{weekStart:'2026-11-02',dayMap:'Mon',unit:'lb'});
  const suspicious=r.issues.filter(i=>i.suspect);
- assert.equal(suspicious.length,1);assert.match(suspicious[0].message,/135 to 315 lb/);
+ assert.equal(suspicious.length,2);assert.match(suspicious[0].message,/135 to 315 lb/);assert.match(suspicious[1].message,/load units differ/);
  assert.equal(r.count,8);assert.match(r.value,/"315"/);assert.equal(r.weekReview[1].omitted,0);
 });
 
@@ -292,4 +292,58 @@ test('correction coordinates stay bound to exact reviewed rows and columns, even
  }
  assert.throws(()=>applyGridCorrections(raw,changes),/reviewed grid changed/);
  assert.equal(applyGridCorrections(raw,changes,raw),[header,bench.replace('135 lb|','135 lb × 4|'),squat].join('\n'));
+});
+
+test('accepts labeled day sections and explicit blank continuations with original coordinates',()=>{
+ const F=require('../src/product/screenshot-import');
+ const opts={weekStart:'2026-11-02',dayMap:'Mon,Thu',unit:'lb'};
+ const grid=['Day|Exercise|Sets / Reps|Start Load|Week #1|Week 2','Day 1|||||','|Bench Press|1x5||135x5 @8|','|Row|1x8||100x8|No','Day 2|Squat|1x5||185x5|','|Curl|1x8||25x8|'].join('\n');
+ const r=F.convertGrid(grid,'history',opts),rows=H.textTable(r.value).slice(1);
+ assert.equal(r.continued,3);
+ assert.deepEqual(rows.map(row=>row.slice(0,2)),[['2026-11-02','Bench Press'],['2026-11-02','Row'],['2026-11-05','Squat'],['2026-11-05','Curl']]);
+ assert.equal(rows[0][5],'8');assert.equal(r.weekReview[1].included,0);
+ const issue=F.checkGridNames(grid,[]).find(x=>x.name==='Row');
+ assert.equal(issue.day,'1');assert.equal(issue.line,4);
+ assert.equal(F.correctGridNames(grid,[issue],'Cable Row').text,grid.replace('|Row|','|Cable Row|'));
+ for(const bad of [grid.replace('Day 1|||||\n',''),grid.replace('|Row|','\n|Row|'),grid.replace('Day 2|Squat','Day 9|Squat'),grid.replace('Week #1|Week 2','Week 2|Week #1')])assert.throws(()=>F.convertGrid(bad,'history',opts));
+});
+test('accepts explicit load × reps @ effort and skips only explicit slots without shifting prescribed positions',()=>{
+ const F=require('../src/product/screenshot-import');
+ const opts={weekStart:'2026-11-02',dayMap:'Mon',unit:'lb',useScheme:true};
+ const raw='Day|Lift|Rep Scheme|Starting Weight|Week 1|Week 2\n1|Squat|1x5,1x4,1x3||135.5×5 @8.5, skip, 125|';
+ const r=F.convertGrid(raw,'history',opts),rows=H.textTable(r.value).slice(1);
+ assert.deepEqual(rows.map(x=>x.slice(2,6)),[['5','135.5','lb','8.5'],['3','125','lb','']]);
+ assert.equal(r.weekReview[0].skippedEntries,1);assert.equal(r.weekReview[0].omitted,0);assert.equal(r.weekReview[1].included,0);
+ const ambiguous=F.convertGrid(raw.replace('135.5×5 @8.5, skip, 125','135 @8, 135x5 @11, 135x5 @8%'),'history',opts);
+ assert.equal(ambiguous.count,0);assert.equal(ambiguous.weekReview[0].omitted,3);
+});
+test('timed results keep valid holds and offer duration correction for ambiguous bare number',()=>{
+ const F=require('../src/product/screenshot-import');
+ const raw='Day|Lift|Rep Scheme|Starting Weight|Week 1|Week 2\n1|Side Plank Hold|3x:30||:30, :30, 30|';
+ const opts={weekStart:'2026-11-02',dayMap:'Mon',unit:'lb'};
+ for(const useScheme of [false,true]){
+  const r=F.convertGrid(raw,'history',{...opts,useScheme});
+  assert.equal(r.count,2);assert.equal(r.weekReview[0].omitted,1);
+  assert.deepEqual(r.issues[0].missingReps,[]);assert.deepEqual(r.issues[0].unclear,[{index:2,original:'30',duration:true}]);
+  assert.deepEqual(H.textTable(r.value).slice(1).map(x=>x.slice(6,8)),[['timed','30'],['timed','30']]);
+  const corrected=F.applyGridCorrections(raw,[{line:2,column:4,original:':30, :30, 30',kind:'set',index:2,replacement:':30'}],raw);
+  assert.equal(F.convertGrid(corrected,'history',{...opts,useScheme}).count,3);
+ }
+ const mixed=F.convertGrid(raw.replace(':30, :30, 30',':30, skip, 30 lb x 5'),'history',opts);
+ assert.equal(mixed.count,0);assert.equal(mixed.weekReview[0].omitted,2);assert.equal(mixed.weekReview[0].skippedEntries,1);
+});
+test('explicit unit changes are warnings only and preserve each performed result',()=>{
+ const F=require('../src/product/screenshot-import');
+ const raw='Day|Lift|Rep Scheme|Starting Weight|Week 1|Week 2\n1|Row|2x5||80x5,80x5|80 kg x 5,80 kg x 5';
+ const r=F.convertGrid(raw,'history',{weekStart:'2026-11-02',dayMap:'Mon',unit:'lb'});
+ assert.equal(r.count,4);assert.match(r.issues[0].message,/load units differ/);
+ assert.deepEqual(H.textTable(r.value).slice(1).map(row=>row.slice(3,5)),[['80','lb'],['80','lb'],['80','kg'],['80','kg']]);
+});
+
+test('OCR header aliases preserve sparse week column anchors',()=>{
+ const row=(y,cells)=>cells.flatMap(([x,text])=>text.split(' ').map((word,i)=>({text:word,bbox:{x0:x+i*16,x1:x+i*16+12,y0:y,y1:y+10}})));
+ const words=[...row(10,[[250,'Day 1']]),...row(35,[[60,'Exercise'],[190,'Sets / Reps'],[310,'Start Load'],[450,'Week #1'],[560,'Week #2'],[670,'Week #3']]),
+ ...row(60,[[55,'Squat'],[190,'1x5'],[450,'135x5 @8'],[670,'145x5']])];
+ const grid=readGrid([{paragraphs:[{lines:[{words}]}]}]);
+ assert.deepEqual(grid[1],['1','Squat','1x5','','135x5 @8','','145x5']);
 });

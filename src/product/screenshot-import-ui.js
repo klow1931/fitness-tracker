@@ -444,8 +444,8 @@
      if(issue.unclear?.length){
       const fields=issue.unclear.map(entry=>{
        const label=document.createElement('label'),field=document.createElement('input');
-       label.textContent='Correct set '+(entry.index+1)+' · '+(mode==='history'?'actual result':'planned target');
-       field.className='input';field.value=entry.original;field.placeholder='Weight × reps';
+       label.textContent='Correct set '+(entry.index+1)+' · '+(entry.duration?'actual duration':mode==='history'?'actual result':'planned target');
+       field.className='input';field.value=entry.original;field.placeholder=entry.duration?'e.g. :30 or 30 sec':'Weight × reps';
        field.oninput=()=>field.setCustomValidity('');
        const before=document.createElement('p');before.className='more-hint';before.textContent='Recognized set '+(entry.index+1)+': '+(entry.original||'(blank)');
        label.append(field);item.append(before,label);registerCorrection(issue,field,'set',entry.index);return {entry,field};
@@ -504,6 +504,11 @@
      const summary=document.createElement('p');
      summary.textContent=result.count?result.count+(result.count===1?' import row across ':' import rows across ')+result.groups.length+(result.groups.length===1?' session.':' sessions.')+' Open sessions to check the values.':'No importable entries yet. Check the grid and the flagged cells.';
      review.append(summary);
+     if(result.continued){
+      const note=document.createElement('p');note.className='more-hint';
+      note.textContent=result.continued+' exercise row(s) with a blank Day use the preceding labeled day. Check the session dates below.';
+      review.append(note);
+     }
      const breakdown=document.createElement('details'),title=document.createElement('summary');
      const omitted=result.weekReview.reduce((sum,w)=>sum+w.omitted,0);
      omittedCount=omitted;omission.hidden=!omitted;omission.style.display=omitted?'':'none';omitText.textContent='I explicitly approve excluding '+omitted+' unreadable or incompatible '+(omitted===1?'entry':'entries')+' from this import.';
@@ -513,7 +518,7 @@
      for(const w of result.weekReview){
       const item=document.createElement('li');
       item.textContent='Week '+w.week+' · Sessions: '+w.sessions+' · Entries included: '+w.included+
-       ' · Skipped cells: '+w.skippedCells+' · Blank cells: '+w.blankCells+' · Omitted entries: '+w.omitted;
+       ' · Skipped cells: '+w.skippedCells+(w.skippedEntries?' · Skipped sets: '+w.skippedEntries:'')+' · Blank cells: '+w.blankCells+' · Omitted entries: '+w.omitted;
       if(w.firstIssue){
        const jump=document.createElement('button');jump.type='button';jump.className='btn-secondary';
        jump.textContent='Check first flagged cell in Week '+w.week;
