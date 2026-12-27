@@ -23,7 +23,8 @@
    (hasWorkouts?'<p class="more-hint">Too early to call a strength trend. Keep your actual training history separate from plans and estimates.</p>':'')+
    (hasWorkouts?'<div class="beginner-progress-list">'+early.recent.map(w=>'<article><b>'+esc(formatDate(w.date))+'</b><p>'+w.exercises.map(e=>esc(e.name)).join(' · ')+'</p><button type="button" class="btn-secondary" data-beginner-progress-workout="'+esc(w.id)+'">View workout</button></article>').join('')+'</div>':'')+
    (milestones.length?'<details><summary>Recent milestones</summary>'+milestones.map(m=>'<p>'+esc(m.headline)+'</p>').join('')+'</details>':'')+
-   '<div class="beginner-progress-actions"><button type="button" class="btn-primary" data-beginner-progress-log>Go to Train</button><button type="button" class="btn-secondary" data-beginner-progress-history>Workout history</button>'+(hasWorkouts?'':'<button type="button" class="btn-secondary" data-beginner-progress-import>Import completed workouts</button>')+'</div>';
+   '<div class="beginner-progress-actions"><button type="button" class="btn-primary" data-beginner-progress-log>Go to Train</button><button type="button" class="btn-secondary" data-beginner-progress-history>Workout history</button>'+(hasWorkouts?'':'<button type="button" class="btn-secondary" data-beginner-progress-import>Import completed workouts</button>')+'</div>'+
+   '<details class="progress-story-method"><summary>How to read these stories</summary><p class="more-hint">'+esc(report.summary?.note||'Progress summarizes saved training. These stories do not create a readiness score or prove what caused a result.')+'</p></details>';
   return {html,bind:host=>{
    host.querySelector('[data-beginner-progress-log]').onclick=train;
    host.querySelector('[data-beginner-progress-history]').onclick=history;
