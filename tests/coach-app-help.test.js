@@ -9,7 +9,7 @@ test('app questions use the controls in the shipped interface',()=>{
   ['How do I log my first workout?',/Review workout → Save workout/],
   ['Can I import a photo of my workout program screenshot?',/Spreadsheet screenshot/],
   ['How do I import my workout history from Excel?',/Import completed workouts/],
-  ['How do I upload my Google Sheets program?',/Bring my program/],
+  ['How do I upload my Google Sheets program?',/Import training → Import a future program/],
   ['How can I change from kg to lb?',/Profile.*Weight display/],
   ['How do I make a backup?',/Export JSON backup/],
   ['How do I verify my backup?',/Check saved backup file/],

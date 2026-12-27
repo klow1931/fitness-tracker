@@ -112,7 +112,7 @@
    const form=d.querySelector('#custom-program-form');
    const config=form.querySelector('.custom-program-config'),upload=form.querySelector('details.more-details');
    d.querySelector('h2').textContent='Bring my program';
-   d.querySelector('.custom-program-heading p:last-child').textContent='Import a future plan or completed training. Paste rows, choose a spreadsheet grid, or scan a screenshot. Nothing is saved until you review it.';
+   d.querySelector('.custom-program-heading p:last-child').textContent='Import a future plan. Paste rows, choose a spreadsheet grid, or scan a screenshot. For completed training, choose the completed-workouts route on Home. Nothing is saved until you review it.';
    config.before(upload);
    upload.querySelector('summary').textContent='1. Choose how to import your training';
    upload.querySelector('.more-hint').textContent='Paste spreadsheet cells or upload a file. Include Week, Day, Exercise, and Sets plus Reps (or Sets × Reps). Label fixed loads lb or kg and distinguish % of training max from % of tested 1RM. Keep top and backoff sets on separate rows.';

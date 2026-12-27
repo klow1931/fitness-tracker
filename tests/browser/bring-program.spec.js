@@ -9,7 +9,8 @@ test.beforeEach(async({page})=>{
 test('Home imports pasted spreadsheet cells, previews exact first week and saves without scheduling',async({page})=>{
  await expect(page.getByRole('button',{name:'Log your first workout'})).toBeVisible();
  await page.evaluate(()=>{data.exerciseCatalog.push({id:'pilot-bench',name:'Competition Bench Press',aliases:['Competition Bench']});});
- await page.getByRole('button',{name:/Bring my program/}).click();
+ await page.getByRole('button',{name:/Import training/}).click();
+ await page.locator('#home-import-choice [data-import-choice=program]').click();
  const d=page.locator('#custom-program-dialog');
  await expect(d.getByRole('heading',{name:'Bring my program'})).toBeVisible();
  await expect(d.getByRole('button',{name:'Paste spreadsheet grid',exact:true})).toBeFocused();
@@ -49,7 +50,8 @@ test('Home imports pasted spreadsheet cells, previews exact first week and saves
 });
 
 test('Home CSV review rejects an invalid unit without silently using the default',async({page})=>{
- await page.getByRole('button',{name:/Bring my program/}).click();
+ await page.getByRole('button',{name:/Import training/}).click();
+ await page.locator('#home-import-choice [data-import-choice=program]').click();
  const d=page.locator('#custom-program-dialog');
  await d.locator('#custom-upload').setInputFiles({name:'powerlifting-plan.csv',mimeType:'text/csv',buffer:Buffer.from('Week,Day,Exercise,Sets,Reps,Weight,Unit\n1,Thu,Squat,2,3,95,stone')});
  await expect(d.locator('#custom-import-info')).toContainText('1 rows extracted locally');
@@ -65,18 +67,21 @@ test('Home CSV review rejects an invalid unit without silently using the default
 
 test('after starting a workout, Home still offers the local program shortcut and dismissing leaves no blank draft',async({page})=>{
  const d=page.locator('#custom-program-dialog');
- await page.getByRole('button',{name:/Bring my program/}).click();
+ await page.getByRole('button',{name:/Import training/}).click();
+ await page.locator('#home-import-choice [data-import-choice=program]').click();
  await d.getByRole('button',{name:'Close',exact:true}).click();
  await expect(d).not.toBeVisible();
  expect(await page.evaluate(()=>localStorage.getItem('loadnote:custom-program-studio-draft:v1'))).toBeNull();
  await page.getByRole('button',{name:'Log your first workout'}).click();
  await page.locator('#tab-dashboard:visible,#mobile-nav [data-tab="dashboard"]:visible').click();
- await page.getByRole('button',{name:'Bring my program',exact:true}).click();
+ await page.getByRole('button',{name:'Import training',exact:true}).click();
+ await page.locator('#home-import-choice [data-import-choice=program]').click();
  await expect(d).toBeVisible();
 });
 
 async function paginatedImport(page){
- await page.getByRole('button',{name:/Bring my program/}).click();
+ await page.getByRole('button',{name:/Import training/}).click();
+ await page.locator('#home-import-choice [data-import-choice=program]').click();
  const d=page.locator('#custom-program-dialog');
  const name='Bench <review> & notes';
  const rows=['Week,Day,Exercise,Sets,Reps,Weight,Unit'];
@@ -128,4 +133,55 @@ for(const enlarged of [false,true])test('autosave keeps import pagination target
  const state=await page.evaluate(()=>({draft:JSON.parse(localStorage.getItem('loadnote:custom-program-studio-draft:v1')),counts:[data.workouts.length,data.customPrograms.length,data.scheduledSessions.length]}));
  expect(state.counts).toEqual([0,0,0]);expect(state.draft.snapshot.rows).toHaveLength(16);
  expect(state.draft.snapshot.rows[15]).toMatchObject({exercise:name,weight:'100',unit:'kg'});
+});
+
+test('Home import choice separates history from a retained future draft, restores focus on cancel',async({page})=>{
+ test.setTimeout(90000);
+ const entry=page.locator('#onboarding-card [data-beginner-entry="program"]');
+ const choice=page.getByRole('dialog',{name:'What are you importing?'});
+ const history=page.getByRole('dialog',{name:'Import completed workouts',exact:true});
+ const program=page.locator('#custom-program-dialog');
+ const counts=()=>page.evaluate(()=>[data.workouts.length,data.customPrograms.length,data.scheduledSessions.length]);
+ await page.setViewportSize({width:320,height:740});
+ await page.evaluate(()=>document.documentElement.style.fontSize='20px');
+ await entry.click();
+ await expect(choice.getByRole('button',{name:/Import completed workouts/})).toBeFocused();
+ expect(await choice.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+ await choice.getByRole('button',{name:'Cancel',exact:true}).click();
+ await expect(entry).toBeFocused();
+ await entry.click();await page.keyboard.press('Escape');await expect(entry).toBeFocused();
+ expect(await counts()).toEqual([0,0,0]);
+ await entry.click();await choice.getByRole('button',{name:/Import a future program/}).click();
+ await program.locator('#custom-name').fill('Next cycle');
+ await program.locator('#custom-paste').fill('Week,Day,Exercise,Sets,Reps,Weight,Unit\n1,Monday,Squat,3,5,225,lb');
+ await program.getByRole('button',{name:'Read pasted plan'}).click();
+ await program.getByRole('button',{name:'Close',exact:true}).click();
+ await expect(program).not.toBeVisible();
+ const draftKey='loadnote:custom-program-studio-draft:v1';
+ await expect.poll(()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k))?.snapshot.config.name,draftKey)).toBe('Next cycle');
+ const draft=await page.evaluate(k=>localStorage.getItem(k),draftKey);
+ await entry.click();await choice.getByRole('button',{name:/Import completed workouts/}).click();
+ await expect(history).toBeVisible();await expect(program).not.toBeVisible();
+ await expect(history.getByRole('button',{name:'Paste spreadsheet grid',exact:true})).toBeVisible();
+ await history.locator('#history-import-paste').fill('Date,Exercise,Reps,Weight,Unit,RPE\n2025-11-09,Bench Press,5,185,lb,');
+ await history.getByRole('button',{name:'Preview completed workouts'}).click();
+ await expect(history).toContainText('1 completed set(s) have no RPE');
+ await expect(history.getByRole('button',{name:'Add 1 workout'})).toBeDisabled();
+ expect(await counts()).toEqual([0,0,0]);
+ await history.getByLabel(/I checked these are completed workouts/).check();
+ await history.getByRole('button',{name:'Add 1 workout'}).click();
+ await expect.poll(counts).toEqual([1,0,0]);
+ expect(await page.evaluate(k=>localStorage.getItem(k),draftKey)).toBe(draft);
+ await page.locator('#tab-dashboard:visible,#mobile-nav [data-tab="dashboard"]:visible').click();
+ // Onboarding can stay visible until profile setup is finished.
+ const dismiss=page.locator('#onboarding-card').getByRole('button',{name:'Dismiss',exact:true});
+ if(await dismiss.isVisible())await dismiss.click();
+ const returning=page.locator('#home-bring-program');
+ await expect(returning).toHaveText('Import training');
+ await returning.click();await choice.getByRole('button',{name:/Import a future program/}).click();
+ await expect(program.locator('#custom-name')).toHaveValue('Next cycle');
+ await expect(program.locator('#custom-draft-status')).toContainText('Draft recovered');
+ await program.getByRole('button',{name:/Preview week one/}).click();
+ await expect(program.getByRole('button',{name:'Save reviewed program'})).toBeDisabled();
+ expect(await counts()).toEqual([1,0,0]);
 });
