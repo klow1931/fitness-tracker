@@ -84,6 +84,12 @@
   const ordered=records.filter(r=>r.sets.length).slice(-3).reverse();
   return {exercise:selection.name,asOf,unit,sessions:ordered,totalSessions:records.filter(r=>r.sets.length).length};
  }
+ // Links are exact references to the same records represented in the reply.
+ function navigationActions(sessions){
+  const rows=sessions.slice(0,3).filter(r=>r.sessionId&&r.sessionId!=='undefined'&&r.sessionId!=='null');
+  return rows.map((r,i)=>({kind:'history-record',label:'Review saved workout · '+r.date+
+   (rows.filter(other=>other.date===r.date).length>1?' · record '+(i+1):''),workoutId:r.sessionId,date:r.date}));
+ }
  function answer(state,question,{asOf,unit='kg',history=[]}={}){
   const selected=resolve(state,question,history);
   if(!selected)return null;
@@ -97,7 +103,7 @@
   const message=lines.length?'Last '+lines.length+' recorded workouts for '+review.exercise+' through '+asOf+' ('+unit+'): '+lines.join('; ')+'. ':'No recorded working sets for '+review.exercise+' were found through '+asOf+'. ';
   return {text:message+'These are saved sets, not approved future targets or a verified strength trend. Unmarked completion and missing RPE stay unknown; compare equivalent reps and effort before interpreting changes. No training load was changed.',source:'Recorded exercise history',readOnly:true,
    evidence:[{exercise:review.exercise,asOf,unit,sessions:review.sessions.map(r=>({date:r.date,sets:r.sets.length,confirmed:r.confirmed,completionUnmarked:r.unmarked,excluded:r.excluded}))}],
-   intent:{topic:'exercise-history',movement:review.exercise},followUps:['What about the previous workout?']};
+   intent:{topic:'exercise-history',movement:review.exercise},actions:navigationActions(review.sessions),followUps:['What about the previous workout?']};
  }
  function answerPeriod(state,question,{asOf,unit='kg'}={}){
   const q=clean(question);
@@ -330,5 +336,5 @@
   lines.push(historical?'This is a historical comparison, not a current volume recommendation. No workout or program changed.':'Recommendations use logged sets, comparable work and actual effort, not tonnage alone. Check recovery and planned deloads, tapers or peaks before adjusting. No workout or program changed.');
   return result(lines.join('\n\n'),[{ranges,unit:shownUnit,exercises:evidence}],request.imported?['What about bench?','What about deadlift?']:['What about accessories?','What about squat?']);
  }
- return {resolve,inspect,answer,answerPeriod,answerVolume};
+ return {resolve,inspect,answer,answerPeriod,answerVolume,navigationActions};
 });

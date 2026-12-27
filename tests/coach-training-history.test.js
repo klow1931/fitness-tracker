@@ -68,3 +68,8 @@ assert.equal(Tool.answerPeriod(state,'Build my squat workout using the last 23 w
 assert.equal(Tool.answerPeriod(state,'Review my last 23 weeks of workouts but my knee hurts',opts),null);
 assert.match(Tool.answerPeriod(state,'How did my deadlift progress over the last 23 weeks?',opts).text,/exact saved exercise name/);
 assert.equal(JSON.stringify(state),original);
+
+assert.deepEqual(fromCoach.actions.map(a=>[a.kind,a.workoutId,a.date]),[['history-record','c','2026-09-20'],['history-record','b','2026-09-10'],['history-record','a','2026-09-01']]);
+const sameDate=Tool.navigationActions([{sessionId:'1',date:'2026-09-20'},{sessionId:'2',date:'2026-09-20'}]);
+assert.notEqual(sameDate[0].label,sameDate[1].label);
+assert.deepEqual(sameDate.map(a=>a.workoutId),['1','2']);

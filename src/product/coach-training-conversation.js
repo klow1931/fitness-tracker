@@ -200,7 +200,7 @@
   const entry=turn(clean(question),context(history,identify),identify);
   // Preserve existing single-history and other domain-specific routes.
   if(!entry||!entry.progress&&!entry.scenario&&!(entry.direct&&entry.today))return null;
-  const response=(text,evidence=[],movement=null,followUps=[])=>({text,source:'Offline Coach · saved training conversation',readOnly:true,evidence,intent:{topic:'training-conversation',movement},followUps});
+  const response=(text,evidence=[],movement=null,followUps=[],actions=[])=>({text,source:'Offline Coach · saved training conversation',readOnly:true,evidence,intent:{topic:'training-conversation',movement},followUps,actions});
   if(entry.scenario?.program){
    const s=entry.scenario;
    let report,phase=null,ambiguous=false;
@@ -217,10 +217,10 @@
    const row=r=>r.date+' · '+r.name+' ('+(r.state==='completed'?'linked workout saved':r.state==='unconfirmed'?'outcome unconfirmed':r.state)+', '+r.roleLabel+')';
    const c=report.counts;
    const hint=normalize(s.sessionHint);
+   const named=!!(s.sessionName||s.sessionHint);
    const matchesHint=r=>[r.name,...r.exercises].some(label=>(' '+normalize(label)+' ').includes(' '+hint+' '));
-   const selectedMatches=s.sessionName?report.matches.filter(r=>normalize(r.name)===normalize(s.sessionName)):
-    hint?report.matches.filter(matchesHint):report.matches;
-   const named=!!(s.sessionName||hint);
+   const selectedMatches=s.sessionName?report.matches.filter(r=>normalize(s.sessionName)&&normalize(r.name)===normalize(s.sessionName)):
+    s.sessionHint?(hint?report.matches.filter(matchesHint):[]):report.matches;
    const matches=selectedMatches.length?selectedMatches:report.matches;
    const week='Training week '+report.from+' to '+report.to+': '+c.completed+' linked workout(s), '+c.skipped+' explicitly skipped, '+c.unconfirmed+' unconfirmed, '+c.scheduled+' scheduled'+(c.cancelled?', '+c.cancelled+' cancelled':'')+'. A linked workout may be partial; unconfirmed is not missed.';
    const caution=phase?.protected?' '+phase.name+' is in '+phase.phase+' (week '+phase.week+')'+(phase.eventDate?', event '+phase.eventDate:'')+'. Keep the fixed event timeline or planned fatigue reduction intact; review the program before moving or repeating work.':ambiguous?' More than one reviewed program is active; choose the correct program before changing training.':phase?' '+phase.name+' · '+phase.phase+' · week '+phase.week+'. Review the planned phase before changing targets.':' No single current reviewed program is established; do not assume its phase.';
@@ -259,8 +259,23 @@
    }
    if(entry.explain)detail+=' The reason is that recovering between demanding sessions matters more than squeezing every missed set into the week; saved outcomes and the reviewed program determine the next decision.';
    const context=report.matches.length||report.recentUnconfirmed.length||report.next.length||phase||Object.values(c).some(Boolean)?[{...report,phase,ambiguous,hypothetical:!!s.hypothetical}]:[];
-   const guidance=selectedMatches.length===1&&selectedMatches[0].state==='completed'?' Open Train → Workout history and review the linked workout.':' Open Calendar → select an unresolved or planned session → Change / reschedule to review a date or skipped outcome.';
-   return response(lead+detail+caution+guidance+' '+(s.hypothetical?'I have not assumed this happened. ':'Your message is not a saved outcome. ')+'No workout or program changed.',context,null,['Why?','Which workouts should I prioritize?','Should I repeat this week?']);
+   // Only uniquely resolved missed-session references get an exact action.
+   // Priority lists are independently named, not a guessed missed workout.
+   const actionFor=r=>({kind:'calendar-session',label:'Review '+r.name+' · '+r.date,sessionId:r.id,date:r.date,name:r.name,state:r.state});
+   const exact=selectedMatches.length===1?selectedMatches[0]:null;
+   const actions=[];
+   if(s.kind==='priorities'||s.kind==='short-week'){
+    actions.push(...report.remaining.slice(0,3).map(actionFor));
+   }else if(s.kind==='missed-session'&&exact){
+    const linked=exact.workoutIds.length===1?(state.workouts||[]).filter(w=>String(w.id)===exact.workoutIds[0]&&w.sessionIntent?.schedule?.id===exact.id&&w.date<=asOf):[];
+    if(exact.state==='completed'&&linked.length===1)actions.push({kind:'history-record',label:'Review linked workout · '+linked[0].date,workoutId:String(linked[0].id),date:linked[0].date,scheduleId:exact.id});
+    actions.push(actionFor(exact));
+    for(const conflict of report.conflicts.filter(r=>r.id!==exact.id).slice(0,Math.max(0,3-actions.length)))actions.push(actionFor(conflict));
+   }
+   if(s.kind==='repeat-week')actions.push({kind:'programming',label:'Review training plan'});
+   actions.push({kind:'calendar',label:'Open Calendar'});
+   const guidance=exact?.state==='completed'?' Review the linked workout in Workout History, or open its Calendar entry.':' Open Calendar to review the relevant sessions; any schedule change requires a separate action.';
+   return response(lead+detail+caution+guidance+' '+(s.hypothetical?'I have not assumed this happened. ':'Your message is not a saved outcome. ')+'No workout or program changed.',context,null,['Why?','Which workouts should I prioritize?','Should I repeat this week?'],actions);
   }
   if(!entry.name){
    // Time-specific load proposals need a lift, not a guessed context. Leave
@@ -281,6 +296,10 @@
   }catch{return response('I could not validate the saved workout history. Check your log before considering a change. No training load changed.');}
   const latest=review.sessions[0],today=review.sessions.filter(s=>s.date===asOf);
   const visible=entry.today?today:review.sessions.slice(0,1);
+  // Exact saved workout navigation is separate from a hypothetical or load proposal.
+  const records=visible.length?visible:entry.progress&&latest?[latest]:[];
+  const historyActions=History.navigationActions(records);
+  const planAction={kind:'programming',label:'Review training plan'};
   const summary=visible.length?visible.map(r=>r.date+': '+r.sets.slice(0,4).map(describe).join(' / ')+(r.sets.length>4?' / '+(r.sets.length-4)+' more recorded sets':'')+'. '+r.confirmed+' explicitly completed; '+r.unmarked+' completion unmarked.').join(' '):'No saved working sets for '+selected.name+(entry.today?' today ('+asOf+')':' through '+asOf)+'.';
   let text=selected.name+' — '+summary;
   if(entry.scenario){
@@ -305,15 +324,15 @@
     detail=actual+reason+' I would compare the actual completed set with the reviewed target before discussing a change.';
    }
    const reference=entry.explain?'':text+'\n\n';
-   return response(reference+hypotheticalLabel+selected.name+': '+detail+' This is a scenario, not saved performance. No workout or program changed.',[evidence],selected.name,['Why?','Should I keep the same weight?','What if my RPE is higher?']);
+   return response(reference+hypotheticalLabel+selected.name+': '+detail+' This is a scenario, not saved performance. No workout or program changed.',[evidence],selected.name,['Why?','Should I keep the same weight?','What if my RPE is higher?'],[...historyActions,planAction]);
   }
-  if(!entry.progress)return response(text+' This is saved history, not the unsaved logger or planned training.',[{...review,sessions:visible}],selected.name,['What should I do next time?']);
+  if(!entry.progress)return response(text+' This is saved history, not the unsaved logger or planned training.',[{...review,sessions:visible}],selected.name,['What should I do next time?'],historyActions);
   if(entry.today&&!today.length&&latest)text+=' The latest saved session was '+latest.date+': '+latest.sets.slice(0,4).map(describe).join(' / ')+'.';
   const p=entry.progress,proposal=p.amount?(p.direction==='candidate'?'Your suggested '+p.amount+' '+p.unit+' target':p.direction==='reduce'?'Your proposed '+p.amount+' '+p.unit+' reduction':'Your proposed '+p.amount+' '+p.unit+' increase'):'The next-session load';
   const pair=comparison(review.sessions);
   if(entry.explain){
    const detail=pair?'The reason is the saved comparison: '+pair.previousDate+' '+pair.previous.weight+' → '+pair.currentDate+' '+pair.current.weight+', both '+pair.current.reps+' reps at RPE '+pair.current.rpe+'. '+(pair.current.weightKg>pair.previous.weightKg+0.0001?'That supports a heavier equivalent example, not a guarantee of readiness.':'It does not demonstrate a heavier equivalent load.'):'The saved sessions do not contain two explicitly completed sets on different dates with matching reps and known RPE. Without a like-for-like comparison, I cannot infer readiness from the load alone.';
-   return response(selected.name+' — Why: '+detail+' '+proposal+' still depends on the reviewed effort cap, program phase and recovery. No workout or program changed.',[{...review,comparison:pair,proposal:{direction:p.direction,...(p.amount?{amount:p.amount,unit:p.unit}:{})}}],selected.name,['What if I only got 4 reps?','Should I keep the same weight?']);
+   return response(selected.name+' — Why: '+detail+' '+proposal+' still depends on the reviewed effort cap, program phase and recovery. No workout or program changed.',[{...review,comparison:pair,proposal:{direction:p.direction,...(p.amount?{amount:p.amount,unit:p.unit}:{})}}],selected.name,['What if I only got 4 reps?','Should I keep the same weight?'],[...historyActions,planAction]);
   }
   text+='\n\nNext time: ';
   if(!latest)text+=proposal+' cannot be evaluated without saved work. Log actual reps, load, RPE and completion first; use the reviewed program target if available.';
@@ -325,7 +344,7 @@
    text+=improved&&p.direction==='increase'&&pair.current.rpe<9?proposal+' is worth reviewing against your planned target, effort cap and recovery, not automatically applying.':proposal+' should be reviewed against the prescribed effort cap and recovery; this comparison alone does not establish a different target.';
   }
   text+=' Check Decisions or your reviewed plan before changing loads, especially in a deload, taper or peak. No workout or program changed.';
-  return response(text,[{...review,comparison:pair,proposal:{direction:p.direction,...(p.amount?{amount:p.amount,unit:p.unit}:{})}}],selected.name,['Why?','Should I keep the same weight?']);
+  return response(text,[{...review,comparison:pair,proposal:{direction:p.direction,...(p.amount?{amount:p.amount,unit:p.unit}:{})}}],selected.name,['Why?','Should I keep the same weight?'],[...historyActions,planAction]);
  }
  return {answer};
 });

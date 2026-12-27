@@ -178,3 +178,80 @@ test('offline Coach follows natural missed-session wording and last-set hypothet
  expect(await page.evaluate(()=>JSON.stringify(data))).toBe(before);
  expect(posts).toBe(0);
 });
+
+test('v7.32 offline Coach links to the exact Calendar session and a separate change review',async({page,context})=>{
+ test.setTimeout(120000);
+ let posts=0;await page.route('**/api/coach',r=>{posts++;return r.abort();});
+ await page.clock.setSystemTime(new Date('2026-10-01T12:00:00Z'));await boot(page);
+ await page.evaluate(()=>{
+  const now='2026-09-27T12:00:00.000Z';
+  const plan=LoadnoteIntent.createPrescription([{name:'Competition Squat',type:'strength',sets:[{weight:100,reps:5,targetRpe:7}]}],{type:'manual'},now);
+  const add=(id,date,name)=>{data.scheduledSessions=LoadnoteSchedule.create(data.scheduledSessions,{date,name,role:'heavy-exposure',prescription:plan},{id,now});};
+  add('v732-squat','2026-09-30','Wednesday squat');
+  add('v732-other','2026-09-30','Wednesday accessory');
+  add('v732-next','2026-10-03','Saturday heavy');
+  invalidateViews();
+ });
+ const snapshot=()=>page.evaluate(()=>({data:JSON.stringify(data),draft:JSON.stringify(readLoggerDraft())}));
+ const before=await snapshot();await context.setOffline(true);
+ await ask(page,'I missed yesterday');
+ let message=page.locator('#chat-messages .assistant').last();
+ await expect(message.getByRole('button',{name:'Open Calendar',exact:true})).toBeVisible();
+ await expect(message.getByRole('button',{name:/Review Wednesday/})).toHaveCount(0);
+ await ask(page,'I meant Wednesday squat');
+ message=page.locator('#chat-messages .assistant').last();
+ await message.getByRole('button',{name:'Review Wednesday squat · 2026-09-30',exact:true}).click();
+ const card=page.locator('#cal-day-detail [data-program-session="v732-squat"]');
+ await expect(page.locator('#panel-calendar')).toBeVisible();
+ await expect(page.locator('#cal-month-label')).toContainText('September');
+ await expect(card).toHaveAttribute('open','');
+ await expect(card.locator(':scope > summary')).toBeFocused();
+ await expect(card.locator(':scope > summary')).toBeInViewport();
+ expect(await snapshot()).toEqual(before);
+ await card.getByRole('button',{name:'Change / reschedule'}).click();
+ await expect(page.locator('#schedule-dialog')).toBeVisible();
+ await expect(page.locator('#schedule-name')).toHaveValue('Wednesday squat');
+ await expect(page.locator('#schedule-date')).toHaveValue('2026-09-30');
+ await page.locator('#schedule-date').fill('2026-10-02');
+ await page.locator('#schedule-cancel').click();
+ expect(await snapshot()).toEqual(before);
+ // A stale reply cannot redirect to a different date or resurrect a record.
+ await page.evaluate(()=>{data.scheduledSessions=data.scheduledSessions.filter(s=>s.id!=='v732-squat');invalidateViews();showTab('coach');showSubTab('coach','co-chat');});
+ const changed=await snapshot();
+ await message.getByRole('button',{name:'Review Wednesday squat · 2026-09-30',exact:true}).click();
+ await expect(page.locator('#panel-coach')).toBeVisible();
+ await expect(page.getByText('That Calendar entry changed. Ask Coach again or open Calendar to review it.',{exact:true})).toBeVisible();
+ expect(await snapshot()).toEqual(changed);expect(posts).toBe(0);
+});
+
+test('v7.32 Companion opens exact saved history across same-date records and preserves the logger draft',async({page,context})=>{
+ test.setTimeout(120000);
+ let posts=0;await page.route('**/api/coach',r=>{posts++;return r.abort();});
+ await page.clock.setSystemTime(new Date('2026-10-01T12:00:00Z'));await boot(page);
+ await page.evaluate(()=>{
+  const b=data.exerciseCatalog.find(e=>e.name==='Bench Press')||{id:'v732-bench',name:'Bench Press'};
+  if(!data.exerciseCatalog.some(e=>e.id===b.id))data.exerciseCatalog.push(b);
+  data.workouts.push({id:'a-v732-reference',date:'2026-10-01',exercises:[{exerciseId:b.id,name:b.name,sets:[{weight:100,reps:5,rpe:7,done:true}]}]});
+  // Put the target on a second page of a same-date list.
+  for(let i=0;i<22;i++)data.workouts.push({id:'z-v732-'+i,date:'2026-10-01',exercises:[{name:'Other movement',sets:[{weight:10,reps:5,done:true}]}]});
+  fillWorkoutForm([{name:'Competition Squat',type:'strength',sets:[{weight:125,reps:3,rpe:7}]}],'Unfinished draft',false);saveLoggerDraft();
+  invalidateViews();showTab('workouts');showSubTab('workouts','wo-history');
+  document.getElementById('history-from').value='2026-09-01';document.getElementById('history-to').value='2026-09-01';renderWorkoutHistory();
+  showTab('dashboard');
+ });
+ const snapshot=()=>page.evaluate(()=>({data:JSON.stringify(data),draft:JSON.stringify(readLoggerDraft()),inputs:[...document.querySelectorAll('#exercise-rows input')].map(i=>i.type==='checkbox'?i.checked:i.value)}));
+ const before=await snapshot();await context.setOffline(true);
+ await page.locator('#coach-companion-launcher').click();
+ await page.locator('#cc-input').fill('How did my bench go today?');await page.locator('#cc-form button').click();await expect(page.locator('#cc-form button')).toBeEnabled();
+ const reply=page.locator('#cc-messages .assistant').last();
+ await reply.getByRole('button',{name:'Review saved workout · 2026-10-01',exact:true}).click();
+ await expect(page.locator('#coach-companion-panel')).not.toBeVisible();
+ const card=page.locator('#workout-history [data-hist-id="a-v732-reference"]');
+ await expect(card).toBeVisible();
+ await expect(card.locator(':scope > details:last-child')).toHaveAttribute('open','');
+ await expect(card.locator(':scope > details:last-child > summary')).toBeFocused();
+ await expect(page.locator('#history-from')).toHaveValue('2026-10-01');
+ await expect(page.locator('#history-to')).toHaveValue('2026-10-01');
+ await expect(card.locator('.history-exercise')).toContainText('Bench Press');
+ expect(await snapshot()).toEqual(before);expect(posts).toBe(0);
+});

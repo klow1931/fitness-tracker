@@ -136,3 +136,13 @@ assert.match(C.answer(state,'What if the last set is RPE 9?',{...opts,history:[.
 assert.equal(T.answer(state,'What if the last set is RPE 9 and my shoulder hurts?',{...opts,history:naturalHistory}),null);
 assert.equal(JSON.stringify(state),before);
 console.log('v7.31 natural lift phrasing and last-set counterfactuals preserve saved evidence');
+
+// Links point to saved evidence, not hypothetical numbers or guessed workouts.
+a=C.answer(state,compound,opts);
+assert.deepEqual(a.actions[0],{kind:'history-record',label:'Review saved workout · 2026-12-21',workoutId:'today',date:'2026-12-21'});
+assert.equal(a.actions[1].kind,'programming');
+a=C.answer(state,scenario,{...opts,history:follow});
+assert.equal(a.actions[0].workoutId,'today');
+assert.equal(C.answer(duplicate,proposal,{...opts,history}).actions.length,0);
+assert(!C.answer(state,'My knee hurts, should I add five pounds next time?',{...opts,history}).actions.some(x=>x.kind==='history-record'));
+assert.equal(JSON.stringify(state),before);

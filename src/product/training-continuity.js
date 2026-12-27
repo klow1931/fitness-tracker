@@ -71,7 +71,7 @@
    const from=move(asOf,-((weekday(asOf)-weekStartsOn+7)%7)-(previousWeek?7:0)),to=move(from,6);
    const rows=Schedule.rows(state?.scheduledSessions||[],state?.workouts||[],{asOf});
    const summarize=s=>({id:s.id,date:s.date,name:s.name,state:s.state,role:s.role,roleLabel:Intent.SESSION_ROLES[s.role]||'Not specified',
-    exercises:(s.prescription?.plannedExercises||[]).slice(0,3).map(e=>e.name),workoutCount:s.workoutIds.length});
+    exercises:(s.prescription?.plannedExercises||[]).slice(0,3).map(e=>e.name),workoutCount:s.workoutIds.length,workoutIds:s.workoutIds.map(String)});
    const date=referenceDate(asOf,when,{hypothetical}),destination=referenceDate(asOf,moveTo,{after:true});
    const week=rows.filter(s=>s.date>=from&&s.date<=to),counts={completed:0,skipped:0,cancelled:0,unconfirmed:0,scheduled:0};
    for(const row of week)counts[row.state]++;
