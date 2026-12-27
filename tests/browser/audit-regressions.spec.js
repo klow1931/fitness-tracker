@@ -15,9 +15,11 @@ test('untouched planned sets never save; a partial completion survives reload an
  await page.locator('[data-cockpit-review]').click();await expect(page.locator('#workout-review')).not.toBeVisible();
  await page.locator('.set-done-check').first().check();await page.reload();await page.evaluate(()=>{showTab('workouts');showSubTab('workouts','wo-log');});
  await expect(page.locator('.set-done-check').first()).toBeChecked();await page.locator('[data-cockpit-review]').click();
- await expect(page.locator('#workout-review-content')).toContainText('1/6 planned sets represented');await expect(page.locator('#workout-review-content')).toContainText('Unchecked targets are excluded');
+ await expect(page.locator('#workout-review-content')).toContainText('1/6 planned sets represented');await expect(page.locator('#workout-review-content')).toContainText(/unchecked target.*excluded/i);
  await page.screenshot({path:info.outputPath('partial-workout-review.png')});
  await page.locator('#confirm-workout-save').click();await expect(page.locator('#workout-review')).not.toBeVisible();
+ await expect(page.locator('#workout-recap h2')).toHaveText('First workout saved!');
+ await expect(page.locator('#workout-recap')).toContainText('1/6 planned sets represented');
  const saved=await page.evaluate(()=>data.workouts[0]);expect(saved.exercises[0].sets).toHaveLength(1);expect(saved.exercises[0].sets[0].weight).toBe(117.5);expect(saved.sessionIntent.prescription.plannedExercises[0].sets).toHaveLength(6);
 });
 test('new athlete confirms lifts and reviews meet setup without creating workout history',async({page},info)=>{

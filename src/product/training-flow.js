@@ -78,7 +78,29 @@ function showWorkoutRecap(workout,previousWorkouts,newPRs,editing){
  const add=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;host.appendChild(el);return el;};
  const guided=!editing&&!!window.LoadnoteBeginnerUI?.early?.().guided;
  host.classList.toggle('beginner-recap',guided);
- add('h2',editing?'Workout updated':guided?'Workout saved. Nice work.':'Session saved. Work logged.');
+ const first=!editing&&previousWorkouts.length===0;
+ const comparison=window.LoadnoteIntent?.compare?.(workout);
+ const partial=!!comparison&&comparison.completedSets<comparison.plannedSets;
+ const title=add('h2',editing?'Workout updated':partial?(first?'First workout saved!':'Partial workout saved'):first?'First workout done!':guided?'Workout saved. Nice work.':'Session saved. Work logged.');
+ title.tabIndex=-1;
+ const count=workout.exercises.reduce((n,e)=>n+(e.sets?.length||0),0);
+ const summaryLine=add('p',(editing?'Changes saved':'Workout saved')+' on this device · '+workout.exercises.length+' exercise'+(workout.exercises.length===1?'':'s')+' · '+count+' strength set'+(count===1?'':'s')+'.');
+ summaryLine.className='recap-saved-summary';
+ if(partial)add('p',comparison.completedSets+'/'+comparison.plannedSets+' planned sets represented. Unrecorded targets were not saved as performed work.').className='more-hint';
+ const preview=add('ul','');preview.className='recap-saved-sets';
+ for(const exercise of workout.exercises.slice(0,3)){
+  const row=document.createElement('li'),name=document.createElement('b'),values=document.createElement('span');
+  name.textContent=exercise.name;
+  values.textContent=exercise.type==='cardio'?[(exercise.duration||0)+' min',(exercise.distance||0)+' '+(exercise.distanceUnit||'km')].join(' · '):exercise.sets.slice(0,3).map(formatStrengthSet).join(' / ')+(exercise.sets.length>3?' / +'+(exercise.sets.length-3)+' more':'');
+  row.append(name,values);preview.append(row);
+ }
+ if(workout.exercises.length>3)add('p','+'+(workout.exercises.length-3)+' more exercises in the saved workout.').className='more-hint';
+ const view=add('button','View workout');view.type='button';view.className='btn-primary recap-view-workout';
+ view.onclick=()=>{
+  const record=data.workouts.find(w=>String(w.id)===String(workout.id));
+  if(!record){showToast('This saved workout is no longer available.','error');return;}
+  host.hidden=true;openWorkoutHistoryRecord(record);
+ };
  const takeaway=window.LoadnoteTrainingCockpit?.workoutTakeaway?.(workout);
  if(takeaway){
   const section=add('section','');section.className='workout-takeaway';section.setAttribute('aria-label','Workout takeaway');
@@ -93,14 +115,12 @@ function showWorkoutRecap(workout,previousWorkouts,newPRs,editing){
  }
  const details=add('details','');details.className='recap-details';const summary=document.createElement('summary');summary.textContent='Session details and previous sets';details.append(summary);
  const detail=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;details.append(el);return el;};
- const count=workout.exercises.reduce((n,e)=>n+(e.sets?.length||0),0);
  detail('p',`${workout.exercises.length} exercises · ${count} strength sets · ${Math.round(toDisplay(calcVolume(workout)))} ${unitLabel()} rep volume`);
- if(guided){const saved=add('p',workout.exercises.length+' exercise'+(workout.exercises.length===1?'':'s')+' · '+count+' strength set'+(count===1?'':'s')+' saved to History.');host.querySelector('h2').after(saved);}
  for(const pr of newPRs)add('p',`★ New personal best: ${pr.exercise} · ${formatStrengthSet(pr)}`);
  for(const exercise of workout.exercises){
-  const last=LoadnoteSession.previous(previousWorkouts,exercise.name,workout.date,workout.id,exercise.type,exercise.trackBy);
+  const last=LoadnoteSession.previous(previousWorkouts,exercise.name,workout.date,workout.id,exercise.type,exercise.trackBy,exercise.exerciseId);
   if(exercise.type==='cardio'){detail('p',`${exercise.name}: ${exercise.duration||0} min · ${exercise.distance||0} ${exercise.distanceUnit}`);continue;}
-  if(!last){detail('p',`${exercise.name}: first matching session logged.`);continue;}
+  if(!last){detail('h3',exercise.name);detail('p','This session: '+exercise.sets.map(formatStrengthSet).join(' / '));detail('p','First matching session logged.');continue;}
   detail('h3',exercise.name);detail('p','This session: '+exercise.sets.map(formatStrengthSet).join(' / '));detail('p',`Previous (${last.date}): `+last.exercise.sets.map(formatStrengthSet).join(' / '));
  }
  if(guided){

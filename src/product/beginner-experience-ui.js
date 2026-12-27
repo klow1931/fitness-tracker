@@ -142,8 +142,6 @@
   const obs=observations(),index=model.guideStage(obs);
   const compact=early().guided||document.body.classList.contains('training-execution-active')&&!obs.reviewOpen;
   if(host.dataset.compact!==String(compact)){host.open=!compact;host.dataset.compact=String(compact);}
-  const reviewTip=document.getElementById('beginner-review-tip');
-  if(reviewTip)reviewTip.hidden=host.hidden||!obs.reviewOpen;
   if(host.hidden)return;
   if(host.dataset.guideStage===String(index))return;
   host.dataset.guideStage=String(index);

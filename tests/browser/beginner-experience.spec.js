@@ -50,8 +50,8 @@ test('guided first workout follows actual input, review never saves, and tips ca
  await expect(guide).toContainText('3. Review the work you did');
  await page.evaluate(()=>{reviewWorkout();LoadnoteBeginnerUI.renderGuide();});
  await expect(page.locator('#workout-review')).toBeVisible();
- await expect(page.locator('#beginner-review-tip')).toBeVisible();
- await expect(page.locator('#beginner-review-tip')).toContainText('has not saved');
+ await expect(page.locator('.review-save-rule')).toBeVisible();
+ await expect(page.locator('.review-save-rule')).toContainText('Not saved yet');
  expect(await page.evaluate(()=>data.workouts.length)).toBe(0);
  await page.locator('#back-to-workout').click();
  await guide.locator(':scope > summary').click();await guide.locator('[data-guide=skip]').click();await expect(guide).toBeHidden();

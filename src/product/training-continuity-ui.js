@@ -39,7 +39,7 @@
    const more=host.querySelector(':scope>.beginner-recap-details');
    if(guided&&more){
     more.append(section);
-    const done=document.createElement('button');done.type='button';done.className='btn-primary';done.textContent='Done';done.onclick=()=>{host.hidden=true;showTab('dashboard');};host.insertBefore(done,more);
+    const done=document.createElement('button');done.type='button';done.className='btn-secondary';done.textContent='Done';done.onclick=()=>{host.hidden=true;showTab('dashboard');};host.insertBefore(done,more);
    }else host.insertBefore(section,more||host.querySelector('.recap-details'));
    if(handoffHtml||guided)host.querySelector('.recap-dismiss')?.remove();
    window.LoadnoteAdaptiveHandoffUI?.bind?.(section,handoff,state);
