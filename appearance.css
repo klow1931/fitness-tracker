@@ -200,3 +200,22 @@ body.gym-mode :is(#panel-dashboard,#panel-prs,#panel-coach,#panel-profile) :is(.
 body.gym-mode #panel-profile :is(.setup-checklist,.profile-preference-row) button{font-size:var(--ln-hint)}
 #onboarding-card .start-workout-icon{display:block;width:23px;height:23px}
 body.gym-mode #panel-workouts h2{font-size:var(--ln-heading);font-weight:var(--ln-weight-bold);line-height:1.3}
+
+/* v7.40 — a calm welcome before the first training entry. Keep all tabs,
+   safety/backup notices and the existing training routes available. */
+.welcome-setup{border-top:1px solid var(--line);margin-top:var(--ln-space-3)}
+.welcome-setup>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:var(--ln-space-2);flex-wrap:wrap;font-size:var(--ln-body);font-weight:var(--ln-weight-medium)}
+.welcome-setup>summary::after{content:'+';margin-left:auto;color:var(--muted)}
+.welcome-setup[open]>summary::after{content:'−'}
+.welcome-setup>summary .more-hint{font-weight:400}
+.welcome-local-note{margin:.5rem 0 .65rem;line-height:1.45}
+#onboarding-card #welcome-explore{min-height:44px;width:100%;white-space:normal;font-size:var(--ln-hint);font-weight:var(--ln-weight-medium);padding:.6rem .8rem}
+#welcome-explore[hidden]{display:none!important}
+body.loadnote-welcome-present[data-active-tab="dashboard"] #home-empty,
+body.loadnote-welcome-focus[data-active-tab="dashboard"] #loadnote-focus-message,
+body.loadnote-welcome-focus #calm-home-secondary,
+body.loadnote-welcome-focus #simple-home-summary,
+body.loadnote-welcome-focus #simple-home-goal,
+body.loadnote-welcome-focus #panel-dashboard [data-training-hub="full"]{display:none!important}
+body.loadnote-welcome-focus[data-active-tab="dashboard"] #today-training{padding:var(--ln-space-3) var(--ln-space-4)}
+body.loadnote-welcome-focus[data-active-tab="dashboard"] #today-training p{margin:.25rem 0}

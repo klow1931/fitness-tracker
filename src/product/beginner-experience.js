@@ -25,6 +25,14 @@
    'meetCycles','programs','sportPrograms','customPrograms','scheduledSessions',
    'trainingBlocks'].some(key=>Array.isArray(s[key])&&s[key].length>0);
  }
+ // A first impression is for a genuinely empty device, not returning lifters.
+ // Do not count generated exercise/catalog seeds or preference-only data.
+ function hasSavedActivity(state){
+  const s=state||{};
+  return !isNewAthlete({...s,onboardingDismissed:false})||
+   ['hypertrophyPrograms','adoptedPrograms','athleteGoals','nutrition','prs','goals','templates','bodyweight','measurements','progressPhotos','restDays','athleticPractice','olympicPractice','workoutRevisions'].some(key=>Array.isArray(s[key])&&s[key].length>0)||
+   !!s.athleteProfile;
+ }
  // Visual-only milestones: these do not complete a set or persist a workout.
  function guideStage({namedExercise=false,enteredSet=false,reviewOpen=false}={}){
   return reviewOpen?3:!namedExercise?0:!enteredSet?1:2;
@@ -48,5 +56,5 @@
   {title:'3. Review the work you did',body:'Complete your sets as you go. When finished, review your workout, then save. Opening review does not save anything.'},
   {title:'4. Review, then save',body:'Check your work, then choose Save workout. Opening review does not save. Wait for confirmation; if saving fails, keep this page open and retry.'}
  ];
- return {KEY,normalize,read,write,steps,isNewAthlete,guideStage,earlyTraining};
+ return {KEY,normalize,read,write,steps,isNewAthlete,hasSavedActivity,guideStage,earlyTraining};
 });

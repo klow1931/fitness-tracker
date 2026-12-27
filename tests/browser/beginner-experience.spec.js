@@ -8,6 +8,7 @@ test.beforeEach(async({page})=>{
 test('three paths, beginner-first Simple view and reversible Full view preserve training',async({page})=>{
  const before=await page.evaluate(()=>JSON.stringify({profiles:data.programmingProfiles,workouts:data.workouts,roles:data.exerciseRoles}));
  await expect(page.locator('body')).toHaveClass(/loadnote-simple-view/);
+ await page.locator('#welcome-setup > summary').click();
  await expect(page.locator('#beginner-simple-choice')).toBeChecked();
  await expect(page.locator('[data-beginner-entry]')).toHaveCount(3);
  await expect(page.locator('[data-beginner-entry=log]')).toContainText('Log your first workout');
@@ -62,7 +63,7 @@ test('guided first workout follows actual input, review never saves, and tips ca
 });
 test('failed preference write keeps view and entry unchanged',async({page})=>{
  await page.evaluate(()=>{window.originalSet=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){if(k==='loadnote.experience.v1')throw Error('quota');return window.originalSet.call(this,k,v);};});
- await page.locator('#beginner-simple-choice').check();await page.locator('[data-beginner-entry=log]').click();
+ await page.locator('#welcome-setup > summary').click();await page.locator('#beginner-simple-choice').check();await page.locator('[data-beginner-entry=log]').click();
  await expect(page.locator('#onboarding-card')).toBeVisible();await expect(page.locator('body')).toHaveClass(/loadnote-simple-view/);
  expect(await page.evaluate(()=>LoadnoteBeginnerUI.selected())).toBe(false);
 });
@@ -90,9 +91,12 @@ test('existing on-device user without view preference retains Full view',async({
 });
 
 
-test('automatic first-run Simple view preserves Home routes until chosen, while explicit Simple stays simple',async({page})=>{
+test('fresh welcome shows only the most useful Home surfaces and optional exploration',async({page})=>{
  await expect(page.locator('body')).toHaveClass(/loadnote-simple-view/);
  await expect(page.locator('body')).not.toHaveClass(/loadnote-first-workout/);
+ await expect(page.locator('[data-training-hub="full"]')).toBeHidden();
+ await expect(page.locator('#athlete-home-command')).toBeHidden();
+ await page.locator('#welcome-explore').click();
  await expect(page.locator('[data-training-hub="full"]')).toBeVisible();
  await expect(page.locator('#athlete-home-command')).toBeVisible();
  await expect(page.locator('#home-details')).toBeVisible();
@@ -108,4 +112,78 @@ test('automatic first-run Simple view preserves Home routes until chosen, while 
  await page.locator('#profile-simple-view').click();
  await expect(page.locator('body')).toHaveClass(/loadnote-simple-view/);
  await expect(page.locator('body')).toHaveClass(/loadnote-first-workout/);
+});
+
+test('v7.40 welcome gives one first workout path, collapsed setup and discoverable optional Home on a phone',async({page},info)=>{
+ await page.setViewportSize({width:390,height:844});
+ const welcome=page.locator('#onboarding-card'),setup=page.locator('#welcome-setup'),explore=page.locator('#welcome-explore');
+ await expect(welcome).toBeVisible();
+ await expect(welcome).toContainText('Every workout counts');
+ await expect(setup).not.toHaveAttribute('open','');
+ await expect(page.locator('#onboarding-unit-choice')).toBeHidden();
+ await expect(page.locator('#home-empty')).toBeHidden();
+ await expect(page.locator('#simple-home-summary')).toBeHidden();
+ await expect(page.locator('#today-training [data-today-action="empty"]')).toHaveCount(0);
+ await expect(page.locator('#today-training [data-today-calendar]')).toBeVisible();
+ await expect(page.locator('#mobile-nav .mobile-nav-btn')).toHaveCount(5);
+ if(info.project.name.startsWith('mobile-')){
+  const button=await welcome.locator('[data-beginner-entry=log]').boundingBox(),nav=await page.locator('#mobile-nav').boundingBox();
+  expect(button.y+button.height).toBeLessThanOrEqual(nav.y);
+ }
+ await page.screenshot({path:info.outputPath('welcome-390.png')});
+ const before=await page.evaluate(()=>JSON.stringify(data));
+ await explore.click();await expect(explore).toHaveAttribute('aria-expanded','true');await expect(page.locator('#simple-home-summary')).toBeVisible();
+ await explore.click();await expect(explore).toHaveAttribute('aria-expanded','false');await expect(page.locator('#simple-home-summary')).toBeHidden();
+ expect(await page.evaluate(()=>JSON.stringify(data))).toBe(before);
+ await page.setViewportSize({width:320,height:740});
+ await page.evaluate(()=>document.documentElement.style.fontSize='20px');
+ for(const dark of [false,true]){
+  await page.evaluate(dark=>document.body.classList.toggle('dark',dark),dark);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+  for(const action of await welcome.locator('[data-beginner-entry],#welcome-explore,#welcome-setup > summary').all())expect((await action.boundingBox()).height).toBeGreaterThanOrEqual(44);
+ }
+ await setup.locator(':scope>summary').click();await page.locator('[data-start-unit=lb]').click();
+ await welcome.locator('[data-beginner-entry=log]').click();
+ await expect(page.locator('#workout-log-card')).toBeVisible();await expect(page.locator('[data-first-workout-unit=lb]')).toHaveAttribute('aria-pressed','true');
+ expect(await page.evaluate(()=>data.workouts.length+data.scheduledSessions.length)).toBe(0);
+});
+
+test('v7.40 a returning draft takes priority, and choices can be explicitly reopened',async({page})=>{
+ // Starting from Train rather than the welcome is also supported.
+ await page.evaluate(()=>{showTab('workouts');showSubTab('workouts','wo-log');});
+ await page.locator('.ex-name').fill('Returning draft');await page.locator('.set-reps').fill('5');await page.locator('.set-weight').fill('100');
+ await page.evaluate(()=>{saveLoggerDraft();showTab('dashboard');renderDashboard();});
+ await expect(page.locator('#onboarding-card')).toBeHidden();await expect(page.locator('#today-training [data-today-resume]')).toHaveText('Resume workout');
+ await expect(page.locator('#home-bring-program')).toBeVisible();
+ const snapshot=await page.evaluate(()=>JSON.stringify(readLoggerDraft().rows));
+ await page.reload();await expect(page.locator('#today-training [data-today-resume]')).toHaveText('Resume workout');await expect(page.locator('#onboarding-card')).toBeHidden();
+ expect(await page.evaluate(()=>JSON.stringify(readLoggerDraft().rows))).toBe(snapshot);
+ await page.evaluate(()=>showTab('profile'));await page.locator('#profile-starting-choices').click();
+ await expect(page.locator('#onboarding-card')).toBeVisible();await expect(page.locator('#welcome-explore')).toBeHidden();
+ await expect(page.locator('#today-training [data-today-resume]')).toBeVisible();
+ await expect(page.locator('#first-workout-entry-label')).toHaveText('Resume workout');
+ await page.locator('[data-beginner-entry=log]').click();
+ await expect(page.locator('.ex-name')).toHaveValue('Returning draft');
+ expect(await page.evaluate(()=>JSON.stringify(readLoggerDraft().rows))).toBe(snapshot);
+});
+
+test('v7.40 saved history without prior setup foregrounds Today and keeps import access',async({page})=>{
+ await page.evaluate(async()=>{
+  data=normalizeDataShape({...data,workouts:[{id:'returning-history',date:today(),notes:'Earlier workout',exercises:[{name:'Saved Squat',type:'strength',sets:[{weight:100,reps:5,rpe:8}]}]}]});
+  await persistNow(data);invalidateViews();renderDashboard();
+ });
+ const before=await page.evaluate(()=>JSON.stringify(data.workouts));
+ await expect(page.locator('#onboarding-card')).toBeHidden();
+ await expect(page.locator('#today-training')).toContainText('Training logged');
+ await expect(page.locator('#home-bring-program')).toBeVisible();
+ await page.reload();await expect(page.locator('#onboarding-card')).toBeHidden();
+ await expect(page.locator('#today-training')).toContainText('Training logged');
+ await page.locator('#home-bring-program').click();await expect(page.locator('#home-import-choice')).toBeVisible();
+ await expect(page.locator('[data-import-choice=history]')).toBeVisible();await expect(page.locator('[data-import-choice=program]')).toBeVisible();
+ await page.locator('[data-import-choice=cancel]').click();
+ await page.evaluate(()=>showTab('profile'));await page.locator('#profile-starting-choices').click();
+ await expect(page.locator('#first-workout-entry-label')).toHaveText('Open Train');
+ await page.locator('[data-beginner-entry=log]').click();
+ await expect(page.locator('#train-launcher')).toBeVisible();
+ expect(await page.evaluate(()=>JSON.stringify(data.workouts))).toBe(before);
 });

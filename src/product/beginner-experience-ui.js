@@ -3,17 +3,16 @@
  'use strict';
  const model=window.LoadnoteBeginnerExperience;
  let preference=model.normalize(),loaded=false,viewIsExplicit=false,guideAnchor=null,fastOptionsAnchor=null;
- let freshWeb=false,firstWorkoutSession=false;
+ let freshWeb=false,firstWorkoutSession=false,welcomeReopened=false,welcomeExplored=false;
  function load(){if(!loaded){try{preference=model.read(localStorage);}catch{}loaded=true;}return preference;}
  function initialize(state){
   try{
    const raw=localStorage.getItem(model.KEY);
    viewIsExplicit=raw!==null;
-   preference=raw===null&&model.isNewAthlete(state)?model.normalize({view:'simple'}):model.read(localStorage);
+   preference=raw===null&&model.isNewAthlete(state)&&!model.hasSavedActivity(state)&&!hasOpenWork()?model.normalize({view:'simple'}):model.read(localStorage);
   }catch{preference=model.normalize();viewIsExplicit=false;}
   try{
-   freshWeb=!window.Capacitor?.isNativePlatform?.()&&model.isNewAthlete(state)&&
-    !(typeof readLoggerDraft==='function'&&readLoggerDraft());
+   freshWeb=!window.Capacitor?.isNativePlatform?.()&&model.isNewAthlete(state)&&!model.hasSavedActivity(state)&&!hasOpenWork();
   }catch{freshWeb=false;}
   if(freshWeb){
    const button=document.querySelector('[data-beginner-entry="log"]');
@@ -38,12 +37,41 @@
   }
   return guided;
  }
+ function hasOpenWork(){
+  try{return !!(typeof readLoggerDraft==='function'&&readLoggerDraft())||
+   !!(typeof loggerHasContent==='function'&&loggerHasContent())||
+   !!(typeof workoutEdit!=='undefined'&&workoutEdit)||
+   [...document.querySelectorAll('#exercise-rows input')].some(input=>input.validity?.badInput);}
+  catch{return true;}
+ }
+ function shouldShowWelcome(state){
+  if(load().entry)return false;
+  if(welcomeReopened)return true;
+  return !state?.onboardingDismissed&&!model.hasSavedActivity(state)&&!hasOpenWork();
+ }
+ function refreshWelcomeFocus(){
+  if(typeof data==='undefined')return;
+  const card=document.getElementById('onboarding-card'),explore=document.getElementById('welcome-explore');
+  const openWork=hasOpenWork(),savedActivity=model.hasSavedActivity(data);
+  const present=!!card&&!card.classList.contains('hidden')&&!savedActivity&&!openWork&&!window.Capacitor?.isNativePlatform?.();
+  if(card&&!card.classList.contains('hidden')){
+   const label=document.getElementById('first-workout-entry-label'),description=document.getElementById('first-workout-entry-description');
+   if(label)label.textContent=openWork?'Resume workout':savedActivity?'Open Train':freshWeb?'Log your first workout':'Start my first workout';
+   if(description)description.textContent=openWork?'Continue your unfinished workout without replacing it.':savedActivity?'Resume, start today’s training, or log a new session.':'Add an exercise and record your sets. No plan or max required.';
+  }
+  const active=present&&load().view==='simple';
+  document.body.classList.toggle('loadnote-welcome-present',present);
+  document.body.classList.toggle('loadnote-welcome-focus',active&&!welcomeExplored);
+  if(explore){explore.hidden=!active;explore.textContent=welcomeExplored?'Show less of Home':'Explore more of Home';explore.setAttribute('aria-expanded',String(welcomeExplored));}
+ }
+ function closeWelcome(){welcomeReopened=false;welcomeExplored=false;}
  function refreshHomeImport(){
+  refreshWelcomeFocus();
   if(typeof data==='undefined'||window.Capacitor?.isNativePlatform?.())return;
   const host=document.getElementById('home-import-access');if(!host)return;
   let action=document.getElementById('home-bring-program');
   const card=document.getElementById('onboarding-card');
-  const returning=(!model.isNewAthlete(data)||!!load().entry||!!data.onboardingDismissed)&&(!card||card.classList.contains('hidden'));
+  const returning=(!shouldShowWelcome(data)||!!load().entry)&&(!card||card.classList.contains('hidden'));
   if(!action&&returning){
    action=document.createElement('button');action.type='button';action.id='home-bring-program';action.className='btn-secondary';
    action.textContent='Import training';action.onclick=()=>openImportChoice(action);
@@ -93,16 +121,20 @@
   window.LoadnoteHistoryClarityUI?.layout?.();
   window.LoadnoteSimpleHomeUI?.render?.();
  }
- function firstWorkoutEntry(){return freshWeb&&!load().entry&&typeof data!=='undefined'&&model.isNewAthlete(data);}
+ function firstWorkoutEntry(){return freshWeb&&!load().entry&&typeof data!=='undefined'&&model.isNewAthlete(data)&&!model.hasSavedActivity(data)&&!hasOpenWork();}
  function enter(entry,{preserveView=false,trigger=document.activeElement}={}){
   const startFirst=entry==='log'&&firstWorkoutEntry();
+  const reopening=welcomeReopened&&!preserveView,openWork=hasOpenWork(),savedActivity=typeof data!=='undefined'&&model.hasSavedActivity(data);
   const simple=document.getElementById('beginner-simple-choice')?.checked;
   // Opening a preview is not a choice to replace Home or change training.
   if(entry==='program'){openImportChoice(trigger);return;}
   if(!change({entry,view:preserveView?load().view:simple?'simple':'full'}))return;
+  closeWelcome();refreshWelcomeFocus();
   if(entry==='log'){
    if(startFirst)firstWorkoutSession=true;
    renderGuide();
+   if(reopening&&openWork&&window.LoadnoteTodayTrainingUI?.action){window.LoadnoteTodayTrainingUI.action('resume');return;}
+   if(reopening&&savedActivity){window.showTab?.('workouts');window.showSubTab?.('workouts','wo-log');window.requestTrainLauncher?.();return;}
    window.openFastStartLogger?.({compact:true,focusFirstWorkout:startFirst});
    return;
   }
@@ -168,6 +200,7 @@
   });
   host.querySelector('#profile-starting-choices')?.addEventListener('click',()=>{
    if(change({entry:null})){
+    welcomeReopened=true;welcomeExplored=false;
     window.showTab?.('dashboard');const card=document.getElementById('onboarding-card');
     card?.classList.remove('hidden');refreshHomeImport();window.renderTodayTraining?.();card?.scrollIntoView({block:'start'});
     card?.querySelector('[data-beginner-entry=log]')?.focus();
@@ -175,11 +208,12 @@
   });
  }
  function saved({editing=false}={}){if(!editing){firstWorkoutSession=false;if(load().guide==='active')change({guide:'complete'});else {renderGuide();refreshHomeImport();}}}
- window.LoadnoteBeginnerUI={start:entry=>enter(entry,{preserveView:true}),apply,initialize,renderGuide,preferencesHTML,bindPreferences,saved,early,refreshPresentation,refreshHomeImport,firstWorkoutEntry,selected:()=>!!load().entry,entry:()=>load().entry};
+ window.LoadnoteBeginnerUI={start:entry=>enter(entry,{preserveView:true}),apply,initialize,renderGuide,preferencesHTML,bindPreferences,saved,early,refreshPresentation,refreshHomeImport,shouldShowWelcome,closeWelcome,firstWorkoutEntry,selected:()=>!!load().entry,entry:()=>load().entry};
  document.addEventListener('DOMContentLoaded',()=>{
   apply();
   document.querySelectorAll('[data-beginner-entry]').forEach(b=>b.addEventListener('click',event=>enter(b.dataset.beginnerEntry,{trigger:event.currentTarget})));
-  document.getElementById('beginner-simple-choice')?.addEventListener('change',event=>change({view:event.currentTarget.checked?'simple':'full'}));
+  document.getElementById('welcome-explore')?.addEventListener('click',()=>{welcomeExplored=!welcomeExplored;refreshWelcomeFocus();window.renderTodayTraining?.();});
+  document.getElementById('beginner-simple-choice')?.addEventListener('change',event=>{change({view:event.currentTarget.checked?'simple':'full'});window.renderTodayTraining?.();});
   const refresh=event=>{
    if(!event.target?.closest?.('#exercise-rows,#workout-review,[data-workout-action],#training-cockpit'))return;
    requestAnimationFrame(renderGuide);

@@ -1,6 +1,6 @@
 const {test,expect}=require('playwright/test'),{fixture}=require('../fixtures/weekly-coaching');
 const hub=page=>page.locator('[data-training-hub="full"]');
-test.beforeEach(async({page})=>{await page.clock.install({time:new Date('2026-10-04T19:00:00Z')});await page.goto('/');await expect(page.locator('.ex-name')).toHaveCount(1);});
+test.beforeEach(async({page})=>{await page.clock.install({time:new Date('2026-10-04T19:00:00Z')});await page.goto('/');await expect(page.locator('.ex-name')).toHaveCount(1);await page.locator('#welcome-explore').click();});
 test('new athlete saves setup then reaches the existing reviewed planner without an account',async({page})=>{
  await expect(hub(page)).toContainText('Getting started · 0/3');await hub(page).locator('[data-hub-primary]').click();const d=page.locator('#programming-profile-dialog');await expect(d).toBeVisible();
  for(const key of ['barbell','plates','rack','bench'])await d.locator('[data-profile-equipment][value='+key+']').check();
