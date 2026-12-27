@@ -84,5 +84,91 @@
     remainingDays:new Set(remaining.map(s=>s.date)).size,remaining:remaining.slice(0,4).map(summarize),
     conflicts:destination?rows.filter(s=>s.date===destination&&['scheduled','completed','unconfirmed'].includes(s.state)).map(summarize):[]};
  }
- return {inspect,evidence,scheduleMeta,conversation,referenceDate};
+
+ // Review evidence only: same exercise identity is not proof that a planned
+ // session or its prescribed dose was completed. Never link or count it as such.
+ const norm=x=>String(x??'').trim().replace(/\s+/g,' ').toLowerCase();
+ const working=e=>!!e&&(e.type==='strength'||!e.type)&&e.trackBy!=='duration';
+ const recorded=s=>s&&!s.skipped&&!s.warmup&&s.type!=='warmup'&&s.done!==false&&s.completed!==false&&Number.isInteger(Number(s.reps))&&Number(s.reps)>0;
+ const confirmed=s=>s.done===true||s.completed===true;
+ function priorityEvidence(state,report,{sessionId=null,phaseProtected=false,ambiguous=false,capacity=null,capacityRemaining=false}={}){
+   const {asOf,from,to,destination}=report;
+   const rows=Schedule.rows(state?.scheduledSessions||[],state?.workouts||[],{asOf});
+   // Include actual current corrected logs, independent or linked, never
+   // future records, and avoid interpreting historical gaps as missed work.
+   const ids=new Map();for(const w of state.workouts||[]){
+     if(!w?.id||!Schedule.date(w.date)||w.date>asOf)continue;
+     const id=String(w.id);ids.set(id,ids.has(id)?null:w);
+   }
+   const actual=[...ids.values()].filter(Boolean);
+   const catalog=(state.exerciseCatalog||[]),owners=new Map();
+   for(const c of catalog)for(const name of new Set([c.name,...(Array.isArray(c.aliases)?c.aliases:[])].map(norm).filter(Boolean))){
+     if(!owners.has(name))owners.set(name,[]);
+     owners.get(name).push(c);
+   }
+   const identity=e=>{
+     if(!working(e)||!norm(e.name))return null;
+     if(e.exerciseId!=null&&String(e.exerciseId).trim())return 'id:'+String(e.exerciseId);
+     const matches=owners.get(norm(e.name))||[];
+     if(matches.length===1&&matches[0].id!=null)return 'id:'+String(matches[0].id);
+     return matches.length===0?'name:'+norm(e.name):null;
+   };
+   const logs=actual.map(w=>{
+     const movements=(w.exercises||[]).filter(working).map(e=>{
+       const sets=(e.sets||[]).filter(recorded);
+       return {key:identity(e),name:e.name,sets:sets.length,confirmed:sets.filter(confirmed).length,
+         knownEffort:sets.filter(s=>validRpe(s.rpe)).length,highEffort:sets.filter(s=>validRpe(s.rpe)&&Number(s.rpe)>=9).length};
+     }).filter(e=>e.sets);
+     return {id:String(w.id),date:w.date,linked:!!w.sessionIntent?.schedule?.id,scheduleId:w.sessionIntent?.schedule?.id||null,
+       fatigueReported:w.sessionIntent?.deviationReason==='fatigue',movements,sets:movements.reduce((n,e)=>n+e.sets,0)};
+   }).filter(w=>w.sets>0).sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
+   const weekLogs=logs.filter(w=>w.date>=from&&w.date<=to);
+   const recent=logs.filter(w=>w.date>=move(asOf,-6));
+   const recentDemand=recent.flatMap(w=>w.movements.map(e=>({...e,date:w.date,workoutId:w.id})));
+   const reports=(state.coachingReviews||[]).filter(r=>r?.kind==='weekly'&&Schedule.date(r.asOf)&&r.asOf>=move(asOf,-6)&&r.asOf<=asOf&&
+    typeof r.createdAt==='string'&&Number.isFinite(Date.parse(r.createdAt))&&r.createdAt.slice(0,10)<=asOf&&r.checkIn&&
+    ['unknown','adequate','poor'].includes(r.checkIn.sleep)&&['unknown','usual','elevated'].includes(r.checkIn.soreness)&&['unknown','usual','elevated'].includes(r.checkIn.fatigue))
+    .sort((a,b)=>a.asOf.localeCompare(b.asOf)||a.createdAt.localeCompare(b.createdAt));
+   const check=reports.at(-1),checkIn=check?{date:check.asOf,sleep:check.checkIn.sleep,soreness:check.checkIn.soreness,fatigue:check.checkIn.fatigue}:null;
+   const concern=!!checkIn&&(checkIn.sleep==='poor'||checkIn.soreness==='elevated'||checkIn.fatigue==='elevated')||recent.some(w=>w.fatigueReported);
+   const plannedKeys=r=>[...new Map((r.prescription?.plannedExercises||[]).filter(working).map(e=>[identity(e),e.name]).filter(([key])=>key)).entries()];
+   const plans=new Map(rows.map(r=>[r.id,plannedKeys(r)]));
+   const candidates=rows.filter(r=>r.date>=from&&r.date<=to&&r.date>=asOf&&r.state==='scheduled');
+   const compare=(r,day=r.date)=>{
+     const keys=plans.get(r.id)||[],names=new Map(keys);
+     const matchingLogs=logs.filter(w=>w.date>=from&&w.date<=to||w.date===r.date);
+     const matches=matchingLogs.flatMap(w=>w.movements.filter(e=>e.key&&names.has(e.key)).map(e=>({workoutId:w.id,date:w.date,linked:w.linked,
+       key:e.key,matchingMovement:names.get(e.key),sets:e.sets,confirmed:e.confirmed,knownEffort:e.knownEffort,highEffort:e.highEffort})));
+     const sameDay=matches.filter(m=>m.date===r.date&&!m.linked);
+     const recentMatch=recentDemand.filter(e=>e.key&&names.has(e.key)&&e.date>=move(day,-2)&&e.date<=day);
+     const upcomingOverlap=rows.filter(other=>other.id!==r.id&&other.state==='scheduled'&&other.date>=asOf&&other.date>=move(day,-1)&&other.date<=move(day,7)&&
+       (plans.get(other.id)||[]).some(([key])=>names.has(key))).map(other=>({id:other.id,date:other.date,name:other.name,role:other.role}));
+     const adjacent=upcomingOverlap.filter(other=>other.date<=move(day,1));
+     const covered=keys.filter(([key,name])=>matches.some(m=>m.key===key&&m.confirmed>0)).length;
+     const primary=['heavy-exposure','testing','volume','technique'].includes(r.role);
+     const overlaps=matches.length>0||recentMatch.length>0||adjacent.length>0;
+     const identityComplete=(r.prescription?.plannedExercises||[]).filter(working).every(e=>identity(e));
+     // Ordering is a review queue, not a prescription or recovery ranking.
+     // Do not prefer a heavy session merely because it is heavy.
+     const category=phaseProtected||ambiguous||concern?'review-protected':!keys.length||!identityComplete?'unknown':
+       overlaps?'review-overlap':primary&&weekLogs.length?'review-first':'review-role';
+     return {id:r.id,date:r.date,name:r.name,role:r.role,category,nearDate:day,plannedMovements:keys.map(([,name])=>name),
+       coveredMovements:covered,matchingSets:matches.reduce((n,m)=>n+m.sets,0),sameDayUnlinked:sameDay,
+       matchingWorkouts:[...new Map(matches.map(m=>[m.workoutId,{id:m.workoutId,date:m.date,linked:m.linked}])).values()],
+       recentMatch:recentMatch.map(e=>({date:e.date,name:e.name,sets:e.sets,highEffort:e.highEffort,workoutId:e.workoutId})),adjacent,upcomingOverlap};
+   };
+   const rank={'review-first':0,'review-role':1,'review-overlap':1,unknown:1,'review-protected':1};
+   const canOrder=weekLogs.length>0&&!phaseProtected&&!ambiguous&&!concern;
+   const queue=candidates.map(r=>compare(r)).sort((a,b)=>(canOrder?rank[a.category]-rank[b.category]:0)||a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
+   const selected=rows.find(r=>r.id===sessionId);
+   const missed=selected?compare(selected,destination&&destination>=asOf?destination:asOf):null;
+   const highEffort=recentDemand.reduce((n,e)=>n+e.highEffort,0),knownEffort=recentDemand.reduce((n,e)=>n+e.knownEffort,0),sets=recentDemand.reduce((n,e)=>n+e.sets,0);
+   const dayCount=new Set(weekLogs.map(w=>w.date)).size;
+   return {from,to,asOf,week:{workouts:weekLogs.length,days:dayCount,independent:weekLogs.filter(w=>!w.linked).length,
+     sets:weekLogs.reduce((n,w)=>n+w.sets,0)},recent:{from:move(asOf,-6),sets,knownEffort,highEffort,
+     fatigueReports:recent.filter(w=>w.fatigueReported).map(w=>({id:w.id,date:w.date}))},checkIn,concern,phaseProtected,ambiguous,
+     capacity:capacityRemaining?capacity:null,remainingDays:report.remainingDays,queue:queue.slice(0,12),missed,
+     notice:'Observed working-set entries only; unmarked completion and missing effort remain unknown. Exact movement overlap is not prescription completion or a recovery score.'};
+ }
+ return {inspect,evidence,scheduleMeta,conversation,referenceDate,priorityEvidence};
 });

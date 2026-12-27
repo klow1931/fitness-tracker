@@ -1,3 +1,7 @@
+# v7.33.0 — Evidence-based training continuity
+
+See [7.33.0](docs/releases-v7.33.md) for behavior and validation.
+
 # v7.32.0 — Actionable offline Coach reviews
 
 See [7.32.0](docs/releases-v7.32.md) for behavior and validation.

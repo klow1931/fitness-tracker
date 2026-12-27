@@ -255,3 +255,52 @@ test('v7.32 Companion opens exact saved history across same-date records and pre
  await expect(card.locator('.history-exercise')).toContainText('Bench Press');
  expect(await snapshot()).toEqual(before);expect(posts).toBe(0);
 });
+
+test('v7.33 offline Coach reviews independent logged work, planned overlap and short-week priorities without edits',async({page,context})=>{
+ test.setTimeout(120000);
+ let posts=0;await page.route('**/api/coach',r=>{posts++;return r.abort();});
+ await page.clock.setSystemTime(new Date('2026-10-01T12:00:00Z'));await boot(page);
+ await page.evaluate(()=>{
+  LoadnoteWeekStart.set(0);
+  const now='2026-09-27T12:00:00.000Z';
+  const add=(id,date,name,lift)=>{
+   const plan=LoadnoteIntent.createPrescription([{name:lift,type:'strength',sets:[{weight:100,reps:5,targetRpe:7}]}],{type:'manual'},now);
+   data.scheduledSessions=LoadnoteSchedule.create(data.scheduledSessions,{date,name,role:'heavy-exposure',prescription:plan},{id,now});
+  };
+  add('v733-missed','2026-09-30','Wednesday squat','Competition Squat');
+  add('v733-bench','2026-10-02','Friday bench','Bench Press');
+  add('v733-squat','2026-10-03','Saturday squat','Competition Squat');
+  data.workouts.push({id:'v733-independent',date:'2026-09-30',exercises:[{name:'Competition Squat',sets:[{weight:100,reps:5,rpe:9,done:true},{weight:100,reps:5,done:true},{weight:999,reps:1,rpe:10,skipped:true}]}]});
+  invalidateViews();
+ });
+ const before=await page.evaluate(()=>JSON.stringify(data));await context.setOffline(true);
+ await ask(page,'I missed my Wednesday squat session yesterday');
+ let last=page.locator('#chat-messages .assistant').last();
+ await expect(last).toContainText('Independent same-date logs');
+ await expect(last).toContainText('2 explicitly completed');
+ await expect(last).toContainText('outcome unconfirmed');
+ await expect(last).toContainText('1 at RPE 9 or higher');
+ await expect(last).toContainText('Saturday squat');
+ await expect(last.getByRole('button',{name:'Review saved workout · 2026-09-30',exact:true})).toBeVisible();
+ await ask(page,'I only have 1 day left this week');
+ last=page.locator('#chat-messages .assistant').last();
+ await expect(last).toContainText('Review first');
+ await expect(last).toContainText('Friday bench');
+ await expect(last).toContainText('Review for possible overlap');
+ await expect(last).toContainText('Saturday squat');
+ await expect(last).toContainText('not a readiness ranking');
+ expect(await page.evaluate(()=>JSON.stringify(data))).toBe(before);
+ await page.evaluate(()=>{
+  data.coachingReviews.push({version:1,id:'v733-report',kind:'weekly',asOf:'2026-10-01',from:'2026-09-25',createdAt:'2026-10-01T11:00:00.000Z',evidenceSignature:'synthetic',checkIn:{sleep:'poor',soreness:'usual',fatigue:'elevated',notes:''}});
+  invalidateViews();showTab('dashboard');
+ });
+ const checked=await page.evaluate(()=>JSON.stringify(data));
+ await page.locator('#coach-companion-launcher').click();
+ await page.locator('#cc-input').fill('Which workouts should I prioritize?');await page.locator('#cc-form button').click();await expect(page.locator('#cc-form button')).toBeEnabled();
+ last=page.locator('#cc-messages .assistant').last();
+ await expect(last).toContainText('sleep poor, soreness usual, fatigue elevated');
+ await expect(last).toContainText('No ranked replacement');
+ await expect(last).not.toContainText('Review first (');
+ await expect(last.getByRole('button',{name:'Review recovery check-in',exact:true})).toBeVisible();
+ expect(await page.evaluate(()=>JSON.stringify(data))).toBe(checked);expect(posts).toBe(0);
+});

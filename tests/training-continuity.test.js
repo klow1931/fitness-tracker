@@ -171,3 +171,50 @@ a=ask('Which workouts should I prioritize?');
 assert(a.actions.some(v=>v.kind==='calendar-session'&&v.sessionId==='fri'));
 assert(a.actions.every(v=>['calendar','calendar-session'].includes(v.kind)));
 assert.equal(JSON.stringify(testState),frozen);
+
+// v7.33 independent exercise work is evidence, never an automatic schedule link.
+const independent={id:'independent-squat',date:'2026-09-30',exercises:[
+ {name:'Competition Squat',exerciseId:'s',type:'strength',sets:[
+  {weight:140,reps:5,rpe:9,done:true},{weight:140,reps:5,done:true},{weight:999,reps:1,rpe:10,skipped:true},{weight:999,reps:1,rpe:10,warmup:true},{weight:999,reps:1,rpe:10,done:false}]},
+ {name:'Competition Bench',exerciseId:'different-bench',type:'strength',sets:[{weight:100,reps:5,rpe:8,done:true}]}
+]};
+const priorityState={...testState,scheduledSessions:testState.scheduledSessions.filter(s=>s.id!=='next'),workouts:[...testState.workouts,independent]};
+const prioritySnapshot=JSON.stringify(priorityState),askPriority=(q,history=[])=>Coach.answer(priorityState,q,{...opts,history});
+const namedMiss='I missed my Unresolved squat session yesterday';
+a=askPriority(namedMiss);
+let ev=a.evidence[0].priorityEvidence;
+assert.equal(ev.week.independent,1);assert.equal(ev.week.workouts,2);assert.equal(ev.week.sets,5);
+assert.equal(ev.recent.highEffort,1);assert.equal(ev.recent.knownEffort,3);
+assert.equal(ev.missed.sameDayUnlinked.length,1);
+assert.equal(ev.missed.sameDayUnlinked[0].confirmed,2);
+assert.equal(a.evidence[0].matches.find(s=>s.id==='old').state,'unconfirmed');
+assert.match(a.text,/Independent same-date logs/);assert.match(a.text,/do not establish that the scheduled session was completed/);
+assert(a.actions.some(x=>x.kind==='history-record'&&x.workoutId==='independent-squat'));
+assert.match(a.text,/RPE 9 or higher/);assert.match(a.text,/No recent saved recovery check-in/);
+assert.doesNotMatch(a.text,/999/);
+a=askPriority('Can I do it tomorrow instead?',[user(namedMiss)]);
+assert.match(a.text,/Other scheduled sessions with the same exercise identity/);
+assert(a.evidence[0].priorityEvidence.missed.upcomingOverlap.some(x=>x.id==='sat'));
+a=askPriority('I only have 1 day left this week');
+ev=a.evidence[0].priorityEvidence;
+assert.equal(ev.capacity,1);
+assert.equal(ev.queue.find(x=>x.id==='fri').category,'review-first');
+assert.equal(ev.queue.find(x=>x.id==='sat').category,'review-overlap');
+assert.equal(ev.queue.find(x=>x.id==='fri').matchingSets,0,'same label with different explicit ID never matches');
+assert.match(a.text,/Review first/);assert.match(a.text,/Review for possible overlap/);
+assert.match(a.text,/review order, not a readiness ranking/);
+assert.match(a.text,/You reported 1 remaining training day/);
+assert.equal(a.actions[0].sessionId,ev.queue[0].id);
+a=askPriority('I can train 2 days this week');
+assert.equal(a.evidence[0].priorityEvidence.capacity,null,'total weekly capacity must not be treated as remaining');
+const reported={...priorityState,coachingReviews:[{kind:'weekly',asOf:'2026-09-30',createdAt:'2026-09-30T12:00:00.000Z',checkIn:{sleep:'poor',soreness:'usual',fatigue:'elevated'}}]};
+a=Coach.answer(reported,'I only have 1 day left this week',opts);
+assert(a.evidence[0].priorityEvidence.concern);
+assert.match(a.text,/sleep poor, soreness usual, fatigue elevated/);
+assert.match(a.text,/No ranked replacement/);assert.doesNotMatch(a.text,/Review first \(/);
+const protectedReview=C.priorityEvidence(priorityState,C.conversation(priorityState,opts),{phaseProtected:true,capacity:1,capacityRemaining:true});
+assert(protectedReview.queue.every(x=>x.category==='review-protected'));
+const futureReview={...priorityState,coachingReviews:[{kind:'weekly',asOf:'2026-10-02',createdAt:'2026-10-02T12:00:00.000Z',checkIn:{sleep:'poor',soreness:'usual',fatigue:'elevated'}}]};
+assert.equal(C.priorityEvidence(futureReview,C.conversation(futureReview,opts)).checkIn,null);
+assert.equal(JSON.stringify(priorityState),prioritySnapshot);
+console.log('v7.33 actual independent work, distinct exercise IDs, explicit completion and effort, near-session overlap, capacity, phase and recovery review, immutable state passed');
