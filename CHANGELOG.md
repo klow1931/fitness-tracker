@@ -1,3 +1,7 @@
+# v7.35.0 — Clearer training import navigation
+
+See [7.35.0](docs/releases-v7.35.md) for behavior and validation.
+
 # v7.34.0 — Personal training insights
 
 See [7.34.0](docs/releases-v7.34.md) for behavior and validation.

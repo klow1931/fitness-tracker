@@ -42,13 +42,40 @@
   if(typeof data==='undefined'||window.Capacitor?.isNativePlatform?.())return;
   const host=document.getElementById('simple-view-banner');if(!host)return;
   let action=document.getElementById('home-bring-program');
-  const returning=!model.isNewAthlete(data)||!!load().entry;
+  const card=document.getElementById('onboarding-card');
+  const returning=(!model.isNewAthlete(data)||!!load().entry||!!data.onboardingDismissed)&&(!card||card.classList.contains('hidden'));
   if(!action&&returning){
    action=document.createElement('button');action.type='button';action.id='home-bring-program';action.className='btn-secondary';
-   action.textContent='Bring my program';action.onclick=()=>window.LoadnoteCustomProgramUI?.openQuick?.();
+   action.textContent='Import training';action.onclick=()=>openImportChoice(action);
    host.prepend(action);
   }
   if(action)action.hidden=!returning;
+ }
+ function openImportChoice(trigger=document.activeElement){
+  if(document.getElementById('home-import-choice')?.open)return;
+  const d=document.createElement('dialog');
+  d.id='home-import-choice';d.className='card schedule-dialog custom-program-dialog';
+  d.setAttribute('aria-labelledby','home-import-title');
+  d.innerHTML='<h2 id="home-import-title">What are you importing?</h2><p>Choose where your training belongs. Nothing is saved or scheduled yet.</p>'+
+   '<div class="beginner-secondary-choices"><button type="button" class="onboard-tip" data-import-choice="history"><span><b>Import completed workouts</b><span class="beginner-entry-desc">Actual sets, weights and dates from training you already did.</span></span></button>'+
+   '<button type="button" class="onboard-tip" data-import-choice="program"><span><b>Import a future program</b><span class="beginner-entry-desc">Planned workouts and targets. Resume an unfinished program draft here.</span></span></button></div>'+
+   '<button type="button" class="btn-secondary" data-import-choice="cancel">Cancel</button>';
+  let selected=false;
+  d.addEventListener('close',()=>{d.remove();if(!selected&&trigger?.isConnected)trigger.focus();},{once:true});
+  d.querySelector('[data-import-choice="cancel"]').onclick=()=>d.close();
+  d.querySelector('[data-import-choice="history"]').onclick=()=>{
+   if(!window.LoadnoteWorkoutHistoryImportUI?.open||window.loggerSaving)return;
+   selected=true;d.close();d.remove();
+   window.showTab?.('workouts');window.showSubTab?.('workouts','wo-history');
+   document.querySelector('[data-workout-action="import-completed-spreadsheet"]')?.focus();
+   window.LoadnoteWorkoutHistoryImportUI.open();
+  };
+  d.querySelector('[data-import-choice="program"]').onclick=()=>{
+   if(!window.LoadnoteCustomProgramUI?.openQuick)return;
+   selected=true;d.close();d.remove();trigger?.focus();
+   window.LoadnoteCustomProgramUI.openQuick();
+  };
+  document.body.append(d);d.showModal();d.querySelector('[data-import-choice="history"]').focus();
  }
  function apply(){
   const p=load();
@@ -68,11 +95,11 @@
   window.LoadnoteSimpleHomeUI?.render?.();
  }
  function firstWorkoutEntry(){return freshWeb&&!load().entry&&typeof data!=='undefined'&&model.isNewAthlete(data);}
- function enter(entry,{preserveView=false}={}){
+ function enter(entry,{preserveView=false,trigger=document.activeElement}={}){
   const startFirst=entry==='log'&&firstWorkoutEntry();
   const simple=document.getElementById('beginner-simple-choice')?.checked;
   // Opening a preview is not a choice to replace Home or change training.
-  if(entry==='program'&&freshWeb){window.LoadnoteCustomProgramUI?.openQuick?.();return;}
+  if(entry==='program'){openImportChoice(trigger);return;}
   if(!change({entry,view:preserveView?load().view:simple?'simple':'full'}))return;
   if(entry==='log'){
    if(startFirst)firstWorkoutSession=true;
@@ -81,8 +108,6 @@
    return;
   }
   if(entry==='help'){window.LoadnoteBeginnerProgramUI?.open();return;}
-  window.showTab?.('coach');window.showSubTab?.('coach','co-programs');
-  window.renderCustomProgramStudio?.();window.LoadnoteCustomProgramUI?.open();
  }
  function observations(){
   const rows=[...document.querySelectorAll('#exercise-rows > div')];
@@ -146,10 +171,10 @@
   });
  }
  function saved({editing=false}={}){if(!editing){firstWorkoutSession=false;if(load().guide==='active')change({guide:'complete'});else {renderGuide();refreshHomeImport();}}}
- window.LoadnoteBeginnerUI={start:entry=>enter(entry,{preserveView:true}),apply,initialize,renderGuide,preferencesHTML,bindPreferences,saved,early,refreshPresentation,firstWorkoutEntry,selected:()=>!!load().entry,entry:()=>load().entry};
+ window.LoadnoteBeginnerUI={start:entry=>enter(entry,{preserveView:true}),apply,initialize,renderGuide,preferencesHTML,bindPreferences,saved,early,refreshPresentation,refreshHomeImport,firstWorkoutEntry,selected:()=>!!load().entry,entry:()=>load().entry};
  document.addEventListener('DOMContentLoaded',()=>{
   apply();
-  document.querySelectorAll('[data-beginner-entry]').forEach(b=>b.addEventListener('click',()=>enter(b.dataset.beginnerEntry)));
+  document.querySelectorAll('[data-beginner-entry]').forEach(b=>b.addEventListener('click',event=>enter(b.dataset.beginnerEntry,{trigger:event.currentTarget})));
   document.getElementById('beginner-simple-choice')?.addEventListener('change',event=>change({view:event.currentTarget.checked?'simple':'full'}));
   document.getElementById('simple-show-all')?.addEventListener('click',()=>change({view:load().view==='simple'?'full':'simple'}));
   const refresh=event=>{

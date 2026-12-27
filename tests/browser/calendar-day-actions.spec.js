@@ -101,7 +101,8 @@ test('one week start rotates Calendar and carries into a new program without cha
  await expect(setting).toHaveValue('6');
  await expect(headers.first()).toHaveText('Sun');
  await page.evaluate(()=>showTab('dashboard'));
- await page.getByRole('button',{name:/Bring my program/}).click();
+ await page.getByRole('button',{name:/Import training/}).click();
+ await page.locator('#home-import-choice [data-import-choice=program]').click();
  const program=page.getByRole('dialog').filter({has:page.getByRole('heading',{name:'Bring my program'})});
  await expect(program.getByLabel('Week 1 start date')).toHaveValue('2026-10-18');
  await program.getByRole('button',{name:'Import from screenshot',exact:true}).click();

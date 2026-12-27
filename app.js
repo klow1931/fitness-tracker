@@ -69,6 +69,7 @@
       let essentialsComplete=false;
       try{essentialsComplete=!!LoadnoteProgrammingProfile.current(data.programmingProfiles||[])&&(data.workouts||[]).some(w=>w.date<=today());}catch{}
       card.classList.toggle('hidden', !!data.onboardingDismissed||essentialsComplete||!!window.LoadnoteBeginnerUI?.selected());
+      window.LoadnoteBeginnerUI?.refreshHomeImport?.();
     }
 
     function dismissOnboarding() {

@@ -54,7 +54,8 @@ test('reads a local screenshot into reviewed workout history without guessing ef
 });
 
 test('reads a screenshot into Program Studio without scheduling, preserving a correction and allowing cancel',async({page})=>{
- await page.getByRole('button',{name:/Bring my program/}).click();
+ await page.getByRole('button',{name:/Import training/}).click();
+ await page.locator('#home-import-choice [data-import-choice=program]').click();
  const program=page.getByRole('dialog').filter({has:page.getByRole('heading',{name:'Bring my program'})});
  let d=await open(page);
  await d.getByRole('button',{name:'Cancel',exact:true}).click();
@@ -150,7 +151,8 @@ test('reads a four-week spreadsheet screenshot as a grid, previews actuals and h
 
 test('recovers a cropped Day 1 and requires confirmation before preview',async({page})=>{
  test.setTimeout(80000);
- await page.getByRole('button',{name:/Bring my program/}).click();
+ await page.getByRole('button',{name:/Import training/}).click();
+ await page.locator('#home-import-choice [data-import-choice=program]').click();
  const dialog=await open(page);
  await dialog.getByLabel('Screenshot layout').selectOption('grid');
  await dialog.getByLabel('Choose screenshot').setInputFiles(await spreadsheet(page,true));
@@ -173,7 +175,8 @@ test('recovers a cropped Day 1 and requires confirmation before preview',async({
 
 test('automatically keeps week columns and can reread the same photo in another layout',async({page})=>{
  test.setTimeout(90000);
- await page.getByRole('button',{name:/Bring my program/}).click();
+ await page.getByRole('button',{name:/Import training/}).click();
+ await page.locator('#home-import-choice [data-import-choice=program]').click();
  const dialog=await open(page);
  const photo=await page.evaluate(()=>{
   const canvas=document.createElement('canvas');canvas.width=2048;canvas.height=330;
@@ -228,7 +231,8 @@ test('shows conflicting OCR values and the original cell, then asks for only mis
    const detail=rows();detail[1][4]='383';return detail;
   };
  });
- await page.getByRole('button',{name:/Bring my program/}).click();
+ await page.getByRole('button',{name:/Import training/}).click();
+ await page.locator('#home-import-choice [data-import-choice=program]').click();
  const dialog=await open(page);
  await dialog.getByLabel('Screenshot contains').selectOption({label:'A past program I completed'});
  const photo=await page.evaluate(()=>{
@@ -275,7 +279,8 @@ test('does not align a dense close-up to Day 1 when the first visible band is Da
   },terminate:async()=>{}})};
   format.readGridTiles=()=>[rows[0],['1','Squat','1x3','','383','','308','No']];
  });
- await page.getByRole('button',{name:/Bring my program/}).click();
+ await page.getByRole('button',{name:/Import training/}).click();
+ await page.locator('#home-import-choice [data-import-choice=program]').click();
  const dialog=await open(page);
  const photo=await page.evaluate(()=>{
   const canvas=document.createElement('canvas');canvas.width=1600;canvas.height=231;
@@ -299,7 +304,8 @@ test('does not align a dense close-up to Day 1 when the first visible band is Da
 });
 
 test('reviews a pasted spreadsheet grid as program targets without importing logged extras or scheduling',async({page})=>{
- await page.getByRole('button',{name:/Bring my program/}).click();
+ await page.getByRole('button',{name:/Import training/}).click();
+ await page.locator('#home-import-choice [data-import-choice=program]').click();
  const program=page.getByRole('dialog').filter({has:page.getByRole('heading',{name:'Bring my program'})});
  const dialog=await open(page);
  await dialog.getByLabel('Screenshot layout').selectOption('grid');
@@ -321,7 +327,8 @@ test('reviews a pasted spreadsheet grid as program targets without importing log
 });
 
 test('finds and jumps to a missing lift before continuing',async({page})=>{
- await page.getByRole('button',{name:/Bring my program/}).click();
+ await page.getByRole('button',{name:/Import training/}).click();
+ await page.locator('#home-import-choice [data-import-choice=program]').click();
  const dialog=await open(page);
  await dialog.getByLabel('Screenshot layout').selectOption('grid');
  const editor=dialog.getByLabel('Review spreadsheet grid');
@@ -347,7 +354,8 @@ test('finds and jumps to a missing lift before continuing',async({page})=>{
 });
 
 test('keeps Sunday as Day 1 through program preview and remembers the choice',async({page})=>{
- await page.getByRole('button',{name:/Bring my program/}).click();
+ await page.getByRole('button',{name:/Import training/}).click();
+ await page.locator('#home-import-choice [data-import-choice=program]').click();
  const program=page.getByRole('dialog').filter({has:page.getByRole('heading',{name:'Bring my program'})});
  await program.getByLabel('Week 1 start date').fill('2026-11-02');
  const dialog=await open(page);
@@ -389,7 +397,8 @@ test('keeps Sunday as Day 1 through program preview and remembers the choice',as
 });
 
 test('chooses a completed program from Bring my program and finds saved workouts by their original dates',async({page})=>{
- await page.getByRole('button',{name:/Bring my program/}).click();
+ await page.getByRole('button',{name:/Import training/}).click();
+ await page.locator('#home-import-choice [data-import-choice=program]').click();
  const dialog=await open(page);
  const purpose=dialog.getByLabel('Screenshot contains');
  await dialog.getByLabel('Screenshot layout').selectOption('grid');
@@ -443,7 +452,8 @@ test('requires review of misread photo lift names and keeps other cells intact',
   window.LoadnoteScreenshotImport.readGrid=()=>rows;
   window.Tesseract={createWorker:async()=>({setParameters:async()=>{},recognize:async()=>({data:{blocks:[{}]}}),terminate:async()=>{}})};
  });
- await page.getByRole('button',{name:/Bring my program/}).click();
+ await page.getByRole('button',{name:/Import training/}).click();
+ await page.locator('#home-import-choice [data-import-choice=program]').click();
  const dialog=await open(page);
  await dialog.getByLabel('Screenshot contains').selectOption({label:'A past program I completed'});
  await dialog.getByLabel('Screenshot layout').selectOption('grid');
@@ -477,7 +487,8 @@ test('identical photo labels retain distinct crops and can be corrected together
   window.LoadnoteScreenshotImport.readGrid=()=>rows;
   window.Tesseract={createWorker:async()=>({setParameters:async()=>{},recognize:async()=>({data:{blocks:[{}]}}),terminate:async()=>{}})};
  });
- await page.getByRole('button',{name:/Bring my program/}).click();
+ await page.getByRole('button',{name:/Import training/}).click();
+ await page.locator('#home-import-choice [data-import-choice=program]').click();
  const dialog=await open(page);
  await dialog.getByLabel('Screenshot layout').selectOption('grid');
  await dialog.getByLabel('Choose screenshot').setInputFiles(await screenshot(page,['Day 1','Rear Delt Fly','Rear Delt Fly']));
@@ -503,7 +514,8 @@ test('identical photo labels retain distinct crops and can be corrected together
 });
 
 test('repair one unreadable set and refresh the weekly totals without saving',async({page})=>{
- await page.getByRole('button',{name:/Bring my program/}).click();
+ await page.getByRole('button',{name:/Import training/}).click();
+ await page.locator('#home-import-choice [data-import-choice=program]').click();
  const dialog=await open(page);
  await dialog.getByLabel('Screenshot contains').selectOption({label:'A past program I completed'});
  await dialog.getByLabel('Screenshot layout').selectOption('grid');
@@ -531,7 +543,8 @@ test('repair one unreadable set and refresh the weekly totals without saving',as
 });
 
 test('applies simultaneous set and rep corrections across the grid without losing drafts',async({page})=>{
- await page.getByRole('button',{name:/Bring my program/}).click();
+ await page.getByRole('button',{name:/Import training/}).click();
+ await page.locator('#home-import-choice [data-import-choice=program]').click();
  const dialog=await open(page);
  await dialog.getByLabel('Screenshot contains').selectOption({label:'A past program I completed'});
  await dialog.getByLabel('Screenshot layout').selectOption('grid');
@@ -587,11 +600,11 @@ test('beginner Home reaches past spreadsheet review without a photo, saves only 
   await d.getByRole('button',{name:'Continue to import review'}).click();
  };
  await card.getByRole('button',{name:/Import training/}).click();
+ await page.locator('#home-import-choice [data-import-choice=history]').click();
  await page.getByRole('button',{name:'Paste spreadsheet grid',exact:true}).click();
  let d=page.getByRole('dialog',{name:'Paste spreadsheet grid',exact:true});
  await expect(d).toContainText('No screenshot or photo is needed');
- await d.getByLabel('Spreadsheet contains').selectOption({label:'A past program I completed'});
- // Selecting the destination is a review choice, not an actual import.
+ // The History route fixes the destination before review.
  await d.getByLabel('Review spreadsheet grid').focus();
  await fillGrid(d);
  const history=page.getByRole('dialog',{name:'Import completed workouts',exact:true});
@@ -620,6 +633,7 @@ test('beginner Home reaches past spreadsheet review without a photo, saves only 
 
 test('photo-free future grid uses existing plan review and cancel leaves training intact',async({page})=>{
  await page.locator('#onboarding-card').getByRole('button',{name:/Import training/}).click();
+ await page.locator('#home-import-choice [data-import-choice=program]').click();
  const program=page.locator('#custom-program-dialog');
  await program.getByRole('button',{name:'Paste spreadsheet grid',exact:true}).click();
  let d=page.getByRole('dialog',{name:'Paste spreadsheet grid',exact:true});
@@ -664,7 +678,8 @@ test('optional remembered photo names survive reload as review-only suggestions 
  });
  const start=async()=>{
   await mock();
-  await page.getByRole('button',{name:/Bring my program/}).click();
+  await page.getByRole('button',{name:/Import training/}).click();
+ await page.locator('#home-import-choice [data-import-choice=program]').click();
   const d=await open(page);
   await d.getByLabel('Screenshot layout').selectOption('grid');
   await d.getByLabel('Choose screenshot').setInputFiles(await screenshot(page,['Day 1','Rear Delt Fly']));
@@ -708,7 +723,8 @@ test('optional remembered photo names survive reload as review-only suggestions 
 });
 
 test('stale equal-weight corrections cannot move between exercises, weeks, or settings',async({page})=>{
- await page.getByRole('button',{name:/Bring my program/}).click();
+ await page.getByRole('button',{name:/Import training/}).click();
+ await page.locator('#home-import-choice [data-import-choice=program]').click();
  await page.getByRole('button',{name:'Paste spreadsheet grid',exact:true}).click();
  const d=page.getByRole('dialog',{name:'Paste spreadsheet grid',exact:true});
  await d.getByLabel('Spreadsheet contains').selectOption('history');
@@ -775,6 +791,7 @@ test('stale equal-weight corrections cannot move between exercises, weeks, or se
 test('spreadsheet shorthand and duration correction retain valid work, skipped slots and dates',async({page})=>{
  test.setTimeout(120000);
  await page.locator('#onboarding-card').getByRole('button',{name:/Import training/}).click();
+ await page.locator('#home-import-choice [data-import-choice=program]').click();
  await page.getByRole('button',{name:'Paste spreadsheet grid',exact:true}).click();
  const d=page.getByRole('dialog',{name:'Paste spreadsheet grid',exact:true});
  await d.getByLabel('Spreadsheet contains').selectOption('history');

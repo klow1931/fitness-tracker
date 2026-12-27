@@ -20,7 +20,7 @@ test('three paths, beginner-first Simple view and reversible Full view preserve 
  await page.reload();await expect(page.locator('body')).not.toHaveClass(/loadnote-simple-view/);
 });
 test('existing-program path opens custom import without requiring profile or maxes',async({page})=>{
- await page.locator('[data-beginner-entry=program]').click();await expect(page.locator('#custom-program-dialog')).toBeVisible();
+ await page.locator('[data-beginner-entry=program]').click();await page.locator('#home-import-choice [data-import-choice=program]').click();await expect(page.locator('#custom-program-dialog')).toBeVisible();
  await expect(page.locator('#custom-upload')).toBeVisible();
  await page.locator('#custom-close').click();
  await page.evaluate(()=>{showTab('workouts');showSubTab('workouts','wo-log');});await expect(page.locator('#workout-log-card')).toBeVisible();
