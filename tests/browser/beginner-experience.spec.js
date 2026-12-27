@@ -1,3 +1,4 @@
+const {toggleHomeView}=require('./helpers/home-view');
 const {test,expect}=require('playwright/test');
 test.beforeEach(async({page})=>{
  await page.route(/assets\/chart\.umd\.js$/,r=>r.fulfill({contentType:'text/javascript',body:''}));
@@ -15,7 +16,7 @@ test('three paths, beginner-first Simple view and reversible Full view preserve 
  await expect(page.locator('body')).toHaveClass(/loadnote-simple-view/);
  await page.reload();await expect(page.locator('.ex-name')).toHaveCount(1);
  await expect(page.locator('#onboarding-card')).toBeHidden();await expect(page.locator('#home-details')).toBeHidden();
- await page.locator('#simple-show-all').click();await expect(page.locator('#home-details')).toBeVisible();
+ await toggleHomeView(page);await expect(page.locator('#home-details')).toBeVisible();
  expect(await page.evaluate(()=>JSON.stringify({profiles:data.programmingProfiles,workouts:data.workouts,roles:data.exerciseRoles}))).toBe(before);
  await page.reload();await expect(page.locator('body')).not.toHaveClass(/loadnote-simple-view/);
 });
@@ -100,7 +101,7 @@ test('automatic first-run Simple view preserves Home routes until chosen, while 
  await expect(page.locator('body')).toHaveClass(/loadnote-first-workout/);
  await page.evaluate(()=>showTab('dashboard'));
  await expect(page.locator('#home-details')).toBeHidden();
- await page.locator('#simple-show-all').click();
+ await toggleHomeView(page);
  await expect(page.locator('#home-details')).toBeVisible();
  await expect(page.locator('body')).not.toHaveClass(/loadnote-simple-view/);
  await page.evaluate(()=>showTab('profile'));

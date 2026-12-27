@@ -1,3 +1,4 @@
+const {toggleHomeView}=require('./helpers/home-view');
 const {test,expect}=require('playwright/test');
 test.use({hasTouch:true});
 async function nav(page,tab){await page.locator('#tab-'+tab+':visible,#mobile-nav [data-tab="'+tab+'"]:visible').click();}
@@ -5,16 +6,16 @@ async function chooseHomeGoal(page,id){const choice=page.locator('.home-goal-cho
 async function ready(page){await expect(page.locator('.ex-name')).toHaveCount(1);}
 async function seed(page){await page.evaluate(async()=>{data.workouts=[{id:'synthetic-old',date:today(),exercises:[{name:'Synthetic press',exerciseId:'flow-press',sets:[{weight:100,reps:5,rpe:8}]},{name:'Synthetic hold',trackBy:'duration',sets:[{weight:0,duration:30}]}]}];data.goals=[{id:'count',type:'workout-count',startDate:today(),targetSessions:4},{id:'old-strength',type:'strength',exercise:'Synthetic press',exerciseId:'flow-press',created:today(),targetWeight:150}];data=normalizeDataShape(data);clearTimeout(saveTimer);await persistNow(data);invalidateViews();renderDashboard();});}
 test.beforeEach(async({page})=>{await page.goto('/');await ready(page);await page.locator('[data-beginner-entry=log]').click();await nav(page,'dashboard');});
-test('Simple Home has one primary training action, compact mode control and optional first-workout tips',async({page})=>{
+test('Simple Home has one primary training action, Profile mode setting and optional first-workout tips',async({page})=>{
  await expect(page.locator('#today-training .btn-primary')).toHaveCount(1);await expect(page.locator('details#beginner-first-week')).not.toHaveAttribute('open');await expect(page.locator('#simple-home-summary')).not.toContainText('Your first workout starts here');await expect(page.locator('#simple-home-goal')).toContainText('Set a goal');
- const coach=await page.locator('#coach-companion-launcher').boundingBox(),primary=await page.locator('#today-training .btn-primary').boundingBox();expect(coach.y+coach.height).toBeLessThan(primary.y);
- const mode=page.locator('#simple-show-all');expect((await mode.boundingBox()).height).toBeGreaterThanOrEqual(44);expect((await mode.boundingBox()).height).toBeLessThan(64);
+ const coach=await page.locator('#coach-companion-launcher').boundingBox(),primary=await page.locator('#today-training .btn-primary').boundingBox();expect(primary.y+primary.height).toBeLessThan(coach.y);
+ await expect(page.locator('#simple-show-all')).toHaveCount(0);await expect(page.locator('#home-bring-program')).toBeVisible();
  await page.locator('#today-training [data-today-resume]').tap();await expect(page.locator('#workout-log-card')).toBeVisible();await page.locator('.ex-name').fill('Synthetic unfinished press');await page.locator('.set-weight').fill('60');await page.locator('.set-reps').fill('5');await page.locator('.set-rpe').fill('8');await page.locator('.set-rpe').blur();
  await expect(page.locator('#beginner-workout-guide')).not.toHaveAttribute('open');await nav(page,'dashboard');await expect(page.locator('#today-training')).toContainText('Workout in progress');await page.locator('#today-training [data-today-resume]').tap();await expect(page.locator('.set-rpe')).toHaveValue('8');expect(await page.evaluate(()=>data.workouts.length)).toBe(0);
 });
 test('Home goal selection persists, separates attendance from estimated strength, and preserves history',async({page})=>{
  await seed(page);const original=await page.evaluate(()=>JSON.stringify({workouts:data.workouts,goals:data.goals}));const card=page.locator('#simple-home-goal');await expect(card).toContainText('25%');await expect(card.locator('.home-goal-values > div > span')).toContainText(['Start','Now','Finish']);await chooseHomeGoal(page,'old-strength');await expect(card).toContainText('no percentage is invented');await expect(card.locator('progress')).toHaveCount(0);await page.reload();await ready(page);await expect(card.locator('select')).toHaveValue('old-strength');await page.evaluate(()=>setUnit('lb'));await expect(card).toContainText('330.7 lb');
- await page.locator('#simple-show-all').tap();await expect(card).toBeHidden();await page.locator('#simple-show-all').tap();await expect(card).toBeVisible();expect(await page.evaluate(()=>JSON.stringify({workouts:data.workouts,goals:data.goals}))).toBe(original);
+ await toggleHomeView(page);await expect(card).toBeHidden();await toggleHomeView(page);await expect(card).toBeVisible();expect(await page.evaluate(()=>JSON.stringify({workouts:data.workouts,goals:data.goals}))).toBe(original);
  await card.locator('[data-home-goals]').click();await expect(page.locator('#goal-type')).toBeFocused();
 });
 test('pin any exact exercise and reopen its bar or line graph after reload without changing workouts',async({page})=>{

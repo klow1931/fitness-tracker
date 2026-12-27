@@ -151,7 +151,8 @@ test('focused Home and backup are compact until requested',async({page})=>{
  await expect(page.locator('#athlete-home-command')).toContainText('workouts in 30 days');
  await expect(page.locator('#athlete-home-command .focused-home-insights')).not.toHaveAttribute('open','');
  await expect(page.locator('#home-week-plan')).not.toHaveAttribute('open','');
- await page.locator('#today-training [data-today-resume]').click();
+ await expect(page.locator('#today-training [data-today-resume]')).toHaveCount(0);
+ await page.locator('[data-beginner-entry=log]').click();
  await expect(page.locator('#panel-workouts')).toBeVisible();
  await page.evaluate(()=>showTab('dashboard'));
  await page.locator('#device-status-details > summary').click();

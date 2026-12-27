@@ -1,3 +1,4 @@
+const {toggleHomeView}=require('./helpers/home-view');
 const {openFirstWeek}=require('./helpers/first-week-tips');
 const {test,expect}=require('playwright/test');
 test.use({timezoneId:'America/New_York'});
@@ -43,7 +44,7 @@ test('first set has reversible options, one finish path and an optional-effort s
  await page.locator('#tab-prs:visible, #mobile-nav [data-tab="prs"]:visible').click();await expect(page.locator('#progress-analytics')).toContainText('1 workout saved in the last 7 days');
  await expect(page.locator('#progress-analytics')).not.toContainText('demonstrated-capacity');
  await expect(page.locator('#progress-explore')).toBeVisible();
- await page.locator('#tab-dashboard:visible, #mobile-nav [data-tab="dashboard"]:visible').click();await page.locator('#simple-show-all').click();
+ await page.locator('#tab-dashboard:visible, #mobile-nav [data-tab="dashboard"]:visible').click();await toggleHomeView(page);
  await page.locator('#tab-prs:visible, #mobile-nav [data-tab="prs"]:visible').click();await expect(page.locator('[data-progress-window]')).toBeVisible();
 });
 test('Complete set retains typed actual effort and weight units',async({page})=>{

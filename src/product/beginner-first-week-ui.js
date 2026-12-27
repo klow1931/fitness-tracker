@@ -19,10 +19,10 @@
   section.querySelector('[data-first-week-action]').addEventListener('click',()=>{
    switch(result.action){
     case 'resume':
-      host.querySelector('[data-today-resume]')?.click();break;
+      window.LoadnoteTodayTrainingUI?.action('resume');break;
     case 'today':
       // Pass through the existing session action, including any lifecycle gate.
-      (host.querySelector('[data-today-lifecycle]')||host.querySelector('[data-today-train]'))?.click();break;
+      window.LoadnoteTodayTrainingUI?.action('today',{sessionId:report?.active?.id,revisionAt:report?.active?.revisionAt});break;
     case 'calendar':
       window.showTab?.('calendar');break;
     case 'history':
@@ -30,20 +30,18 @@
     case 'starter':
       window.LoadnoteBeginnerProgramUI?.openSaved?.();break;
     case 'log':
-      window.openFastStartLogger?.({compact:true});break;
+      window.LoadnoteTodayTrainingUI?.action('empty');break;
     case 'repeat':
       // Delegate to the existing repeat workflow. It will respect any newer
-      // unfinished draft and requires athlete confirmation before replacing it.
-      if(window.repeatLastWorkout?.({sourceId:result.repeatSourceId,quiet:true})===true)
-       window.openFastStartLogger?.({compact:true});
+      // unfinished draft instead of replacing it.
+      window.LoadnoteTodayTrainingUI?.action('repeat',{sourceId:result.repeatSourceId});
       break;
     default:
-      (host.querySelector('[data-today-resume]')||window.openFastStartLogger)&&
-       (host.querySelector('[data-today-resume]')?.click()||(!host.querySelector('[data-today-resume]')&&window.openFastStartLogger?.({compact:true})));
+      window.LoadnoteTodayTrainingUI?.action('empty');
    }
   });
   section.querySelector('[data-first-week-new]')?.addEventListener('click',()=>{
-   window.openFastStartLogger?.({compact:true});
+   window.LoadnoteTodayTrainingUI?.action('empty');
   });
   section.querySelector('[data-first-week-history]')?.addEventListener('click',()=>{
    window.showTab?.('workouts');window.showSubTab?.('workouts','wo-history');

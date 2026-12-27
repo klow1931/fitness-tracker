@@ -136,8 +136,8 @@
 
     <!-- DASHBOARD -->
     <section id="panel-dashboard" class="space-y-6">
-      <div id="simple-view-banner" class="home-view-bar"><button type="button" class="home-view-switch" id="simple-show-all" aria-label="Simple Home" aria-pressed="false"><span data-home-current>Full Home</span><span data-home-action>Use Simple Home</span></button></div>
       <div id="today-training" class="card"></div>
+      <div id="home-quick-actions" class="home-quick-actions" role="group" aria-label="Other training tools"><div id="home-import-access" hidden></div></div>
       <section id="home-training-insight" class="card" aria-label="Training insight" hidden></section>
       <section id="simple-home-summary" class="card" aria-label="Simple Home training summary" hidden><h2>Your training</h2><p>Today’s workout and recent training will appear here.</p></section>
       <section id="simple-home-goal" class="card" aria-label="Home goal" hidden></section>
@@ -1472,7 +1472,7 @@
     </section>
 
     <footer class="mt-10 mb-6 text-center text-xs text-slate-400 space-y-1 app-footer">
-      <p id="app-version">Loadnote web v7.37.0 · local-first training log</p>
+      <p id="app-version">Loadnote web v7.38.0 · local-first training log</p>
       
       <p><button type="button" onclick="showTab('tools'); setTimeout(function(){ document.getElementById('privacy-policy')?.scrollIntoView({behavior:'smooth'}); }, 100);" class="underline text-slate-500 hover:text-indigo-600">Privacy policy</button></p>
     </footer>
