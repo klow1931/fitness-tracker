@@ -280,6 +280,7 @@
       window.renderSchedule?.();
       window.renderTodayTraining?.();
       window.LoadnoteSimpleHomeUI?.render?.();
+      window.LoadnoteSmartCoachUI?.renderHomeInsight?.();
       window.LoadnoteTrainingHubUI?.render();
       window.LoadnoteProgramLifecycleUI?.home?.();
       renderHomeActivity();
@@ -757,6 +758,7 @@
     window.addEventListener?.('loadnote-training-week-start', () => {
       invalidateViews();
       if (LoadnoteNavigation.active === 'calendar') renderCalendar();
+      if (LoadnoteNavigation.active === 'dashboard') window.LoadnoteSmartCoachUI?.renderHomeInsight?.();
     });
 
     function selectCalDay(iso) {
