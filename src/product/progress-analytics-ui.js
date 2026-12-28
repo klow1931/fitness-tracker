@@ -9,7 +9,7 @@
  const signed=value=>Number(value)>0?'+'+value:String(value);
  const signedWeight=value=>Number(value)>0?'+'+displayKg(value):displayKg(value);
  const fmtDate=value=>{try{return typeof formatDate==='function'?formatDate(value):value;}catch{return value;}};
- function statusTone(status){return status==='higher'?'Higher':status==='lower'?'Lower':status==='similar'?'Stable evidence':'More data';}
+ function statusTone(status){return status==='higher'?'Higher':status==='lower'?'Lower':status==='similar'?'About the same':'More data';}
  function bestSet(row){
   if(!row)return 'No eligible recent set';
   return displayKg(row.weight)+' × '+row.reps+(row.rpe==null?' · RPE missing':' @ RPE '+row.rpe)+' · '+fmtDate(row.date);
@@ -21,7 +21,7 @@
  }
  function summaryStrengthLine(row){
   if(['higher','lower','similar'].includes(row.status))return displayKg(row.startKg)+' → '+displayKg(row.endKg)+' · '+signed(row.deltaPct)+'%';
-  return row.baselineDays+' start / '+row.recentDays+' recent demonstrated-capacity day'+(row.recentDays===1?'':'s');
+  return row.baselineDays+' earlier / '+row.recentDays+' recent days with logged effort and rep data';
  }
  function actionLabel(action){return ({keep:'Kept plan','increase-load':'Load increased','reduce-load':'Load reduced','reduce-one':'Set removed','reduce-sets':'Sets reduced','progress':'Load progressed','add-set':'Set added'}[action]||String(action||'Review decision').replaceAll('-',' '));}
  function programHtml(program){
@@ -35,7 +35,7 @@
   const rows=report.summary?.strength||[];
   const content=rows.length?rows.map(row=>'<article class="progress-story-mini"><div><span>'+esc(row.label)+'</span><b>'+esc(statusTone(row.status))+'</b><small>'+esc(summaryStrengthLine(row))+'</small></div><div class="progress-story-mini-side"><button type="button" class="btn-secondary text-sm" data-progress-open-exercise="'+esc(row.name)+'">Details</button></div></article>').join(''):
    '<p class="more-hint">Log comparable strength sets to build a trend.</p>';
-  return '<section class="progress-story-summary-section" data-progress-summary="strength"><div class="progress-story-section-head"><div><p class="eyebrow">Strength</p><h3>What is changing?</h3><p>RPE-aware demonstrated-capacity evidence, with sparse data left unresolved.</p></div></div><div class="progress-story-movement-list">'+content+'</div></section>';
+  return '<section class="progress-story-summary-section" data-progress-summary="strength"><div class="progress-story-section-head"><div><p class="eyebrow">Strength</p><h3>What is changing?</h3><p>Compare the same lifts at similar effort. Too little logged training means no trend yet.</p></div></div><div class="progress-story-movement-list">'+content+'</div></section>';
  }
  function consistencyStoryHtml(report){
   const c=report.summary?.consistency||{};
@@ -45,15 +45,15 @@
   }else{
    body='<article class="progress-story-adherence-card"><p><b>'+Number(c.sessions||0)+' logged session'+(Number(c.sessions||0)===1?'':'s')+' in the last 4 weeks</b></p><p>'+Number(c.sessionsPerWeek||0)+' sessions/week from saved training.</p><p class="more-hint">No scheduled sessions fall in this window, so Loadnote does not invent an adherence percentage.</p></article>';
   }
-  return '<section class="progress-story-summary-section" data-progress-summary="consistency"><div class="progress-story-section-head"><div><p class="eyebrow">Consistency</p><h3>Are you completing the plan?</h3><p>Completed, skipped, unresolved and cancelled sessions stay meaningfully separate.</p></div></div>'+body+'</section>';
+  return '<section class="progress-story-summary-section" data-progress-summary="consistency"><div class="progress-story-section-head"><div><p class="eyebrow">Consistency</p><h3>Are you completing the plan?</h3><p>See completed, skipped and still-open sessions separately.</p></div></div>'+body+'</section>';
  }
  function milestoneHtml(report){
   const rows=report.summary?.milestones||[];
   const body=rows.length?'<div class="progress-story-review-list">'+rows.map(row=>{
    if(row.type==='capacity-high')return '<article><div><span>'+esc(fmtDate(row.date))+' · '+esc(row.label)+'</span><b>'+esc(row.headline)+'</b></div><p>'+esc(displayKg(row.valueKg)+' vs previous '+displayKg(row.previousKg)+' · '+signed(row.deltaPct)+'%')+'</p><p class="more-hint">'+esc(row.detail)+'</p></article>';
    return '<article><div><span>Recent 4 weeks</span><b>'+esc(row.headline)+'</b></div><p>'+esc(row.detail)+'</p></article>';
-  }).join('')+'</div>':'<article class="progress-story-adherence-card"><p><b>No milestone claimed yet.</b></p><p class="more-hint">More comparable evidence is needed.</p></article>';
-  return '<section class="progress-story-summary-section" data-progress-summary="milestones"><div class="progress-story-section-head"><div><p class="eyebrow">Milestones</p><h3>What stands out?</h3><p>Only bounded claims supported by the selected training window.</p></div></div>'+body+'</section>';
+  }).join('')+'</div>':'<article class="progress-story-adherence-card"><p><b>No new milestone yet.</b></p><p class="more-hint">Keep logging comparable training to see milestones.</p></article>';
+  return '<section class="progress-story-summary-section" data-progress-summary="milestones"><div class="progress-story-section-head"><div><p class="eyebrow">Milestones</p><h3>What stands out?</h3><p>Highlights based on workouts in this time range.</p></div></div>'+body+'</section>';
  }
  function changesStoryHtml(report){
   const changes=report.summary?.changes||{rows:[]};
@@ -63,7 +63,7 @@
   }else if(changes.latestReview){
    body='<article class="progress-story-adherence-card"><p><b>Latest accepted review kept the plan.</b></p><p>'+esc(fmtDate(changes.latestReview.date)+' · '+changes.latestReview.sourceLabel)+'</p><p class="more-hint">No changed prescription is being presented as a change.</p></article>';
   }else body='<article class="progress-story-adherence-card"><p><b>No accepted programming changes in this window.</b></p><p class="more-hint">Accepted changes and their reasons will appear here.</p></article>';
-  return '<section class="progress-story-summary-section" data-progress-summary="changes"><div class="progress-story-section-head"><div><p class="eyebrow">Recent changes</p><h3>What did Loadnote change?</h3><p>Accepted programming decisions from stored review history—not inferred causality.</p></div></div>'+body+'</section>';
+  return '<section class="progress-story-summary-section" data-progress-summary="changes"><div class="progress-story-section-head"><div><p class="eyebrow">Recent changes</p><h3>What did Loadnote change?</h3><p>Changes you accepted, with the reason. They do not prove what caused progress.</p></div></div>'+body+'</section>';
  }
  function summaryHtml(report){
   const highlights=window.LoadnoteProgressHighlights?.inspect(report);
@@ -145,11 +145,21 @@
   let report;try{report=window.LoadnoteProgressStory.analyze(data,{asOf:today(),weeks:storyWeeks,movementKey:selectedMovementKey||null});}catch(error){host.innerHTML='<h2>Training progress</h2><p>'+esc(error.message)+'</p>';return;}
   if(selectedMovementKey&&!report.customMovement){selectedMovementKey='';report=window.LoadnoteProgressStory.analyze(data,{asOf:today(),weeks:storyWeeks});}
   const intro=window.LoadnoteBeginnerTrainingUI?.progress?.(report);
+  const panel=host.parentElement;
+  panel.classList.toggle('progress-first-steps',!!intro);
+  const pageTitle=panel.querySelector('.measure-hero h1');
+  if(pageTitle)pageTitle.textContent=intro?'Progress':'See what your training is doing.';
   host.innerHTML=intro?intro.html:summaryHtml(report);
   intro?.bind(host);
   const select=host.querySelector('[data-progress-window]');if(select){select.value=String(storyWeeks);select.onchange=()=>{storyWeeks=Number(select.value);render();};}
   host.querySelectorAll('[data-progress-open-exercise]').forEach(button=>button.onclick=()=>openExerciseDetail(button.dataset.progressOpenExercise,'reps'));
-  const details=ensureExplore(host);renderExplore(report,details);
+  const details=ensureExplore(host);
+  // Put next-step guidance before empty exercise/goal controls, preserving
+  // actual DOM reading order and keeping both advanced cards reachable.
+  const explorer=document.getElementById('exercise-explorer');
+  if(intro&&explorer?.previousElementSibling!==host)explorer?.before(host);
+  else if(!intro&&details.previousElementSibling!==host)details.before(host);
+  renderExplore(report,details);
  }
  window.LoadnoteProgressStoryUI={render,getView:()=>activeView,setView:value=>{if(['strength','adherence','decisions'].includes(value))activeView=value;}};
  window.renderProgressAnalytics=render;

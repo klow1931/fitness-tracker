@@ -220,7 +220,7 @@
   window.LoadnoteCoachResearchUI?.attach(message,question);
  }
  function quickButtons(context){
-  const items=context.sportWorkout?['Why this drill?','What is the stop protocol?','Weekly coaching review']:context.liveWorkout?.active?['What’s next?','Why this set?','Review my last checked set',...(context.liveWorkout.checkedStrengthSets>0?['Compare my checked set to last time']:[]),'Any RPE missing?','How did I do last time?']:['Build a program','Create a workout for today','How did this week go?','App help'];
+  const items=context.sportWorkout?['Why this drill?','What is the stop protocol?','Weekly coaching review']:context.liveWorkout?.active?['What’s next?','Why this set?','Review my last checked set',...(context.liveWorkout.checkedStrengthSets>0?['Compare my checked set to last time']:[]),'Any RPE missing?','How did I do last time?']:(window.LoadnoteBeginnerTrainingUI?.questions?.()||['Build a program','Create a workout for today','How did this week go?','App help']);
   if(context.restTimer?.active)items.unshift('How much rest is left?');
   return items;
  }
@@ -266,6 +266,10 @@
   // Live rest/context polling must not detach a focused or pressed question.
   // Replace controls only when the available questions actually change.
   const questions=[...quickButtons(context),'Give me encouragement'],key=JSON.stringify(questions);
+  const starter=questions.includes('How do I get started?');
+  const emptyChat=starter&&!document.getElementById('chat-messages')?.querySelector('.cc-msg.user');
+  document.getElementById('chat-messages')?.closest('.coach-chat-card')?.classList.toggle('coach-starting-conversation',emptyChat);
+  document.getElementById('coach-question-hint')?.toggleAttribute('hidden',!starter);
   if(quick.dataset.questions!==key){
    quick.dataset.questions=key;
    quick.innerHTML=questions.map(text=>`<button type="button" data-cc-q="${esc(text)}">${esc(text)}</button>`).join('');
@@ -471,8 +475,8 @@
  function toggle(){const panel=document.getElementById('coach-companion-panel');if(!panel||panel.hidden)open();else close();}
  function init(){ensure();window.addEventListener('scroll',syncLauncherPosition,{passive:true});window.addEventListener('resize',syncLauncherPosition,{passive:true});}
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
- async function serialAsk(text){if(asking||!String(text??'').trim())return null;asking=true;const buttons=[document.querySelector('#cc-form button'),document.getElementById('chat-send-btn')];for(const b of buttons)if(b)b.disabled=true;try{return await ask(String(text).trim().slice(0,500));}finally{asking=false;for(const b of buttons)if(b)b.disabled=false;}}
- function resetConversation(){clearDraftSwap();window.LoadnoteCoachResearch?.cancel();conversationGeneration++;modeRequest++;history.length=0;onlineConversation=false;onlineHistory.length=0;updateConversationMode();document.getElementById('cc-messages')?.replaceChildren();document.getElementById('chat-messages')?.replaceChildren();append('Conversation cleared. Ask about training or choose Talk it through.');}
+ async function serialAsk(text){if(asking||!String(text??'').trim())return null;asking=true;const buttons=[document.querySelector('#cc-form button'),document.getElementById('chat-send-btn')];for(const b of buttons)if(b)b.disabled=true;try{return await ask(String(text).trim().slice(0,500));}finally{asking=false;for(const b of buttons)if(b)b.disabled=false;refresh();}}
+ function resetConversation(){clearDraftSwap();window.LoadnoteCoachResearch?.cancel();conversationGeneration++;modeRequest++;history.length=0;onlineConversation=false;onlineHistory.length=0;updateConversationMode();document.getElementById('cc-messages')?.replaceChildren();document.getElementById('chat-messages')?.replaceChildren();append('Conversation cleared. Ask about training or choose Talk it through.');refresh();}
  function clearConversation(){if(asking)return;resetConversation();}
  function appendTranscript(text,role='assistant',meta='Voice Companion'){if(['user','assistant'].includes(role)){history.push({role,content:String(text??'').slice(0,role==='user'?500:2000)});if(history.length>24)history.splice(0,history.length-24);}return append(text,role,meta);}
  window.LoadnoteCoachCompanionUI={open,close,toggle,refresh,syncLauncherPosition,ask:serialAsk,toggleOnlineConversation,append:appendTranscript,clearConversation,history:()=>history.map(r=>({...r})),context:coachContext,liveContext:companionContext,suggestedQuestions:()=>[...quickButtons(companionContext()),'Give me encouragement']};

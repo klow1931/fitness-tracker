@@ -1283,3 +1283,23 @@ body.loadnote-simple-view #today-training .today-training-actions>.btn-secondary
 #home-import-access{min-width:0}
 #home-import-access:empty{display:none}
 #coach-companion-launcher.coach-home-access{flex:0 1 auto}
+
+/* v7.41 — beginner Coach and Progress entry points. */
+.beginner-coach-intro{padding-bottom:1rem;margin-bottom:1rem;border-bottom:1px solid var(--line)}
+.beginner-progress-actions button,.beginner-progress-list button{min-height:44px;min-width:0;white-space:normal;overflow-wrap:anywhere}
+.beginner-progress-list article{min-width:0;overflow-wrap:anywhere}
+.beginner-progress-list article button{margin-top:.55rem}
+.beginner-progress-next{line-height:1.5}
+#coach-question-hint{margin:.8rem 0 .25rem}
+.coach-chat-card.coach-starting-conversation #chat-messages{height:auto;min-height:0;max-height:180px}
+@media(max-width:360px){
+ #coach-context-questions{grid-template-columns:minmax(0,1fr)}
+ .beginner-progress-actions{display:grid;grid-template-columns:minmax(0,1fr)}
+}
+
+#panel-prs.progress-first-steps .measure-hero{
+ background:none;box-shadow:none;border:0;padding:.2rem 0
+}
+#panel-prs.progress-first-steps .measure-hero h1{color:inherit;margin:0}
+#panel-prs.progress-first-steps .measure-hero p{display:none}
+#panel-prs.progress-first-steps #progress-analytics .eyebrow{display:none}
