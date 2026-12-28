@@ -347,3 +347,41 @@ test('OCR header aliases preserve sparse week column anchors',()=>{
  const grid=readGrid([{paragraphs:[{lines:[{words}]}]}]);
  assert.deepEqual(grid[1],['1','Squat','1x5','','135x5 @8','','145x5']);
 });
+
+test('dense physical cells prefer enlarged reads, retain blanks, and block differing or missing digits',()=>{
+ const {combineDenseReadings}=require('../src/product/screenshot-import');
+ const head=['Day','Lift','Rep Scheme','Starting Weight','Week 1','Week 2','Week 3'];
+ const wide=[head,['1','Squat','1x5','','junk 18','', '303'],['2','Row','1x8','','90','noise','']];
+ const primary=[head,['1','Squat','1x5','','308','','383'],['2','Row','1x8','','90','','']];
+ const contrast=[head,['1','Squat','1x5','','308','','303'],['2','Row','1x8','','90','','']];
+ const ink=[[true,true,false,true,false,true],[true,true,false,true,true,false]];
+ const result=combineDenseReadings(wide,primary,contrast,ink);
+ assert.deepEqual(result.rows, [head,['1','Squat','1x5','','308','','383'],['2','Row','1x8','','90','noise','']]);
+ assert.deepEqual(result.issues.map(x=>[x.line,x.column]),[[2,6],[3,5]]);
+ assert.ok(result.issues[0].options.some(x=>x.value==='303'));
+ // A credible wide read can differ even when two enlarged reads agree.
+ contrast[1][6]='383';
+ assert.equal(combineDenseReadings(wide,primary,contrast,ink).issues[0].column,6);
+ assert.throws(()=>combineDenseReadings(wide,primary.slice(0,2),contrast,ink),/match/);
+ const missing=combineDenseReadings(wide,primary,null,ink);
+ assert.ok(missing.issues.some(x=>x.column===4));
+});
+
+test('packed cell OCR uses physical rectangles and rejects crossing words',()=>{
+ const {readGridTiles}=require('../src/product/screenshot-import');
+ const head=['Day','Lift','Rep Scheme','Starting Weight','Week 1','Week 2'];
+ const layout={dayNumbers:[1,2],columns:5,positions:[{r:0,c:0,left:0,right:100,top:0,bottom:40},{r:0,c:3,left:100,right:200,top:0,bottom:40},{r:1,c:0,left:0,right:100,top:50,bottom:90},{r:1,c:4,left:100,right:200,top:50,bottom:90}]};
+ const word=(text,x0,x1,y0,y1)=>({text,bbox:{x0,x1,y0,y1}});
+ const blocks=[{paragraphs:[{lines:[{words:[word('Squat',10,80,10,30),word('303',110,140,10,30),word('false merge',90,145,12,30),word('Bench',12,80,55,75),word('225',110,140,55,75)]}]}]}];
+ assert.deepEqual(readGridTiles(blocks,layout,head),[head,['1','Squat','','','303',''],['2','Bench','','','','225']]);
+});
+
+test('even matching enlarged numeric readings with low confidence pause for confirmation',()=>{
+ const {combineDenseReadings}=require('../src/product/screenshot-import');
+ const head=['Day','Lift','Rep Scheme','Starting Weight','Week 1'];
+ const wide=[head,['1','Squat','1x5','','unreadable']];
+ const pass=()=>{const row=['1','Squat','1x5','','383'];Object.defineProperty(row,'cellConfidence',{value:[null,95,95,null,56]});return [head,row];};
+ const r=combineDenseReadings(wide,pass(),pass(),[[true,true,false,true]]);
+ assert.deepEqual(r.issues.map(x=>[x.line,x.column]),[[2,4]]);
+ assert.match(r.issues[0].message,/low OCR confidence/);
+});

@@ -99,14 +99,28 @@
    }
    if(labels.length>=2&&labels.every(Boolean)){
     const found=[];
+    // Verify any readable Day labels before using physical row boundaries.
+    for(const line of lines.filter(l=>l.y>headerEnd)){
+     const index=days.findLastIndex(b=>line.y>=b.start);
+     if(index<0||line.y>days[index].end+1)continue;
+     const declared=lineWords(line).match(/\bday\s*([1-7])\b/i);
+     if(declared&&Number(declared[1])!==index+1)throw Error('A Day label disagrees with its colored row. Review the source grid manually.');
+    }
+    if(geometry.layout){
+     for(const row of geometry.layout){
+      const cells=edges.slice(1).map(()=>[]);
+      for(const word of words){
+       if(word.y<row.top||word.y>=row.bottom)continue;
+       const col=edges.slice(1).findIndex((right,i)=>word.x>=edges[i]&&word.x<right);
+       if(col>=0)cells[col].push(word);
+      }
+      found.push(withLiftBounds([String(row.day),...cells.map(ws=>lineWords({words:ws}))],cells[0]));
+     }
+    }else{
     for(const line of lines.filter(l=>l.y>headerEnd)){
      const index=days.findLastIndex(b=>line.y>=b.start);
      if(index<0)continue;
-     if(line.y<=days[index].end+1){
-      const declared=lineWords(line).match(/\bday\s*([1-7])\b/i);
-      if(declared&&Number(declared[1])!==index+1)throw Error('A Day label disagrees with its colored row. Review the source grid manually.');
-      continue;
-     }
+     if(line.y<=days[index].end+1)continue;
      const cells=edges.slice(1).map(()=>[]);
      for(const word of line.words){
       const col=edges.slice(1).findIndex((right,i)=>word.x>=edges[i]&&word.x<right);
@@ -115,7 +129,12 @@
      const values=cells.map(words=>lineWords({words}));
      if(values.some(Boolean))found.push(withLiftBounds([String(index+1),...values],cells[0]));
     }
-    if(found.length)return [['Day','Lift','Rep Scheme','Starting Weight',...edges.slice(4).map((_,i)=>'Week '+(i+1))],...found];
+    }
+    if(found.length){
+     const grid=[['Day','Lift','Rep Scheme','Starting Weight',...edges.slice(4).map((_,i)=>'Week '+(i+1))],...found];
+     if(geometry.layout)Object.defineProperty(grid,'physicalLayout',{value:true});
+     return grid;
+    }
    }
   }
   let anchors,day=0,lastDay=0,leadingDayCount=0;
@@ -165,14 +184,58 @@
   if(leadingDayCount)Object.defineProperty(grid,'leadingDayCount',{value:leadingDayCount});
   return grid;
  }
- function readGridTiles(blocks,{dayNumbers,x,stride},head){
-  const cells=dayNumbers.map(day=>[String(day),...x.slice(1).map(()=>[])]);
+ function readGridTiles(blocks,{dayNumbers,x,stride,positions,columns},head){
+  const cells=dayNumbers.map(day=>[String(day),...Array.from({length:positions?columns:x.length-1},()=>[])]);
   for(const b of blocks||[])for(const p of b.paragraphs||[])for(const l of p.lines||[])for(const w of l.words||[]){
-   const {x0,x1,y0,y1}=w.bbox||{},col=x.slice(1).findIndex((right,i)=>(x0+x1)/2>=x[i]&&(x0+x1)/2<right);
-   const row=Math.floor((y0+y1)/2/stride);
-   if(col>=0&&cells[row]&&clean(w.text))cells[row][col+1].push({text:clean(w.text),x:x0});
+   const {x0,x1,y0,y1}=w.bbox||{},cx=(x0+x1)/2,cy=(y0+y1)/2;
+   const position=positions?.find(p=>x0>=p.left&&x1<=p.right&&y0>=p.top&&y1<=p.bottom);
+   const col=positions?(position?.c??-1):x.slice(1).findIndex((right,i)=>cx>=x[i]&&cx<right);
+   const row=positions?(position?.r??-1):Math.floor(cy/stride);
+   if(col>=0&&cells[row]&&clean(w.text))cells[row][col+1].push({text:clean(w.text),x:x0,confidence:Number.isFinite(w.confidence)?w.confidence:null});
   }
-  return [head,...cells.map(row=>[row[0],...row.slice(1).map(cell=>cell.sort((a,b)=>a.x-b.x).map(w=>w.text).join(' '))])];
+  return [head,...cells.map(row=>{
+   const values=[row[0],...row.slice(1).map(cell=>cell.sort((a,b)=>a.x-b.x).map(w=>w.text).join(' '))];
+   Object.defineProperty(values,'cellConfidence',{value:[null,...row.slice(1).map(cell=>{
+    const scores=cell.map(w=>w.confidence).filter(Number.isFinite);
+    return scores.length?Math.min(...scores):null;
+   })]});
+   return values;
+  })];
+ }
+ // Independently sampled cells are bound to the verified physical layout,
+ // never to a fuzzy row name or OCR reading order. The wide pass only
+ // validates headings and supplies additional plausible conflicting values.
+ function combineDenseReadings(wide,primary,contrast,ink){
+  const sameShape=rows=>Array.isArray(rows)&&rows.length===wide.length&&rows.every((row,i)=>row.length===wide[0].length&&(i===0||row[0]===wide[i][0]));
+  if(!sameShape(primary)||contrast&&!sameShape(contrast)||ink.length!==wide.length-1||ink.some(row=>row.length!==wide[0].length-1))throw Error('The close-up rows do not match the verified grid. Review or crop the original.');
+  const key=value=>clean(value).toLowerCase().replace(/\s+/g,' ').replace(/\s*([,×:])\s*/g,'$1');
+  const plausible=value=>clean(value).split(',').every(part=>/^(?:\d+(?:\.\d+)?(?:\s*(?:lb|lbs|kg))?(?:\s*[x×]\s*\d+(?:\s*@\s*\d+(?:\.\d+)?)?)?|:\d{1,3}|skip|no|yes)$/i.test(clean(part)));
+  const rows=[wide[0]],issues=[];
+  for(let r=1;r<wide.length;r++){
+   const row=[wide[r][0]];
+   for(let c=1;c<wide[0].length;c++){
+    const a=clean(primary[r][c]),b=clean(contrast?.[r]?.[c]),w=clean(wide[r][c]);
+    const nonblank=ink[r-1][c-1];
+    // Blank original cells are retained, not filled by a stray wide word.
+    if(!nonblank){row.push('');continue;}
+    // Prefer a well-formed numeric candidate to broken numeric punctuation
+    // for the proposed grid only. All different readings still need review.
+    const numericLike=value=>!!value&&/^[\d.,:×x@%\s]+$/i.test(value);
+    const proposal=c>=4&&numericLike(a)&&!plausible(a)&&plausible(b)&&b?b:a||b||w;
+    row.push(proposal);
+    const mismatch=!!(a&&b&&key(a)!==key(b));
+    const missing=!a||!b;
+    const wideConflict=c>=4&&w&&plausible(w)&&key(w)!==key(proposal);
+    const scores=[primary[r].cellConfidence?.[c],contrast?.[r]?.cellConfidence?.[c]].filter(Number.isFinite);
+    const lowConfidence=c>=4&&scores.length>0&&(Math.min(...scores)<45||scores.length===2&&scores.every(v=>v<75));
+    if(mismatch||missing||wideConflict||lowConfidence){
+     const options=[{label:'Cell read',value:a},...(contrast?[{label:'Contrast read',value:b}]:[]),...(w&&![a,b].some(v=>key(v)===key(w))?[{label:'Full image',value:w}]:[])];
+     issues.push({line:r+1,column:c,first:proposal,options,message:wide[0][c]+' · Day '+wide[r][0]+' · '+(primary[r][1]||wide[r][1]||'exercise row '+r)+' (grid line '+(r+1)+'): '+(missing?'a cell reading is missing; check the original.':mismatch||wideConflict?'screenshot readings differ.':'low OCR confidence; check the original.')});
+    }
+   }
+   rows.push(row);
+  }
+  return {rows,issues};
  }
  // Require aligned Day sections, and independently match each exercise
  // before attaching a close-up reading to its original column.
@@ -555,5 +618,5 @@
   if(results.length>(mode==='history'?3000:1500))throw Error('Too many sets. Import a smaller grid at a time.');
   return {value:results.length?csv([fields,...results]):'',count:results.length,groups,warnings,issues,weekReview,continued};
  }
- return {prepare,maxText,readNameMemory,nameMemorySuggestion,saveNameMemory,forgetNameMemory,readGrid,readGridTiles,compareGridReadings,gridReadCoverage,correctEntries,applyActualReps,applyGridCorrections,checkGridNames,correctGridNames,reviewKey,gridTemplate,gridText,convertGrid,fullDays:Object.freeze(fullDays)};
+ return {prepare,maxText,readNameMemory,nameMemorySuggestion,saveNameMemory,forgetNameMemory,readGrid,readGridTiles,combineDenseReadings,compareGridReadings,gridReadCoverage,correctEntries,applyActualReps,applyGridCorrections,checkGridNames,correctGridNames,reviewKey,gridTemplate,gridText,convertGrid,fullDays:Object.freeze(fullDays)};
 });
