@@ -1,3 +1,7 @@
+# v7.42.0 — Mobile polish and accessibility
+
+See [7.42.0](docs/releases-v7.42.md) for behavior and validation.
+
 # v7.41.0 — Coach and Progress first steps
 
 See [7.41.0](docs/releases-v7.41.md) for behavior and validation.
