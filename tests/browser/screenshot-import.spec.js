@@ -853,32 +853,9 @@ test('dense ruled sheets use real cell geometry and preserve blanks without savi
  await page.getByRole('button',{name:/Import training/}).click();
  await page.locator('#home-import-choice [data-import-choice=program]').click();
  const d=await open(page);
- const image=await page.evaluate(()=>{
-  const canvas=document.createElement('canvas');canvas.width=1750;canvas.height=390;
-  const c=canvas.getContext('2d'),left=60,edges=[0,230,440,620,860,1100,1340,1580],pitch=18;
-  c.fillStyle='white';c.fillRect(0,0,canvas.width,canvas.height);c.textAlign='center';
-  let y=12;
-  const band=day=>{
-   c.fillStyle='#00e4ef';c.fillRect(left,y,1580,pitch);
-   c.fillStyle='#111';c.fillRect(left,y,2,pitch);c.fillRect(left+1580,y,2,pitch);
-   c.font='bold 12px monospace';c.fillText('Day '+day,left+790,y+13);y+=pitch;
-  };
-  const row=(values,header=false)=>{
-   for(let j=0;j<7;j++){
-    c.fillStyle=header?'#ddd':j<3?'#e2e9f5':'white';c.fillRect(left+edges[j],y,edges[j+1]-edges[j],pitch);
-    c.strokeStyle='#222';c.lineWidth=1.5;c.strokeRect(left+edges[j],y,edges[j+1]-edges[j],pitch);
-    c.fillStyle='#111';c.font='12px monospace';c.fillText(values[j]||'',left+(edges[j]+edges[j+1])/2,y+13);
-   }
-   y+=pitch;
-  };
-  for(let day=1;day<=5;day++){
-   band(day);if(day===1)row(['Lifts','Rep Scheme','Starting Weight','Week 1','Week 2','Week 3','Week 4'],true);
-   row([day===1?'Box Squat':'Bench Press','1x5','RPE 7','135','','145','No']);
-   row(['Dumbbell Row','2x8','RPE 8','50, 50','55, 55','','60, 60']);
-  }
-  return canvas.toDataURL('image/png').split(',')[1];
- });
- await d.getByLabel('Choose screenshot').setInputFiles({name:'dense-synthetic-grid.png',mimeType:'image/png',buffer:Buffer.from(image,'base64')});
+ // Freeze the identical synthetic raster, rather than letting host font
+ // substitution change tiny Day/Week glyphs across browser runners.
+ await d.getByLabel('Choose screenshot').setInputFiles(require('node:path').join(__dirname,'../fixtures/dense-synthetic-grid.png'));
  await expect(d.getByRole('status')).toContainText('Enlarged cells read in 10 physical exercise rows',{timeout:150000});
  const grid=await d.getByLabel('Review spreadsheet grid').inputValue();
  const rows=grid.split('\n').slice(1).map(r=>r.split('\t'));
