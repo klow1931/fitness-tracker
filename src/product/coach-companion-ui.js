@@ -161,8 +161,13 @@
   style();
   const launcher=document.createElement('button');launcher.id='coach-companion-launcher';launcher.type='button';launcher.textContent='Coach';launcher.setAttribute('aria-controls','coach-companion-panel');launcher.setAttribute('aria-expanded','false');launcher.addEventListener('click',toggle);document.body.appendChild(launcher);
   const backdrop=document.createElement('button');backdrop.id='coach-companion-backdrop';backdrop.type='button';backdrop.hidden=true;backdrop.tabIndex=-1;backdrop.setAttribute('aria-label','Close Coach Companion');backdrop.addEventListener('click',close);document.body.appendChild(backdrop);
-  const panel=document.createElement('aside');panel.id='coach-companion-panel';panel.hidden=true;panel.setAttribute('aria-label','Coach Companion');panel.setAttribute('aria-modal','true');panel.innerHTML=`<div class="cc-head"><div><b>Coach Companion</b><small id="cc-status">Available anywhere in Loadnote</small></div><button class="cc-close" type="button" aria-label="Close Coach Companion">×</button></div><div class="cc-context" id="cc-context"></div><div class="cc-messages" id="cc-messages" aria-live="polite"></div><div class="cc-quick" id="cc-quick"></div><form class="cc-form" id="cc-form"><input id="cc-input" autocomplete="off" placeholder="Ask about training or app help…" aria-label="Message Coach Companion"><button type="submit">Send</button></form><div class="cc-foot"><button type="button" id="cc-full">Open Coach</button><details id="cc-options" class="coach-options"><summary>Coach options</summary><div id="cc-options-body"></div></details></div>`;
+  const panel=document.createElement('aside');panel.id='coach-companion-panel';panel.hidden=true;panel.setAttribute('role','dialog');panel.setAttribute('aria-label','Coach Companion');panel.setAttribute('aria-modal','true');panel.innerHTML=`<div class="cc-head"><div><b>Coach Companion</b><small id="cc-status">Available anywhere in Loadnote</small></div><button class="cc-close" type="button" aria-label="Close Coach Companion">×</button></div><div class="cc-context" id="cc-context"></div><div class="cc-messages" id="cc-messages" aria-live="polite"></div><div class="cc-quick" id="cc-quick"></div><form class="cc-form" id="cc-form"><input id="cc-input" autocomplete="off" placeholder="Ask about training or app help…" aria-label="Message Coach Companion"><button type="submit">Send</button></form><div class="cc-foot"><button type="button" id="cc-full">Open Coach</button><details id="cc-options" class="coach-options"><summary>Coach options</summary><div id="cc-options-body"></div></details></div>`;
   panel.querySelector('.cc-close').addEventListener('click',close);
+  // Keep keyboard geometry stable through a press. Sending or closing must
+  // not move the button out from under the finger between down and click.
+  panel.addEventListener('pointerdown',event=>{
+   if(event.target.closest?.('.cc-close,#cc-form button')&&document.activeElement===panel.querySelector('#cc-input')&&document.body.classList.contains('coach-keyboard-open'))event.preventDefault();
+  });
   panel.querySelector('#cc-form').addEventListener('submit',event=>{event.preventDefault();const input=panel.querySelector('#cc-input');const text=input.value.trim();if(!text||asking)return;input.value='';void serialAsk(text);});
   panel.querySelector('#cc-full').addEventListener('click',()=>{close();document.querySelector('#sp-record-dialog[open]')?.close();try{showTab('coach');showSubTab('coach','co-chat');}catch{}});
   const aiButton=document.createElement('button');aiButton.type='button';aiButton.id='cc-local-ai';aiButton.textContent='Local AI · developer';aiButton.hidden=new URLSearchParams(location.search).get('developer')!=='1';aiButton.onclick=()=>{close();window.LoadnoteCoachingLibraryUI?.open({localAI:true});};panel.querySelector('#cc-options-body').append(aiButton);
@@ -176,7 +181,25 @@
   append('What would help today? Ask about your training, research a topic, or talk something through. Training changes need your review.','assistant');
   refresh();
   document.addEventListener('input',queueRefresh,true);document.addEventListener('change',queueRefresh,true);document.addEventListener('click',queueRefresh,true);
-  document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!panel.hidden){event.preventDefault();close();}});
+  document.addEventListener('keydown',event=>{
+   if(panel.hidden)return;
+   if(event.key==='Escape'){event.preventDefault();close();return;}
+   if(event.key!=='Tab')return;
+   const nativeDialog=event.target.closest?.('dialog[open]');
+   if(nativeDialog&&!nativeDialog.contains(panel))return;
+   const stops=[...panel.querySelectorAll('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),a[href],summary,[tabindex]')].filter(el=>{
+    if(el.tabIndex<0||!el.getClientRects().length||getComputedStyle(el).visibility==='hidden'||el.closest('[hidden],[inert],[aria-hidden="true"]'))return false;
+    // Closed details descendants can still report layout rectangles in some
+    // browsers. Only the summary is an eligible focus target there.
+    for(let p=el.parentElement;p&&p!==panel;p=p.parentElement){
+     if(p.tagName==='DETAILS'&&!p.open&&!p.querySelector(':scope > summary')?.contains(el))return false;
+    }
+    return true;
+   });
+   if(!stops.length)return;
+   const index=stops.indexOf(document.activeElement),next=index<0?(event.shiftKey?stops.length-1:0):(index+(event.shiftKey?-1:1)+stops.length)%stops.length;
+   event.preventDefault();stops[next].focus();
+  });
  }
   function append(text,role='assistant',meta=''){
   const host=document.getElementById('cc-messages');if(!host)return;
@@ -470,8 +493,12 @@
    history.push({role:'user',content:text.slice(0,500)},{role:'assistant',content:reply.slice(0,2000),...(local?.planning?{planning:local.planning}:{})});if(history.length>24)history.splice(0,history.length-24);refresh();return reply;
   }
  }
- function open(){ensure();showNextVisitMemory();const panel=document.getElementById('coach-companion-panel'),launcher=document.getElementById('coach-companion-launcher'),backdrop=document.getElementById('coach-companion-backdrop');const modal=document.querySelector('#sp-record-dialog[open]');if(modal){modal.append(panel);if(backdrop)modal.append(backdrop);}panel.hidden=false;if(backdrop)backdrop.hidden=false;launcher.setAttribute('aria-expanded','true');refresh();clearInterval(refreshTimer);refreshTimer=setInterval(refresh,1000);if(window.matchMedia?.('(min-width: 641px)').matches)setTimeout(()=>document.getElementById('cc-input')?.focus({preventScroll:true}),0);}
- function close(){const panel=document.getElementById('coach-companion-panel'),launcher=document.getElementById('coach-companion-launcher'),backdrop=document.getElementById('coach-companion-backdrop');if(panel){panel.hidden=true;document.body.append(panel);}if(backdrop){backdrop.hidden=true;document.body.append(backdrop);}if(launcher)launcher.setAttribute('aria-expanded','false');clearInterval(refreshTimer);refreshTimer=null;}
+ function open(){ensure();showNextVisitMemory();const panel=document.getElementById('coach-companion-panel'),launcher=document.getElementById('coach-companion-launcher'),backdrop=document.getElementById('coach-companion-backdrop');const modal=document.querySelector('#sp-record-dialog[open]');if(modal){modal.append(panel);if(backdrop)modal.append(backdrop);}panel.hidden=false;if(backdrop)backdrop.hidden=false;launcher.setAttribute('aria-expanded','true');refresh();clearInterval(refreshTimer);refreshTimer=setInterval(refresh,1000);
+  // Focus the dialog without triggering the touch keyboard on phones.
+  panel.querySelector('.cc-close')?.focus({preventScroll:true});
+  if(window.matchMedia?.('(min-width: 769px)').matches)setTimeout(()=>{if(!panel.hidden)document.getElementById('cc-input')?.focus({preventScroll:true});},0);
+ }
+ function close(){const panel=document.getElementById('coach-companion-panel'),launcher=document.getElementById('coach-companion-launcher'),backdrop=document.getElementById('coach-companion-backdrop');const restore=panel&&!panel.hidden&&panel.contains(document.activeElement);if(panel){panel.hidden=true;document.body.append(panel);}if(backdrop){backdrop.hidden=true;document.body.append(backdrop);}if(launcher)launcher.setAttribute('aria-expanded','false');window.LoadnoteGymFloorUI?.viewportState();if(restore&&launcher?.getClientRects().length)launcher.focus({preventScroll:true});clearInterval(refreshTimer);refreshTimer=null;}
  function toggle(){const panel=document.getElementById('coach-companion-panel');if(!panel||panel.hidden)open();else close();}
  function init(){ensure();window.addEventListener('scroll',syncLauncherPosition,{passive:true});window.addEventListener('resize',syncLauncherPosition,{passive:true});}
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();

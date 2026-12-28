@@ -219,3 +219,50 @@ body.loadnote-welcome-focus #simple-home-goal,
 body.loadnote-welcome-focus #panel-dashboard [data-training-hub="full"]{display:none!important}
 body.loadnote-welcome-focus[data-active-tab="dashboard"] #today-training{padding:var(--ln-space-3) var(--ln-space-4)}
 body.loadnote-welcome-focus[data-active-tab="dashboard"] #today-training p{margin:.25rem 0}
+
+/* v7.42 — measured bottom chrome and accessible quick Coach.
+   Let longer tab names use their natural width on small screens rather
+   than splitting "Progress" into two lines at common enlarged text sizes. */
+@media(max-width:360px){
+ #mobile-nav .mobile-nav-btn{flex:1 1 auto;min-width:44px}
+}
+@media(max-width:768px){
+ .app-shell{padding-bottom:max(5.5rem,calc(var(--loadnote-nav-height,0px) + 1rem))}
+ body.mobile-keyboard-open #mobile-nav{display:none!important}
+}
+@media(max-width:640px){
+ body .gym-floor-dock.gym-floor-dock-active{bottom:max(calc(4.55rem + env(safe-area-inset-bottom)),calc(var(--loadnote-nav-height,0px) + 6px))}
+ body.gym-floor-dock-visible #panel-workouts{padding-bottom:max(9.5rem,calc(var(--loadnote-dock-clearance,0px) + 1rem))}
+ body.mobile-keyboard-open #panel-workouts{padding-bottom:1rem}
+}
+@media(max-width:768px){
+ body #coach-companion-launcher:not(.coach-home-access):not(.coach-workout-access){bottom:max(calc(78px + env(safe-area-inset-bottom)),calc(var(--loadnote-nav-height,0px) + 6px))}
+ body #coach-companion-panel{
+  --cc-bottom:max(calc(72px + env(safe-area-inset-bottom)),calc(var(--loadnote-nav-height,0px) + 6px));
+  bottom:var(--cc-bottom);height:calc(100dvh - var(--cc-bottom) - 12px);max-height:calc(100dvh - var(--cc-bottom) - 12px)
+ }
+}
+@media(max-width:640px){
+ body.gym-floor-dock-visible #coach-companion-panel{
+  --cc-bottom:max(calc(152px + env(safe-area-inset-bottom)),calc(var(--loadnote-dock-clearance,0px) + 6px));
+  bottom:var(--cc-bottom);height:calc(100dvh - var(--cc-bottom) - 12px);max-height:calc(100dvh - var(--cc-bottom) - 12px)
+ }
+}
+@media(max-height:600px){
+ body #coach-companion-panel:not([hidden]){overflow-y:auto;overscroll-behavior:contain}
+}
+#coach-companion-panel #cc-input{font-size:max(16px,1rem);min-height:44px}
+#coach-companion-panel #cc-form button,#coach-companion-panel #cc-quick button{min-height:44px}
+#coach-companion-panel #cc-quick button{font-size:var(--ln-hint)}
+#coach-companion-panel .cc-msg{font-size:var(--ln-hint);overflow-wrap:anywhere}
+@media(max-width:768px){
+ body.coach-keyboard-open #coach-companion-panel:not([hidden]){
+  bottom:calc(var(--loadnote-keyboard-bottom,0px) + 8px);
+  height:calc(var(--loadnote-keyboard-height,100dvh) - 16px);
+  max-height:calc(var(--loadnote-keyboard-height,100dvh) - 16px);
+  overflow:auto;
+ }
+ body.coach-keyboard-open #coach-companion-panel :is(.cc-context,#cc-quick,.cc-voice,.cc-foot){display:none}
+ body.coach-keyboard-open #coach-companion-panel .cc-messages{min-height:0;flex:1 1 auto}
+ body.coach-keyboard-open #coach-companion-panel #cc-form{position:sticky;bottom:0;background:var(--surface)}
+}

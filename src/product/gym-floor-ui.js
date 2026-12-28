@@ -156,10 +156,22 @@
   train?.classList.toggle('workout-draft-active',hasDraft);
   if(train)train.setAttribute('aria-label',hasDraft?'Train — workout draft saved':'Train');
  }
+ // Measure actual fixed chrome instead of assuming every label fits the
+ // same height, including browser font scaling and device safe-area insets.
+ function cssPx(key,value){
+  const style=document.body.style,text=Math.max(0,Math.ceil(value||0))+'px';
+  if(style.getPropertyValue(key)!==text)style.setProperty(key,text);
+ }
+ function measureFixedChrome(){
+  const nav=document.getElementById('mobile-nav'),navRect=nav?.getBoundingClientRect();
+  if(navRect?.height)cssPx('--loadnote-nav-height',navRect.height);
+  const dock=document.getElementById('gym-floor-dock'),dockRect=dock?.getBoundingClientRect();
+  if(dockRect?.height)cssPx('--loadnote-dock-clearance',dockRect.height+(parseFloat(getComputedStyle(dock).bottom)||0));
+ }
  function viewportState(){
   document.body.classList.toggle('logger-numeric-entry',document.body.dataset.activeTab==='workouts'&&!!document.activeElement?.matches?.('.set-weight,.set-reps,.set-rpe,.set-duration,.cardio-duration,.cardio-distance'));
   const vv=window.visualViewport;
-  if(!vv){document.body.classList.remove('mobile-keyboard-open');return;}
+  if(!vv){document.body.classList.remove('mobile-keyboard-open','coach-keyboard-open');measureFixedChrome();return;}
   const field=document.activeElement;
   const editing=!!field&&!field.disabled&&!field.readOnly&&field.getClientRects().length>0&&
    (field.isContentEditable||field.tagName==='TEXTAREA'||
@@ -170,6 +182,15 @@
   const layout=Math.max(document.documentElement.clientHeight,viewportBase);
   const open=H()?.shouldHideNavigation(layout,vv.height,{editing,scale:vv.scale??1})||false;
   document.body.classList.toggle('mobile-keyboard-open',open);
+  // iOS can pan the visual viewport while the keyboard is raised; account
+  // for its offset, not just height. Zoom is deliberately not keyboard mode.
+  const quickEditing=open&&!!field.closest?.('#coach-companion-panel');
+  document.body.classList.toggle('coach-keyboard-open',quickEditing);
+  if(quickEditing){
+   cssPx('--loadnote-keyboard-height',vv.height);
+   cssPx('--loadnote-keyboard-bottom',document.documentElement.clientHeight-vv.height-(vv.offsetTop||0));
+  }
+  measureFixedChrome();
  }
  function refresh(){decorateRows();window.LoadnoteAccessibility?.decorateLogger();updateDock();viewportState();}
  function keydown(event){
@@ -186,6 +207,10 @@
  function init(){
   if(decorated)return;decorated=true;
   dock();refresh();
+  if(typeof ResizeObserver==='function'){
+   const observer=new ResizeObserver(()=>{measureFixedChrome();});
+   for(const id of ['mobile-nav','gym-floor-dock']){const node=document.getElementById(id);if(node)observer.observe(node);}
+  }
   const rows=document.getElementById('exercise-rows');
   if(rows)new MutationObserver(()=>queueMicrotask(refresh)).observe(rows,{childList:true,subtree:true});
   document.addEventListener('input',event=>{if(event.target.closest?.('#workout-log-card'))queueMicrotask(refresh);});
