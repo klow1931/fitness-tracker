@@ -1,3 +1,7 @@
+# v7.43.0 — Dense spreadsheet cell reading and review
+
+See [7.43.0](docs/releases-v7.43.md) for behavior and validation.
+
 # v7.42.0 — Mobile polish and accessibility
 
 See [7.42.0](docs/releases-v7.42.md) for behavior and validation.

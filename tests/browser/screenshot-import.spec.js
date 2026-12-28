@@ -225,8 +225,8 @@ test('shows conflicting OCR values and the original cell, then asks for only mis
   const rows=()=>[head,['1','Box Squat','1x5, 2x5','','303','','125 kg x 4','No'],['1','Chin Up','3x6','','No','','No','No'],
    ['2','Side Plank','3xMax','','No','','No','No'],['2','Bench Press','3x6','','No','','No','No']];
   // Geometry and crop are real; OCR outputs are injected to force a known digit conflict.
-  window.Tesseract={createWorker:async()=>({setParameters:async()=>{},recognize:async()=>({data:{blocks:[{}]}}),terminate:async()=>{}})};
-  format.readGrid=rows;
+  window.Tesseract={createWorker:async()=>({setParameters:async()=>{},recognize:async()=>({data:{blocks:[{}],text:'304'}}),terminate:async()=>{}})};
+  format.readGrid=()=>{const grid=rows();Object.defineProperty(grid,'physicalLayout',{value:true});return grid;};
   format.readGridTiles=()=>{
    const detail=rows();detail[1][4]='383';return detail;
   };
@@ -239,10 +239,20 @@ test('shows conflicting OCR values and the original cell, then asks for only mis
   const canvas=document.createElement('canvas');canvas.width=1600;canvas.height=158;
   const ctx=canvas.getContext('2d'),left=75,edges=[0,200,400,600,800,1000,1200,1400];
   ctx.fillStyle='white';ctx.fillRect(0,0,1600,158);
+  const row=(y,values)=>{
+   ctx.fillStyle='#111';for(const x of edges)ctx.fillRect(left+x,y,2,20);
+   ctx.font='12px monospace';ctx.textAlign='center';
+   values.forEach((v,i)=>ctx.fillText(v,left+edges[i]+100,y+14));
+  };
   for(const base of [16,96]){
    ctx.fillStyle='#00e4ef';ctx.fillRect(left,base,1400,20);
-   ctx.fillStyle='#111';for(const x of edges)ctx.fillRect(left+x,base+20,2,base===16?60:40);
+   ctx.fillStyle='#111';ctx.fillRect(left,base,2,20);ctx.fillRect(left+1400,base,2,20);
   }
+  row(36,['Lifts','Rep Scheme','Starting Weight','Week 1','Week 2','Week 3','Week 4']);
+  row(56,['Box Squat','1x5, 2x5','','303','','125 kg x 4','No']);
+  row(76,['Chin Up','3x6','','No','','No','No']);
+  row(116,['Side Plank','3xMax','','No','','No','No']);
+  row(136,['Bench Press','3x6','','No','','No','No']);
   return canvas.toDataURL('image/png').split(',')[1];
  });
  await dialog.getByLabel('Screenshot layout').selectOption('grid');
@@ -250,7 +260,11 @@ test('shows conflicting OCR values and the original cell, then asks for only mis
  const preview=dialog.getByRole('button',{name:'Preview spreadsheet'});
  await expect(dialog.getByRole('img',{name:/Original cell: Week 1.*Box Squat/})).toBeVisible();
  await expect(preview).toBeDisabled();
- await expect(dialog.getByRole('button',{name:'Close-up: 383'})).toBeVisible();
+ await expect(dialog.getByRole('button',{name:'Cell read: 383'})).toBeVisible();
+ await dialog.getByRole('button',{name:'Read this cell again',exact:true}).click();
+ await expect(dialog.getByRole('button',{name:'Focused cell: 304'})).toBeVisible();
+ await expect(dialog.getByLabel('Review spreadsheet grid')).toHaveValue(/383/);
+ await expect(preview).toBeDisabled();
  await dialog.getByRole('button',{name:'Full image: 303'}).click();
  await dialog.getByLabel('Training week starts on').selectOption({label:'Sunday'});
  await dialog.getByLabel('Sunday of Week 1').fill('2026-11-08');
@@ -831,4 +845,46 @@ test('spreadsheet shorthand and duration correction retain valid work, skipped s
  expect(records.map(w=>w.date).sort()).toEqual(['2025-11-03','2025-11-10']);
  expect(records.flatMap(w=>w.exercises.filter(e=>e.name==='Bench Press').flatMap(e=>e.sets)).length).toBe(3);
  expect(records.flatMap(w=>w.exercises.filter(e=>e.name==='Side Plank Hold').flatMap(e=>e.sets)).length).toBe(3);
+});
+
+test('dense ruled sheets use real cell geometry and preserve blanks without saving',async({page,context,baseURL})=>{
+ test.setTimeout(180000);
+ const remote=[];await context.route('**/*',route=>{const url=new URL(route.request().url());if(url.origin===new URL(baseURL).origin)return route.continue();remote.push(url.href);return route.abort();});
+ await page.getByRole('button',{name:/Import training/}).click();
+ await page.locator('#home-import-choice [data-import-choice=program]').click();
+ const d=await open(page);
+ const image=await page.evaluate(()=>{
+  const canvas=document.createElement('canvas');canvas.width=1750;canvas.height=390;
+  const c=canvas.getContext('2d'),left=60,edges=[0,230,440,620,860,1100,1340,1580],pitch=18;
+  c.fillStyle='white';c.fillRect(0,0,canvas.width,canvas.height);c.textAlign='center';
+  let y=12;
+  const band=day=>{
+   c.fillStyle='#00e4ef';c.fillRect(left,y,1580,pitch);
+   c.fillStyle='#111';c.fillRect(left,y,2,pitch);c.fillRect(left+1580,y,2,pitch);
+   c.font='bold 12px monospace';c.fillText('Day '+day,left+790,y+13);y+=pitch;
+  };
+  const row=(values,header=false)=>{
+   for(let j=0;j<7;j++){
+    c.fillStyle=header?'#ddd':j<3?'#e2e9f5':'white';c.fillRect(left+edges[j],y,edges[j+1]-edges[j],pitch);
+    c.strokeStyle='#222';c.lineWidth=1.5;c.strokeRect(left+edges[j],y,edges[j+1]-edges[j],pitch);
+    c.fillStyle='#111';c.font='12px monospace';c.fillText(values[j]||'',left+(edges[j]+edges[j+1])/2,y+13);
+   }
+   y+=pitch;
+  };
+  for(let day=1;day<=5;day++){
+   band(day);if(day===1)row(['Lifts','Rep Scheme','Starting Weight','Week 1','Week 2','Week 3','Week 4'],true);
+   row([day===1?'Box Squat':'Bench Press','1x5','RPE 7','135','','145','No']);
+   row(['Dumbbell Row','2x8','RPE 8','50, 50','55, 55','','60, 60']);
+  }
+  return canvas.toDataURL('image/png').split(',')[1];
+ });
+ await d.getByLabel('Choose screenshot').setInputFiles({name:'dense-synthetic-grid.png',mimeType:'image/png',buffer:Buffer.from(image,'base64')});
+ await expect(d.getByRole('status')).toContainText('Enlarged cells read in 10 physical exercise rows',{timeout:150000});
+ const grid=await d.getByLabel('Review spreadsheet grid').inputValue();
+ const rows=grid.split('\n').slice(1).map(r=>r.split('\t'));
+ expect(rows.map(r=>r[0])).toEqual(['1','1','2','2','3','3','4','4','5','5']);
+ expect(rows.every((r,i)=>r[i%2===0?5:6]==='')).toBe(true);
+ await expect(d.getByRole('button',{name:'Continue to import review'})).toBeDisabled();
+ expect(await counts(page)).toEqual([0,0,0]);
+ expect(remote.filter(u=>/ocr|traineddata|tesseract/i.test(u))).toEqual([]);
 });
