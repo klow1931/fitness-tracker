@@ -230,6 +230,7 @@ test('shows conflicting OCR values and the original cell, then asks for only mis
    const ordinal=++workers;let mode='',reads=0;
    return {setParameters:async params=>{if(params.tessedit_pageseg_mode)mode=params.tessedit_pageseg_mode;},recognize:async()=>{
     if(ordinal===1&&mode==='7')return {data:{text:++reads===1?'302':'',confidence:95}};
+    if(ordinal===1&&mode==='13')return {data:{text:'305',confidence:95}};
     return {data:{blocks:[{}],text:'304'}};
    },terminate:async()=>{}};
   }};
@@ -272,10 +273,11 @@ test('shows conflicting OCR values and the original cell, then asks for only mis
  await expect(dialog.getByRole('button',{name:'Individual cell: 302'})).toBeVisible();
  await expect(dialog.getByRole('button',{name:'Full image: 301'})).toBeVisible();
  await expect(dialog.getByRole('button',{name:'Numeric detail: 303'})).toBeVisible();
- await expect(dialog.getByLabel('Corrected cell value').first()).toHaveValue('302');
+ await expect(dialog.getByRole('button',{name:'Raw weight line: 305'})).toBeVisible();
+ await expect(dialog.getByLabel('Corrected cell value').first()).toHaveValue('305');
  await dialog.getByRole('button',{name:'Read this cell again',exact:true}).click();
  await expect(dialog.getByRole('button',{name:'Focused cell: 304'})).toBeVisible();
- await expect(dialog.getByLabel('Review spreadsheet grid')).toHaveValue(/302/);
+ await expect(dialog.getByLabel('Review spreadsheet grid')).toHaveValue(/305/);
  await expect(preview).toBeDisabled();
  await dialog.getByRole('button',{name:'Numeric detail: 303'}).click();
  await dialog.getByLabel('Training week starts on').selectOption({label:'Sunday'});
