@@ -258,7 +258,7 @@
    return {positions,columns:1,dayNumbers:positions.map(()=>1),pieces:pieces.map(({r,c,part})=>({r,c,part}))};
   }
   render(false);
-  return {canvas,render,renderSingle,renderNumeric,dayNumbers:kept.map(r=>r.row.day),positions,columns:cols,layout:kept.map(r=>r.row),ink:kept.map(r=>r.cells.map(c=>c.ink)),edges,width:Math.round(bitmap.width*scale),height:Math.round(bitmap.height*scale),dense:true,trailingCrop:!!layout.trailingCrop};
+  return {canvas,render,renderSingle,renderNumeric,readPixelDigits:(r,c,proposal)=>window.LoadnoteScreenshotDigits?.read(kept[r]?.cells[c],proposal),dayNumbers:kept.map(r=>r.row.day),positions,columns:cols,layout:kept.map(r=>r.row),ink:kept.map(r=>r.cells.map(c=>c.ink)),edges,width:Math.round(bitmap.width*scale),height:Math.round(bitmap.height*scale),dense:true,trailingCrop:!!layout.trailingCrop};
  }
  // Suppress worksheet ruling and tinted cell backgrounds so the OCR can
  // detect words independently. Keep the untouched image for human review.
@@ -1082,7 +1082,32 @@
          finally{crop.width=crop.height=0;}
         }
         if(!active())return;
-        const combined=format.combineDenseReadings(gridRows,cells,other,tiles.ink,focused,numeric,rawLine);
+        let combined=format.combineDenseReadings(gridRows,cells,other,tiles.ink,focused,numeric,rawLine);
+        // A small bundled classifier has independent synthetic-glyph
+        // training rather than another reading by the same OCR engine.
+        // Work in verified physical cells; do not use training history,
+        // upload anything or fill missing values. Yield and cap runtime.
+        const digitReader=window.LoadnoteScreenshotDigits;
+        if(digitReader&&tiles.readPixelDigits){
+         const digitLine=gridRows.map((row,r)=>r===0?row:[row[0],...row.slice(1).map(()=> '')]);
+         const end=performance.now()+15000;
+         let count=0,examined=0;
+         status.textContent='Checking slashed zeros against the original pixels…';
+         for(const {r,c} of candidates){
+          if(!active())return;
+          if(examined>=160||performance.now()>=end)break;
+          const j=r+1,k=c+1,proposal=combined.rows[j][k];
+          if(!digitReader.eligible(proposal,[cells[j][k],other?.[j]?.[k],focused[j][k],rawLine[j][k],numeric[j][k]],gridRows[j][k]))continue;
+          examined++;
+          try{
+           const value=tiles.readPixelDigits(r,c,proposal);
+           if(value){digitLine[j][k]=value;count++;}
+          }catch(e){/* earlier OCR remains available if pixels cannot be read */}
+          if(examined%2===0)await new Promise(resolve=>setTimeout(resolve,0));
+         }
+         if(!active())return;
+         if(count)combined=format.combineDenseReadings(gridRows,cells,other,tiles.ink,focused,numeric,rawLine,digitLine);
+        }
         gridRows=combined.rows;checkedCloseup=true;
         conflicts=combined.issues.map(issue=>{
          const row=tiles.layout[issue.line-2],c=issue.column;

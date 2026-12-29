@@ -501,3 +501,41 @@ test('moderate raw weight confidence only changes the proposal with existing con
  assert.deepEqual(result.issues.map(x=>x.column),[4,5]);
  assert.ok(result.issues[0].options.some(o=>o.value==='383, 285'));
 });
+
+test('independent synthetic glyph reader recognizes slashed zeros without changing other digits',()=>{
+ const D=require('../src/product/screenshot-digit-reader'),samples=require('./fixtures/screenshot-digit-synthetic.json');
+ for(const sample of samples){
+  if(sample.name.startsWith('eight-')){assert.equal(D.read(sample,'88, 96, 680'),null);continue;}
+  assert.equal(D.read(sample,'285, 298, 387'),'205, 290, 307');
+  assert.equal(D.read(sample,'205, 290, 307'),null);
+  assert.equal(D.read(sample,'285 x 5 @8'),null);
+  assert.equal(D.read({...sample,ink:false},'285'),null);
+ }
+ assert.equal(D.validCorrection('385, 268.9','305, 260.0'),true);
+ for(const value of ['305, 260, 0','305, 2600','305, 260.0 kg','305,  260.0','315, 260.0'])assert.equal(D.validCorrection('385, 268.9',value),false,value);
+ assert.equal(D.eligible('385, 268',['385, 268','385, 268','','',''],'garbled words'),true);
+ for(const value of ['125 kg','5 x 8','65 @8',':45','75+25','No','Grey machine 100','90%']){
+  assert.equal(D.eligible('385, 268',['385, 268',value,'385, 268','',''],'wide'),false,value);
+ }
+ assert.equal(D.eligible('385',['385','','','','385'],'wide'),false);
+ assert.equal(D.eligible('385',['385','385','','',''],'75 x 5'),false);
+ assert.equal(D.eligible('385',['385','385','','',''],'Grey machine 385'),false);
+ assert.equal(D.eligible('38 5',['385','385','','',''],'wide'),false);
+});
+
+test('pixel digit proposal is scoped to one weight cell and always requires review',()=>{
+ const {combineDenseReadings}=require('../src/product/screenshot-import');
+ const head=['Day','Lift','Rep Scheme','Starting Weight','Week 1','Week 2','Week 3','Week 4','Week 5','Week 6'];
+ const row=['1','Squat','1x5','','383, 288','383, 288','383, 288','','No','135x5 @8'];
+ const wide=['1','Squat','1x5','','383, 288','383, 288','383, 288','','No','135x5 @8'];
+ const contrast=[...row];contrast[5]='383.5 kg';
+ const pixel=['1','','','','303, 280','303, 280','303, 28','99','0','135'];
+ const result=combineDenseReadings([head,wide],[head,row],[head,contrast],[[true,true,false,true,true,true,false,true,true]],null,null,null,[head,pixel]);
+ assert.deepEqual(result.rows[1],['1','Squat','1x5','','303, 280','383, 288','383, 288','','No','135x5 @8']);
+ const issue=result.issues.find(x=>x.column===4);
+ assert.equal(issue.first,'303, 280');
+ assert.ok(issue.options.some(o=>o.label==='Cell read'&&o.value==='383, 288'));
+ assert.ok(issue.options.some(o=>o.label==='Pixel digit read'&&o.value==='303, 280'));
+ assert.deepEqual(result.issues.filter(x=>x.options.some(o=>o.label==='Pixel digit read')).map(x=>x.column),[4]);
+ assert.throws(()=>combineDenseReadings([head,wide],[head,row],[head,contrast],[[true,true,false,true,true,true,false,true,true]],null,null,null,[head]),/match/);
+});
