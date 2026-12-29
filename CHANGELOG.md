@@ -1,3 +1,7 @@
+# v7.46.0 — Numeric screenshot detail review
+
+See [7.46.0](docs/releases-v7.46.md) for behavior and validation.
+
 # v7.45.0 — Recognize cropped and uneven spreadsheet layouts
 
 See [7.45.0](docs/releases-v7.45.md) for behavior and validation.

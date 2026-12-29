@@ -437,3 +437,29 @@ test('recovered table edges require independently numbered Weeks and first plus 
  assert.throws(()=>readGrid(blocks(source.map(w=>w.text==='Day 1'?{...w,text:'Day 2'}:w)),geometry),/disagrees|could not be verified/);
  assert.throws(()=>readGrid(blocks(source.filter(w=>w.text!=='Week 2')),geometry),/Week or Day labels could not be verified/);
 });
+
+test('numeric detail is an extra review choice, never silent acceptance or a replacement for notes',()=>{
+ const {combineDenseReadings,numericDetailEligible}=require('../src/product/screenshot-import');
+ const head=['Day','Lift','Rep Scheme','Starting Weight','Week 1','Week 2','Week 3','Week 4','Week 5','Week 6','Week 7'];
+ const row=['1','Squat','1x5','','383, 264','No','','135x5 @8',':45','135 kg','220'];
+ const detail=['1','','','','303, 264','0','99','135x5','45','135','225'];
+ const out=combineDenseReadings([head,row],[head,row],[head,row],[[true,true,false,true,true,false,true,true,true,true]],null,[head,detail]);
+ assert.deepEqual(out.rows[1],row);
+ assert.deepEqual(out.issues.map(x=>x.column),[4,10]);
+ assert.deepEqual(out.issues.map(x=>x.options.at(-1)),[{label:'Numeric detail',value:'303, 264'},{label:'Numeric detail',value:'225'}]);
+ assert.equal(numericDetailEligible(['383, 264','303, 264','']),true);
+ assert.equal(numericDetailEligible(['383','']),false);
+ assert.equal(numericDetailEligible(['383','303','No']),false);
+ assert.equal(numericDetailEligible(['135 kg','135 kg']),false);
+ assert.throws(()=>combineDenseReadings([head,row],[head,row],[head,row],[[true,true,false,true,true,false,true,true,true,true]],null,[head]),/match/);
+});
+
+test('per-set choices bind to one physical cell and require equal-length numeric lists',()=>{
+ const {numericReviewParts}=require('../src/product/screenshot-import');
+ const issue={column:4,first:'205, 185, 185',options:[{value:'205, 195, 175'},{value:'205, 195'},{value:'No, 195, 185'},{value:'205, 185, 185, 200'}]};
+ assert.deepEqual(numericReviewParts(issue),[{value:'205',choices:['205']},{value:'185',choices:['185','195']},{value:'185',choices:['185','175']}]);
+ assert.equal(numericReviewParts({...issue,column:2}),null);
+ assert.equal(numericReviewParts({...issue,first:'No, 195, 185'}),null);
+ assert.equal(numericReviewParts({...issue,options:[{value:'205, 195'}]}),null);
+ assert.equal(numericReviewParts({column:4,first:'205, 185',options:[{value:'205, 185, 175'}]}),null);
+});

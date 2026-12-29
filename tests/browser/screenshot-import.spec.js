@@ -222,7 +222,7 @@ test('automatically keeps week columns and can reread the same photo in another 
 test('shows conflicting OCR values and the original cell, then asks for only missing reps',async({page})=>{
  await page.evaluate(()=>{
   const format=window.LoadnoteScreenshotImport,head=['Day','Lift','Rep Scheme','Starting Weight','Week 1','Week 2','Week 3','Week 4'];
-  const rows=()=>[head,['1','Box Squat','1x5, 2x5','','303','','125 kg x 4','No'],['1','Chin Up','3x6','','No','','No','No'],
+  const rows=()=>[head,['1','Box Squat','1x5, 2x5','','301','','125 kg x 4','No'],['1','Chin Up','3x6','','No','','No','No'],
    ['2','Side Plank','3xMax','','No','','No','No'],['2','Bench Press','3x6','','No','','No','No']];
   // Geometry and crop are real; OCR outputs are injected to force a known digit conflict.
   let workers=0;
@@ -234,7 +234,8 @@ test('shows conflicting OCR values and the original cell, then asks for only mis
    },terminate:async()=>{}};
   }};
   format.readGrid=()=>{const grid=rows();Object.defineProperty(grid,'physicalLayout',{value:true});return grid;};
-  format.readGridTiles=()=>{
+  format.readGridTiles=(blocks,layout)=>{
+   if(layout.pieces)return [['Day','Numeric detail'],...layout.pieces.map(()=>['1','303'])];
    const detail=rows();detail[1][4]='383';return detail;
   };
  });
@@ -269,11 +270,14 @@ test('shows conflicting OCR values and the original cell, then asks for only mis
  await expect(preview).toBeDisabled();
  await expect(dialog.getByRole('button',{name:'Cell read: 383'})).toBeVisible();
  await expect(dialog.getByRole('button',{name:'Individual cell: 302'})).toBeVisible();
+ await expect(dialog.getByRole('button',{name:'Full image: 301'})).toBeVisible();
+ await expect(dialog.getByRole('button',{name:'Numeric detail: 303'})).toBeVisible();
+ await expect(dialog.getByLabel('Corrected cell value').first()).toHaveValue('302');
  await dialog.getByRole('button',{name:'Read this cell again',exact:true}).click();
  await expect(dialog.getByRole('button',{name:'Focused cell: 304'})).toBeVisible();
  await expect(dialog.getByLabel('Review spreadsheet grid')).toHaveValue(/302/);
  await expect(preview).toBeDisabled();
- await dialog.getByRole('button',{name:'Full image: 303'}).click();
+ await dialog.getByRole('button',{name:'Numeric detail: 303'}).click();
  await dialog.getByLabel('Training week starts on').selectOption({label:'Sunday'});
  await dialog.getByLabel('Sunday of Week 1').fill('2026-11-08');
  await dialog.getByLabel('Training weekdays in Day order').fill('Sun,Tue');
@@ -900,4 +904,41 @@ test('uneven columns and a cut-off tail recover complete rows with explicit conf
  await expect(preview).toBeDisabled();await cropped.check();await expect(preview).toBeEnabled();await cropped.uncheck();await expect(preview).toBeDisabled();
  await expect(d.getByRole('button',{name:'Continue to import review'})).toBeDisabled();
  expect(await counts(page)).toEqual([0,0,0]);expect(remote.filter(u=>/ocr|traineddata|tesseract/i.test(u))).toEqual([]);
+});
+
+test('review individual numeric sets without retyping the full cell or accepting them silently',async({page})=>{
+ test.setTimeout(180000);
+ await page.evaluate(()=>{
+  const format=window.LoadnoteScreenshotImport,original=format.combineDenseReadings;
+  format.combineDenseReadings=(...args)=>{
+   const result=original(...args),rows=result.rows;
+   rows[1][4]='205, 185, 185';
+   return {rows,issues:[{line:2,column:4,first:rows[1][4],options:[{label:'Cell read',value:'205, 185, 185'},{label:'Contrast read',value:'205, 195, 175'}],message:'Week 1 · Day 1 · synthetic list (grid line 2): screenshot readings differ.'}]};
+  };
+ });
+ await page.getByRole('button',{name:/Import training/}).click();
+ await page.locator('#home-import-choice [data-import-choice=program]').click();
+ const d=await open(page);
+ await d.getByLabel('Choose screenshot').setInputFiles(require('node:path').join(__dirname,'../fixtures/dense-synthetic-grid.png'));
+ await expect(d.getByRole('status')).toContainText('Enlarged cells read in 10 physical exercise rows',{timeout:150000});
+ const grid=d.getByLabel('Review spreadsheet grid'),before=await grid.inputValue();
+ await expect(d.getByRole('button',{name:'Preview spreadsheet'})).toBeDisabled();
+ await d.getByText('Review individual sets',{exact:true}).click();
+ await expect(d.getByLabel('Set 1 reading')).toHaveValue('205');
+ await expect(d.getByLabel('Set 2 reading')).toHaveValue('185');
+ await d.getByRole('button',{name:'Set 2: 195',exact:true}).click();
+ await expect(d.getByLabel('Set 2 reading')).toHaveValue('195');
+ await expect(grid).toHaveValue(before);
+ const apply=d.getByRole('button',{name:'Use reviewed sets'});
+ await expect(apply).toBeDisabled();
+ const checked=d.getByRole('checkbox',{name:'I checked each set against the original cell.'});
+ await checked.check();await expect(apply).toBeEnabled();
+ await d.getByLabel('Set 3 reading').fill('187');await expect(apply).toBeDisabled();
+ await d.getByRole('button',{name:'Set 3: 185',exact:true}).click();
+ await checked.check();await apply.click();
+ const expected=before.split('\n');const row=expected[1].split('\t');row[4]='205, 195, 185';expected[1]=row.join('\t');
+ await expect(grid).toHaveValue(expected.join('\n'));
+ await expect(d.getByRole('button',{name:'Continue to import review'})).toBeDisabled();
+ await d.getByRole('button',{name:'Cancel',exact:true}).click();
+ expect(await counts(page)).toEqual([0,0,0]);
 });
