@@ -217,9 +217,17 @@
  // Independently sampled cells are bound to the verified physical layout,
  // never to a fuzzy row name or OCR reading order. The wide pass only
  // validates headings and supplies additional plausible conflicting values.
- function combineDenseReadings(wide,primary,contrast,ink,focused){
+ // The extra digit-only reading is useful only when unconstrained reads
+ // already establish a numeric cell. It cannot replace exercise or note
+ // text, and a matching OCR engine is not independent human confirmation.
+ function numericDetailEligible(values){
+  const readings=values.map(clean).filter(Boolean);
+  return readings.filter(value=>/^[\d.,:×x@%\s]+$/i.test(value)&&/\d/.test(value)).length>=2&&
+   !readings.some(value=>/\b(?:no|yes|skip|lbs?|kg|rpe)\b/i.test(value)||/[A-Za-z]{3,}/.test(value)||/^\s*[A-Za-z]+\s*$/.test(value));
+ }
+ function combineDenseReadings(wide,primary,contrast,ink,focused,numeric){
   const sameShape=rows=>Array.isArray(rows)&&rows.length===wide.length&&rows.every((row,i)=>row.length===wide[0].length&&(i===0||row[0]===wide[i][0]));
-  if(!sameShape(primary)||contrast&&!sameShape(contrast)||focused&&!sameShape(focused)||ink.length!==wide.length-1||ink.some(row=>row.length!==wide[0].length-1))throw Error('The close-up rows do not match the verified grid. Review or crop the original.');
+  if(!sameShape(primary)||contrast&&!sameShape(contrast)||focused&&!sameShape(focused)||numeric&&!sameShape(numeric)||ink.length!==wide.length-1||ink.some(row=>row.length!==wide[0].length-1))throw Error('The close-up rows do not match the verified grid. Review or crop the original.');
   const key=value=>clean(value).toLowerCase().replace(/\s+/g,' ').replace(/\s*([,×:])\s*/g,'$1');
   const plausible=value=>clean(value).split(',').every(part=>/^(?:\d+(?:\.\d+)?(?:\s*(?:lb|lbs|kg))?(?:\s*[x×]\s*\d+(?:\s*@\s*\d+(?:\.\d+)?)?)?|:\d{1,3}|skip|no|yes)$/i.test(clean(part)));
   const rows=[wide[0]],issues=[];
@@ -247,6 +255,13 @@
     const preservesMarkers=previousMarkers.every((found,i)=>!found||focusedMarkers[i]);
     const focusedValid=!!f&&preservesNote&&preservesMarkers&&plausible(f.replace(/,+$/,''))&&Number.isFinite(focusedScore)&&focusedScore>=70;
     const proposal=focusedValid?f:previous||f;
+    // A restricted numeric read is only a review alternative. It must
+    // retain explicit syntax already visible in the unconstrained reads.
+    const n=c>=4?clean(numeric?.[r]?.[c]):'';
+    const eligible=numericDetailEligible([a,b,f,w]);
+    const detailMarkers=markers(n);
+    const numericOption=eligible&&n&&plausible(n.replace(/,+$/,''))&&[a,b,f,w].every(value=>markers(value).every((found,i)=>!found||detailMarkers[i]))?n:'';
+    const numericConflict=!!numericOption&&![a,b,w,f].some(v=>key(v)===key(numericOption));
     row.push(proposal);
     const mismatch=!!(a&&b&&key(a)!==key(b));
     const missing=!a||!b;
@@ -254,14 +269,28 @@
     const wideConflict=c>=4&&w&&plausible(w)&&key(w)!==key(proposal);
     const scores=[primary[r].cellConfidence?.[c],contrast?.[r]?.cellConfidence?.[c]].filter(Number.isFinite);
     const lowConfidence=c>=4&&scores.length>0&&(Math.min(...scores)<45||scores.length===2&&scores.every(v=>v<75));
-    if(mismatch||missing||wideConflict||lowConfidence||focusedConflict){
-     const options=[{label:'Cell read',value:a},...(contrast?[{label:'Contrast read',value:b}]:[]),...(w&&![a,b].some(v=>key(v)===key(w))?[{label:'Full image',value:w}]:[]),...(f&&![a,b,w].some(v=>key(v)===key(f))?[{label:'Individual cell',value:f}]:[])];
-     issues.push({line:r+1,column:c,first:proposal,options,message:wide[0][c]+' · Day '+wide[r][0]+' · '+(primary[r][1]||wide[r][1]||'exercise row '+r)+' (grid line '+(r+1)+'): '+(missing?'a cell reading is missing; check the original.':mismatch||wideConflict||focusedConflict?'screenshot readings differ.':'low OCR confidence; check the original.')});
+    if(mismatch||missing||wideConflict||lowConfidence||focusedConflict||numericConflict){
+     const options=[{label:'Cell read',value:a},...(contrast?[{label:'Contrast read',value:b}]:[]),...(w&&![a,b].some(v=>key(v)===key(w))?[{label:'Full image',value:w}]:[]),...(f&&![a,b,w].some(v=>key(v)===key(f))?[{label:'Individual cell',value:f}]:[]),...(numericConflict?[{label:'Numeric detail',value:numericOption}]:[])];
+     issues.push({line:r+1,column:c,first:proposal,options,message:wide[0][c]+' · Day '+wide[r][0]+' · '+(primary[r][1]||wide[r][1]||'exercise row '+r)+' (grid line '+(r+1)+'): '+(missing?'a cell reading is missing; check the original.':mismatch||wideConflict||focusedConflict||numericConflict?'screenshot readings differ.':'low OCR confidence; check the original.')});
     }
    }
    rows.push(row);
   }
   return {rows,issues};
+ }
+ // Split only clearly comma-delimited lists read in the same physical
+ // cell. Equal length and valid syntax are required for position-by-position
+ // choices; a missing or extra set cannot shift the following numbers.
+ function numericReviewParts(issue){
+  const parse=value=>{
+   const parts=clean(value).replace(/,+$/,'').split(',').map(clean);
+   return parts.length>=2&&parts.length<=12&&parts.every(part=>/^(?:\d+(?:\.\d+)?(?:\s*(?:lb|lbs|kg))?(?:\s*[x×]\s*\d+(?:\s*@\s*\d+(?:\.\d+)?)?)?|:\d{1,3})$/i.test(part))?parts:null;
+  };
+  const first=parse(issue?.first);
+  if(!first||issue.column<4)return null;
+  const reads=[first,...(issue.options||[]).map(o=>parse(o.value)).filter(parts=>parts?.length===first.length)];
+  const values=first.map((value,i)=>({value,choices:[...new Set(reads.map(parts=>parts[i]))]}));
+  return values.some(part=>part.choices.length>1)?values:null;
  }
  // Require aligned Day sections, and independently match each exercise
  // before attaching a close-up reading to its original column.
@@ -644,5 +673,5 @@
   if(results.length>(mode==='history'?3000:1500))throw Error('Too many sets. Import a smaller grid at a time.');
   return {value:results.length?csv([fields,...results]):'',count:results.length,groups,warnings,issues,weekReview,continued};
  }
- return {prepare,maxText,readNameMemory,nameMemorySuggestion,saveNameMemory,forgetNameMemory,readGrid,readGridTiles,combineDenseReadings,compareGridReadings,gridReadCoverage,correctEntries,applyActualReps,applyGridCorrections,checkGridNames,correctGridNames,reviewKey,gridTemplate,gridText,convertGrid,fullDays:Object.freeze(fullDays)};
+ return {prepare,maxText,readNameMemory,nameMemorySuggestion,saveNameMemory,forgetNameMemory,readGrid,readGridTiles,combineDenseReadings,numericDetailEligible,numericReviewParts,compareGridReadings,gridReadCoverage,correctEntries,applyActualReps,applyGridCorrections,checkGridNames,correctGridNames,reviewKey,gridTemplate,gridText,convertGrid,fullDays:Object.freeze(fullDays)};
 });

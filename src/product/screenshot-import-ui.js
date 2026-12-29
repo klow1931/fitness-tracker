@@ -211,8 +211,54 @@
    out.drawImage(original,pad,pad,sample.w*zoom,sample.h*zoom);original.width=original.height=0;
    return true;
   }
+  // Break a numeric list only at clearly empty vertical gaps. Keep every
+  // visible punctuation pixel with its original neighboring glyphs. No
+  // commas, decimal points, units or reps are inserted by reconstruction.
+  function numericParts(cell){
+   const occupied=Array.from({length:cell.w},(_,x)=>{
+    for(let y=0;y<cell.h;y++)if(cell.gray[y*cell.w+x]<185)return true;
+    return false;
+   });
+   const bands=[];let left=occupied.indexOf(true);
+   if(left<0)return [];
+   let previous=left;
+   for(let x=left+1;x<cell.w;x++)if(occupied[x]){
+    if(x-previous>=4){bands.push([left,previous+1]);left=x;}
+    previous=x;
+   }
+   bands.push([left,previous+1]);
+   // Do not fragment single-glyph groups or barely separated characters.
+   const parts=bands.length>1&&bands.every(([l,r])=>r-l>=3)?bands:[[0,cell.w]];
+   return parts.map(([l,r])=>({left:Math.max(0,l-1),right:Math.min(cell.w,r+1)}));
+  }
+  function renderNumeric(entries,target){
+   const pad=24,zoom=9,stride=104;
+   const selected=entries.map(({r,c})=>({r,c,cell:kept[r]?.cells[c]})).filter(({cell})=>cell?.ink);
+   const pieces=selected.flatMap(({r,c,cell})=>numericParts(cell).map(({left,right},part)=>({r,c,cell,left,right,part})));
+   if(!pieces.length)return null;
+   const positions=pieces.map(({right,left},i)=>({r:i,c:0,left:0,top:i*stride,right:Math.ceil((right-left)*zoom*1.12)+2*pad,bottom:(i+1)*stride}));
+   target.width=Math.max(...positions.map(p=>p.right));target.height=positions.length*stride;
+   if(target.width*target.height>6000000||target.height>5700)return null;
+   const out=target.getContext('2d');out.fillStyle='white';out.fillRect(0,0,target.width,target.height);
+   out.imageSmoothingEnabled=true;out.imageSmoothingQuality='high';
+   const tile=document.createElement('canvas');
+   for(let i=0;i<pieces.length;i++){
+    const {cell,left,right}=pieces[i],position=positions[i],width=right-left;
+    tile.width=width;tile.height=cell.h;
+    const ctx=tile.getContext('2d'),pixels=ctx.createImageData(width,cell.h);
+    for(let y=0;y<cell.h;y++)for(let x=0;x<width;x++){
+     const shade=Math.max(0,Math.min(255,(cell.gray[y*cell.w+left+x]-32)*255/205)),k=(y*width+x)*4;
+     pixels.data[k]=pixels.data[k+1]=pixels.data[k+2]=shade;pixels.data[k+3]=255;
+    }
+    ctx.putImageData(pixels,0,0);
+    const h=Math.min(cell.h*zoom,stride-20),w=position.right-2*pad;
+    out.drawImage(tile,pad,position.top+(stride-h)/2,w,h);
+   }
+   tile.width=tile.height=0;
+   return {positions,columns:1,dayNumbers:positions.map(()=>1),pieces:pieces.map(({r,c,part})=>({r,c,part}))};
+  }
   render(false);
-  return {canvas,render,renderSingle,dayNumbers:kept.map(r=>r.row.day),positions,columns:cols,layout:kept.map(r=>r.row),ink:kept.map(r=>r.cells.map(c=>c.ink)),edges,width:Math.round(bitmap.width*scale),height:Math.round(bitmap.height*scale),dense:true,trailingCrop:!!layout.trailingCrop};
+  return {canvas,render,renderSingle,renderNumeric,dayNumbers:kept.map(r=>r.row.day),positions,columns:cols,layout:kept.map(r=>r.row),ink:kept.map(r=>r.cells.map(c=>c.ink)),edges,width:Math.round(bitmap.width*scale),height:Math.round(bitmap.height*scale),dense:true,trailingCrop:!!layout.trailingCrop};
  }
  // Suppress worksheet ruling and tinted cell backgrounds so the OCR can
  // detect words independently. Keep the untouched image for human review.
@@ -580,7 +626,7 @@
      crop.getContext('2d').drawImage(preview,x,y,w,h,0,0,crop.width,crop.height);
      item.append(crop);
      const labelEdit=document.createElement('label'),edit=document.createElement('input');
-     labelEdit.textContent='Corrected cell value';edit.className='input';labelEdit.append(edit);
+     labelEdit.textContent='Corrected cell value';edit.className='input';edit.value=issue.first||'';labelEdit.append(edit);
      function resolve(value){
       if(/[|\t\r\n]/.test(value)){edit.setCustomValidity('Use a value for just this cell.');edit.reportValidity();return;}
       replaceCell(issue,value);conflicts=conflicts.filter(other=>other!==issue);
@@ -590,6 +636,35 @@
      for(const [pass,value] of options){
       const b=document.createElement('button');b.type='button';b.className='btn-secondary';
       b.textContent=pass+': '+(value||'Leave blank');b.onclick=()=>resolve(value);item.append(b);
+     }
+     const parts=format.numericReviewParts(issue);
+     if(parts){
+      const details=document.createElement('details'),summary=document.createElement('summary');
+      summary.textContent='Review individual sets';details.append(summary);
+      const hint=document.createElement('p');hint.className='more-hint';hint.textContent='Compare each set with the original cell. Choose a reading or edit just that set.';details.append(hint);
+      const fields=parts.map((part,i)=>{
+       const label=document.createElement('label'),field=document.createElement('input');
+       label.textContent='Set '+(i+1)+' reading';field.className='input';field.value=part.value;
+       label.append(field);details.append(label);
+       for(const value of part.choices){
+        if(part.choices.length<2)break;
+        const choice=document.createElement('button');
+        choice.type='button';choice.className='btn-secondary';choice.textContent='Set '+(i+1)+': '+value;
+        choice.onclick=()=>{field.value=value;reviewed.checked=false;apply.disabled=true;};details.append(choice);
+       }
+       field.oninput=()=>{field.setCustomValidity('');reviewed.checked=false;apply.disabled=true;};
+       return field;
+      });
+      const label=document.createElement('label'),reviewed=document.createElement('input'),apply=document.createElement('button');
+      reviewed.type='checkbox';label.append(reviewed,' I checked each set against the original cell.');
+      apply.type='button';apply.className='btn-primary';apply.textContent='Use reviewed sets';apply.disabled=true;
+      reviewed.onchange=()=>{apply.disabled=!reviewed.checked;};
+      apply.onclick=()=>{
+       if(!reviewed.checked||!conflicts.includes(issue))return;
+       for(const field of fields){if(!field.value.trim()||/[,|\t\r\n]/.test(field.value)){field.setCustomValidity('Enter one set reading, without a comma or a new line.');field.reportValidity();return;}}
+       resolve(fields.map(field=>field.value.trim()).join(', '));
+      };
+      details.append(label,apply);item.append(details);
      }
      const reread=document.createElement('button'),rereadResult=document.createElement('p');
      reread.type='button';reread.className='btn-secondary';reread.textContent='Read this cell again';
@@ -934,7 +1009,39 @@
          if(active()&&worker){worker.terminate().catch(()=>{});worker=null;}
         }finally{crop.width=crop.height=0;}
         if(!active())return;
-        const combined=format.combineDenseReadings(gridRows,cells,other,tiles.ink,focused);
+        // A second, explicitly numeric OCR view supplies review choices
+        // for ambiguous lists. Restrict it to cells already read as numeric
+        // by at least two passes; never force words or blank cells to digits.
+        const numeric=gridRows.map((row,r)=>r===0?row:[row[0],...row.slice(1).map(()=> '')]);
+        if(worker&&active()){
+         const eligible=candidates.filter(({r,c})=>format.numericDetailEligible([cells[r+1][c+1],other?.[r+1]?.[c+1],focused[r+1][c+1],gridRows[r+1][c+1]]));
+         const atlas=document.createElement('canvas'),end=performance.now()+30000;
+         const within=async task=>{
+          let timeout;
+          try{return await Promise.race([task,new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('Numeric detail budget reached.')),Math.max(0,end-performance.now()));})]);}
+          finally{clearTimeout(timeout);}
+         };
+         try{
+          status.textContent='Checking ambiguous weight and rep lists…';
+          await within(worker.setParameters({tessedit_pageseg_mode:'6',tessedit_char_whitelist:'0123456789.,:xX×@% '}));
+          for(let i=0;i<Math.min(eligible.length,180)&&active()&&performance.now()<end;i+=10){
+           const layout=tiles.renderNumeric(eligible.slice(i,Math.min(i+10,180)),atlas);
+           if(!layout)continue;
+           const result=await within(worker.recognize(atlas,{}, {blocks:true}));
+           if(!active())return;
+           const readings=format.readGridTiles(result?.data?.blocks,layout,['Day','Numeric detail']);
+           const grouped=new Map();
+           layout.pieces.forEach(({r,c,part},j)=>{
+            const k=r+','+c;if(!grouped.has(k))grouped.set(k,{r,c,parts:[]});
+            grouped.get(k).parts[part]=readings[j+1][1];
+           });
+           for(const {r,c,parts} of grouped.values())if(parts.length&&parts.every(Boolean))numeric[r+1][c+1]=parts.join(' ');
+          }
+         }catch(e){if(active()&&worker){worker.terminate().catch(()=>{});worker=null;}}
+         finally{atlas.width=atlas.height=0;}
+        }
+        if(!active())return;
+        const combined=format.combineDenseReadings(gridRows,cells,other,tiles.ink,focused,numeric);
         gridRows=combined.rows;checkedCloseup=true;
         conflicts=combined.issues.map(issue=>{
          const row=tiles.layout[issue.line-2],c=issue.column;
