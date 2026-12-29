@@ -944,3 +944,59 @@ test('review individual numeric sets without retyping the full cell or accepting
  await d.getByRole('button',{name:'Cancel',exact:true}).click();
  expect(await counts(page)).toEqual([0,0,0]);
 });
+
+test('pixel digit review corrects a consistent OCR zero error, but saves nothing',async({page})=>{
+ await page.evaluate(()=>{
+  const format=window.LoadnoteScreenshotImport,head=['Day','Lift','Rep Scheme','Starting Weight','Week 1','Week 2','Week 3','Week 4'];
+  const rows=()=>[head,['1','Box Squat','1x5','','285, 298, 387','','125 kg x 4','No'],['1','Chin Up','3x6','','No','','No','No'],
+   ['2','Side Plank','3xMax','','No','','No','No'],['2','Bench Press','3x6','','No','','No','No']];
+  let mode='';
+  window.Tesseract={createWorker:async()=>({setParameters:async p=>{if(p.tessedit_pageseg_mode)mode=p.tessedit_pageseg_mode;},
+   recognize:async()=>mode==='7'||mode==='13'?{data:{text:'285, 298, 387',confidence:95}}:{data:{blocks:[{}],text:'285, 298, 387'}},terminate:async()=>{}})};
+  format.readGrid=()=>{const grid=rows();Object.defineProperty(grid,'physicalLayout',{value:true});return grid;};
+  format.readGridTiles=(blocks,layout)=>layout.pieces?[['Day','Numeric detail'],...layout.pieces.map(()=>['1','285, 298, 387'])]:rows();
+ });
+ await page.getByRole('button',{name:/Import training/}).click();
+ await page.locator('#home-import-choice [data-import-choice=program]').click();
+ const d=await open(page);
+ const glyph=require('../fixtures/screenshot-digit-synthetic.json')[0];
+ const photo=await page.evaluate(glyph=>{
+  const canvas=document.createElement('canvas');canvas.width=1600;canvas.height=158;
+  const ctx=canvas.getContext('2d'),left=75,edges=[0,200,400,600,800,1000,1200,1400];
+  ctx.fillStyle='white';ctx.fillRect(0,0,1600,158);
+  const row=(y,values)=>{
+   ctx.fillStyle='#111';for(const x of edges)ctx.fillRect(left+x,y,2,20);
+   ctx.font='12px monospace';ctx.textAlign='center';
+   values.forEach((v,i)=>ctx.fillText(v,left+edges[i]+100,y+14));
+  };
+  for(const base of [16,96]){
+   ctx.fillStyle='#00e4ef';ctx.fillRect(left,base,1400,20);
+   ctx.fillStyle='#111';ctx.fillRect(left,base,2,20);ctx.fillRect(left+1400,base,2,20);
+  }
+  row(36,['Lifts','Rep Scheme','Starting Weight','Week 1','Week 2','Week 3','Week 4']);
+  row(56,['Box Squat','1x5','','','','125 kg x 4','No']);
+  // Use frozen synthetic pixels; no dependency on browser font rasterization.
+  const image=ctx.createImageData(glyph.w,glyph.h);
+  for(let i=0;i<glyph.gray.length;i++){const v=glyph.gray[i],k=4*i;image.data[k]=image.data[k+1]=image.data[k+2]=v;image.data[k+3]=255;}
+  ctx.putImageData(image,left+edges[3]+100-Math.floor(glyph.w/2),60);
+  row(76,['Chin Up','3x6','','No','','No','No']);
+  row(116,['Side Plank','3xMax','','No','','No','No']);
+  row(136,['Bench Press','3x6','','No','','No','No']);
+  return canvas.toDataURL('image/png').split(',')[1];
+ },glyph);
+ await d.getByLabel('Screenshot layout').selectOption('grid');
+ await d.getByLabel('Choose screenshot').setInputFiles({name:'synthetic-zero-grid.png',mimeType:'image/png',buffer:Buffer.from(photo,'base64')});
+ await expect(d.getByRole('status')).toContainText('Grid ready',{timeout:55000});
+ const grid=d.getByLabel('Review spreadsheet grid');
+ const before=await grid.inputValue();
+ await expect(grid).toHaveValue(/1\tBox Squat\t1x5\t\t205, 290, 307\t\t125 kg x 4\tNo/);
+ await expect(d.getByRole('button',{name:'Pixel digit read: 205, 290, 307',exact:true})).toBeVisible();
+ await expect(d.getByRole('button',{name:'Cell read: 285, 298, 387',exact:true}).first()).toBeVisible();
+ await expect(d.getByRole('button',{name:'Preview spreadsheet'})).toBeDisabled();
+ await d.getByRole('button',{name:'Pixel digit read: 205, 290, 307',exact:true}).click();
+ await expect(grid).toHaveValue(before);
+ await expect(d.getByRole('button',{name:'Continue to import review'})).toBeDisabled();
+ expect(await counts(page)).toEqual([0,0,0]);
+ await d.getByRole('button',{name:'Cancel',exact:true}).click();
+ expect(await counts(page)).toEqual([0,0,0]);
+});

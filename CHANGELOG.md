@@ -1,3 +1,7 @@
+# v7.48.0 — Independent pixel digit reader
+
+See [7.48.0](docs/releases-v7.48.md) for behavior and validation.
+
 # v7.47.0 — Sharper first-pass weight reading
 
 See [7.47.0](docs/releases-v7.47.md) for behavior and validation.
