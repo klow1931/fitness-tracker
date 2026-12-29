@@ -1,8 +1,8 @@
 /* Screenshot text helpers. Never infer a performed set from a prescription. */
 (function(root,factory){
- if(typeof module==='object'&&module.exports)module.exports=factory(require('./screenshot-digit-reader'),require('./screenshot-symbol-reader'));
- else root.LoadnoteScreenshotImport=factory(root.LoadnoteScreenshotDigits,root.LoadnoteScreenshotSymbols);
-})(globalThis,function(digits,symbols){
+ if(typeof module==='object'&&module.exports)module.exports=factory(require('./screenshot-digit-reader'),require('./screenshot-symbol-reader'),require('./screenshot-line-reader'));
+ else root.LoadnoteScreenshotImport=factory(root.LoadnoteScreenshotDigits,root.LoadnoteScreenshotSymbols,root.LoadnoteScreenshotLines);
+})(globalThis,function(digits,symbols,lines){
  'use strict';
  const maxText=16000;
  const csv=rows=>rows.map(row=>row.map(value=>'"'+String(value).replace(/"/g,'""')+'"').join(',')).join('\n');
@@ -242,9 +242,9 @@
   }
   return true;
  }
- function combineDenseReadings(wide,primary,contrast,ink,focused,numeric,rawLine,digitLine,symbolLine){
+ function combineDenseReadings(wide,primary,contrast,ink,focused,numeric,rawLine,digitLine,symbolLine,lineReadings){
   const sameShape=rows=>Array.isArray(rows)&&rows.length===wide.length&&rows.every((row,i)=>row.length===wide[0].length&&(i===0||row[0]===wide[i][0]));
-  if(!sameShape(primary)||contrast&&!sameShape(contrast)||focused&&!sameShape(focused)||numeric&&!sameShape(numeric)||rawLine&&!sameShape(rawLine)||digitLine&&!sameShape(digitLine)||symbolLine&&!sameShape(symbolLine)||ink.length!==wide.length-1||ink.some(row=>row.length!==wide[0].length-1))throw Error('The close-up rows do not match the verified grid. Review or crop the original.');
+  if(!sameShape(primary)||contrast&&!sameShape(contrast)||focused&&!sameShape(focused)||numeric&&!sameShape(numeric)||rawLine&&!sameShape(rawLine)||digitLine&&!sameShape(digitLine)||symbolLine&&!sameShape(symbolLine)||lineReadings&&!sameShape(lineReadings)||ink.length!==wide.length-1||ink.some(row=>row.length!==wide[0].length-1))throw Error('The close-up rows do not match the verified grid. Review or crop the original.');
   const key=value=>clean(value).toLowerCase().replace(/\s+/g,' ').replace(/\s*([,×:])\s*/g,'$1');
   const plausible=value=>clean(value).split(',').every(part=>/^(?:\d+(?:\.\d+)?(?:\s*(?:lb|lbs|kg))?(?:\s*[x×]\s*\d+(?:\s*@\s*\d+(?:\.\d+)?)?)?|:\d{1,3}|skip|no|yes)$/i.test(clean(part)));
   const rows=[wide[0]],issues=[];
@@ -306,18 +306,26 @@
     // previously read units, notes and effort markers.
     const symbol=c>=4?clean(symbolLine?.[r]?.[c]):'';
     const symbolOption=symbol&&symbols?.candidateKind(digitProposal,[a,b,f,raw],w,symbol,[primary[r][2],contrast?.[r]?.[2]])?symbol:'';
-    const proposal=symbolOption||digitProposal;
+    const symbolProposal=symbolOption||digitProposal;
+    const line=c>=4?clean(lineReadings?.[r]?.[c]):'';
+    const lineOption=line&&lines?.candidateKind(symbolProposal,[a,b,f,raw],w,line)?line:'';
+    const proposal=lineOption||symbolProposal;
     const rawConflict=!!rawOption&&[a,b,w,f,firstProposal].some(v=>v&&key(v)!==key(rawOption));
     row.push(proposal);
+    // A repeated text note may be visibly truncated even when all OCR
+    // views agree. Flag a strict prefix of a repeated word group without
+    // completing it or replacing any text.
+    const noteParts=proposal.split(',').map(v=>clean(v).toLowerCase().replace(/\s+/g,' '));
+    const truncatedNote=c>=4&&noteParts.some(v=>v.length>=3&&/^[a-z]+(?:[ -][a-z]+)*$/.test(v)&&noteParts.some(full=>full.length>v.length&&full.startsWith(v)&&/^[a-z]+(?:[ -][a-z]+)*$/.test(full)&&noteParts.filter(x=>x===full).length>=2));
     const mismatch=!!(a&&b&&key(a)!==key(b));
     const missing=!a||!b;
     const focusedConflict=!!f&&[a,b].some(v=>v&&key(v)!==key(f));
     const wideConflict=c>=4&&w&&plausible(w)&&key(w)!==key(proposal);
     const scores=[primary[r].cellConfidence?.[c],contrast?.[r]?.cellConfidence?.[c]].filter(Number.isFinite);
     const lowConfidence=c>=4&&scores.length>0&&(Math.min(...scores)<45||scores.length===2&&scores.every(v=>v<75));
-    if(mismatch||missing||wideConflict||lowConfidence||focusedConflict||numericConflict||rawConflict||digitOption||symbolOption){
-     const options=[{label:'Cell read',value:a},...(contrast?[{label:'Contrast read',value:b}]:[]),...(w&&![a,b].some(v=>key(v)===key(w))?[{label:'Full image',value:w}]:[]),...(f&&![a,b,w].some(v=>key(v)===key(f))?[{label:'Individual cell',value:f}]:[]),...(numericConflict?[{label:'Numeric detail',value:numericOption}]:[]),...(rawOption&&![a,b,w,f,numericOption].some(v=>key(v)===key(rawOption))?[{label:'Raw weight line',value:rawOption}]:[]),...(digitOption?[{label:'Pixel digit read',value:digitOption}]:[]),...(symbolOption?[{label:'Pixel symbol read',value:symbolOption}]:[])];
-     issues.push({line:r+1,column:c,first:proposal,options,message:wide[0][c]+' · Day '+wide[r][0]+' · '+(primary[r][1]||wide[r][1]||'exercise row '+r)+' (grid line '+(r+1)+'): '+(missing?'a cell reading is missing; check the original.':mismatch||wideConflict||focusedConflict||numericConflict||rawConflict||digitOption||symbolOption?'screenshot readings differ.':'low OCR confidence; check the original.')});
+    if(mismatch||missing||wideConflict||lowConfidence||focusedConflict||numericConflict||rawConflict||digitOption||symbolOption||lineOption||truncatedNote){
+     const options=[{label:'Cell read',value:a},...(contrast?[{label:'Contrast read',value:b}]:[]),...(w&&![a,b].some(v=>key(v)===key(w))?[{label:'Full image',value:w}]:[]),...(f&&![a,b,w].some(v=>key(v)===key(f))?[{label:'Individual cell',value:f}]:[]),...(numericConflict?[{label:'Numeric detail',value:numericOption}]:[]),...(rawOption&&![a,b,w,f,numericOption].some(v=>key(v)===key(rawOption))?[{label:'Raw weight line',value:rawOption}]:[]),...(digitOption?[{label:'Pixel digit read',value:digitOption}]:[]),...(symbolOption?[{label:'Pixel symbol read',value:symbolOption}]:[]),...(lineOption?[{label:'Pixel line read',value:lineOption}]:[])];
+     issues.push({line:r+1,column:c,first:proposal,options,message:wide[0][c]+' · Day '+wide[r][0]+' · '+(primary[r][1]||wide[r][1]||'exercise row '+r)+' (grid line '+(r+1)+'): '+(truncatedNote?'a repeated text note may be cropped; check the original.':missing?'a cell reading is missing; check the original.':mismatch||wideConflict||focusedConflict||numericConflict||rawConflict||digitOption||symbolOption||lineOption?'screenshot readings differ.':'low OCR confidence; check the original.')});
     }
    }
    rows.push(row);

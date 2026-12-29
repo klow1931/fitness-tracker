@@ -1,0 +1,153 @@
+/* Bounded local numeric-line recognition. All training examples synthetic.
+ * Reads actual cell pixels in order; cannot verify or write a performed set. */
+(function(root,factory){
+ if(typeof module==='object'&&module.exports)module.exports=factory(require('./screenshot-line-model'));
+ else root.LoadnoteScreenshotLines=factory(root.LoadnoteScreenshotLineModel);
+})(globalThis,function(model){
+ 'use strict';
+ const LABELS='0123456789,.:x+&@/-',H=16,MAX_W=320,BEAM=12;
+ const normalize=value=>String(value??'').trim().toLowerCase().replace(/×/g,'x').replace(/\s+/g,'').replace(/,+$/,'');
+ // A reading is never a verified weight. Only numeric notation with
+ // corroborating OCR or a distinct physical-glyph path is eligible; protect
+ // text, units, percentages, durations and actual effort markers.
+ const note=value=>/\b(?:yes|no|skip|lbs?|kg|rpe|bw|bodyweight|hold)\b|[a-z]{3,}|\d\s*@\s*\d|\d\s*%/i.test(String(value||''));
+ const valid=value=>/^(?:(?:\d+(?:\.\d+)?(?:[x+&]\d+(?:\.\d+)?)*)|:\d{1,3})(?:,(?:(?:\d+(?:\.\d+)?(?:[x+&]\d+(?:\.\d+)?)*)|:\d{1,3}))*$/.test(normalize(value));
+ const punctuation=value=>normalize(value).replace(/[^,.]/g,'');
+ const markers=value=>[...new Set(normalize(value).match(/[:x+&]/g)||[])];
+ const explicit=value=>String(value||'').match(/(?:\d\s*[x×+&]\s*\d|(?:^|[,\s]):\s*\d)/gi)?.flatMap(markers)||[];
+ function eligible(previous,physical,wide){
+  if(!previous||[previous,...physical].some(note)||/\b(?:lbs?|kg|rpe|yes|no|skip|bw|drop\s*set|machine|band\s*assist|bodyweight|warmup|hold)\b|\d\s*%/i.test(String(wide||'')))return false;
+  return physical.filter(v=>/\d/.test(String(v||''))).length>=2;
+ }
+ function candidateKind(previous,physical,wide,value){
+  if(!eligible(previous,physical,wide)||!valid(value)||normalize(value)===normalize(previous))return '';
+  const raw=physical.some(v=>normalize(v)===normalize(value)),m=markers(value);
+  // Notation already explicitly visible cannot silently be lost.
+  if(markers(previous).some(ch=>!m.includes(ch))||physical.some(v=>explicit(v).some(ch=>!m.includes(ch))))return '';
+  if(m.some(ch=>!physical.some(v=>markers(v).includes(ch))))return '';
+  // Decimal/commas in a well-formed prior require independent OCR evidence
+  // for a different punctuation structure. No program/history inference.
+  if(valid(previous)&&punctuation(previous)!==punctuation(value)&&!raw&&!physical.some(v=>punctuation(v)===punctuation(value)))return '';
+  return raw?'ocr':'pixel';
+ }
+ function choose(previous,physical,wide,paths,glyphPaths){
+  const p=paths?.[0];if(!p||p.confidence<.92||p.margin<.6)return null;
+  const kind=candidateKind(previous,physical,wide,p.text);
+  if(!kind)return null;
+  if(kind==='pixel'&&!glyphPaths?.slice(0,5).some(v=>v.text===p.text))return null;
+  return p.text;
+ }
+ const percentile=(a,p)=>{a.sort((x,y)=>x-y);const q=(a.length-1)*p,i=Math.floor(q);return a[i]+((a[i+1]??a[i])-a[i])*(q-i);};
+ function resize(src,w,h,outW,outH){
+  const htmp=new Uint8Array(outW*h),out=new Float32Array(outW*outH);
+  function weights(i,from,to){
+   const scale=from/to,center=(i+.5)*scale,radius=Math.max(1,scale),values=[];let total=0;
+   for(let j=Math.max(0,Math.floor(center-radius+.5));j<Math.min(from,Math.ceil(center+radius+.5));j++){
+    const v=Math.max(0,1-Math.abs((j+.5-center)/radius));if(v){values.push([j,v]);total+=v;}
+   }
+   return values.map(([j,v])=>[j,v/total]);
+  }
+  const xs=Array.from({length:outW},(_,i)=>weights(i,w,outW)),ys=Array.from({length:outH},(_,i)=>weights(i,h,outH));
+  for(let y=0;y<h;y++)for(let x=0;x<outW;x++)htmp[y*outW+x]=Math.round(xs[x].reduce((sum,[j,v])=>sum+src[y*w+j]*v,0));
+  for(let y=0;y<outH;y++)for(let x=0;x<outW;x++)out[y*outW+x]=Math.round(ys[y].reduce((sum,[j,v])=>sum+htmp[j*outW+x]*v,0))/255;
+  return out;
+ }
+ function prepare(cell){
+  if(!model||!cell?.ink||cell.w<3||cell.w>340||cell.h<5||cell.h>28||cell.gray?.length!==cell.w*cell.h)return null;
+  const w=cell.w,h=cell.h,source=Float32Array.from(cell.gray,v=>(255-v)/255);
+  // Discard dark vertical table borders when they occupy an entire edge.
+  for(const j of new Set([0,1,w-2,w-1]))if(j>=0&&j<w){
+   let dark=0;for(let y=0;y<h;y++)if(source[y*w+j]>.27)dark++;
+   if(dark>=h-2)for(let y=0;y<h;y++)source[y*w+j]=0;
+  }
+  let l=w,r=0,t=h,b=0;
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(source[y*w+x]>.24){l=Math.min(l,x);r=Math.max(r,x+1);t=Math.min(t,y);b=Math.max(b,y+1);}
+  if(r<=l||b-t<4||b-t>20)return null;
+  const shades=[];for(let y=t;y<b;y++)for(let x=l;x<r;x++)if(source[y*w+x]>.18)shades.push(source[y*w+x]);
+  const peak=Math.max(.2,percentile(shades,.92)),iw=r-l,ih=b-t,ow=Math.round(iw*H/ih);
+  if(ow<2||ow>MAX_W-4)return null;
+  const crop=new Uint8Array(iw*ih);
+  for(let y=t;y<b;y++)for(let x=l;x<r;x++)crop[(y-t)*iw+x-l]=Math.floor(Math.min(1,source[y*w+x]/peak)*255);
+  const pixels=resize(crop,iw,ih,ow,H),out=new Float32Array((ow+4)*H);
+  for(let y=0;y<H;y++)out.set(pixels.subarray(y*ow,(y+1)*ow),y*(ow+4)+2);
+  return {data:out,w:ow+4,h:H};
+ }
+ function infer(prepared){
+  let {data,w,h}=prepared;
+  for(let k=0;k<model.length;k++){
+   const {input,output,kh,kw,sh,sw,ph,pw,weights,bias}=model[k];
+   const nh=Math.floor((h+2*ph-kh)/sh)+1,nw=Math.floor((w+2*pw-kw)/sw)+1,plane=nh*nw,priorPlane=h*w;
+   const out=new Float32Array(output*plane);
+   for(let oc=0;oc<output;oc++){
+    const off=oc*plane;out.fill(bias[oc],off,off+plane);
+    for(let ic=0;ic<input;ic++)for(let ky=0;ky<kh;ky++)for(let kx=0;kx<kw;kx++){
+     const weight=weights[((oc*input+ic)*kh+ky)*kw+kx];if(weight===0)continue;
+     const y0=Math.max(0,Math.ceil((ph-ky)/sh)),y1=Math.min(nh,Math.floor((h-1+ph-ky)/sh)+1);
+     const x0=Math.max(0,Math.ceil((pw-kx)/sw)),x1=Math.min(nw,Math.floor((w-1+pw-kx)/sw)+1);
+     for(let y=y0;y<y1;y++){
+      let si=ic*priorPlane+(y*sh+ky-ph)*w+x0*sw+kx-pw,di=off+y*nw+x0;
+      for(let x=x0;x<x1;x++,si+=sw,di++)out[di]+=data[si]*weight;
+     }
+    }
+   }
+   if(k<model.length-1)for(let j=0;j<out.length;j++)if(out[j]<0)out[j]=0;
+   data=out;w=nw;h=nh;
+  }
+  if(h!==1)return null;
+  const frames=[];
+  for(let x=0;x<w;x++){
+   const vals=Array.from({length:LABELS.length+1},(_,k)=>data[k*w+x]),m=Math.max(...vals);
+   const norm=m+Math.log(vals.reduce((s,v)=>s+Math.exp(v-m),0));frames.push(vals.map(v=>v-norm));
+  }
+  return frames;
+ }
+ const sum=(a,b)=>a===-Infinity?b:b===-Infinity?a:Math.max(a,b)+Math.log1p(Math.exp(-Math.abs(a-b)));
+ function decode(frames){
+  let beam=[{text:'',pb:0,pn:-Infinity,score:0}];
+  for(const probs of frames){
+   const next=new Map();
+   function offer(text,pb,pn){
+    let cur=next.get(text);if(!cur){cur={text,pb:-Infinity,pn:-Infinity};next.set(text,cur);}
+    cur.pb=sum(cur.pb,pb);cur.pn=sum(cur.pn,pn);
+   }
+   // Keep the best nonblank symbols at each time step; preserve the blank
+   // path and repeated-character alignment in standard CTC prefix search.
+   const best=probs.map((p,k)=>({p,k})).filter(x=>x.k&&x.p>-11).sort((a,b)=>b.p-a.p).slice(0,6);
+   for(const b of beam){
+    const total=sum(b.pb,b.pn);
+    offer(b.text,total+probs[0],-Infinity);
+    const last=b.text.at(-1);
+    for(const {p,k} of best){
+     const ch=LABELS[k-1];
+     if(ch===last){offer(b.text,-Infinity,b.pn+p);if(b.text.length<60)offer(b.text+ch,-Infinity,b.pb+p);}
+     else if(b.text.length<60)offer(b.text+ch,-Infinity,total+p);
+    }
+   }
+   beam=[...next.values()].map(x=>({...x,score:sum(x.pb,x.pn)})).sort((a,b)=>b.score-a.score).slice(0,BEAM);
+  }
+  return beam.filter(x=>x.text).map((x,i)=>({text:x.text,score:x.score,confidence:Math.exp(x.score/x.text.length),margin:i===0?x.score-(beam[1]?.score??x.score-10):0}));
+ }
+ function read(cell){const p=prepare(cell);if(!p)return null;const frames=infer(p);return frames?decode(frames):null;}
+
+ // Several bounded contrast views of the same physical ink. These are
+ // not independent evidence: each accepted view must still agree with
+ // a distinct glyph path or unconstrained OCR. If qualified reads
+ // disagree, retain the earlier proposal instead.
+ function readViews(cell){
+  const base=read(cell);if(!base)return [];
+  const {w,h,gray}=cell,ink=Array.from(gray,v=>(255-v)/255);
+  const grayFrom=fn=>ink.map((v,i)=>Math.round(255*(1-Math.max(0,Math.min(1,fn(v,i))))));
+  const sharp=grayFrom((v,i)=>{
+   const x=i%w,y=Math.floor(i/w);let total=0,n=0;
+   for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++)if(x+a>=0&&x+a<w&&y+b>=0&&y+b<h){total+=ink[(y+b)*w+x+a];n++;}
+   return v+.45*(v-total/n);
+  });
+  const darker=grayFrom(v=>v**.80),lighter=grayFrom(v=>v**1.25);
+  return [base,read({...cell,gray:sharp}),read({...cell,gray:darker}),read({...cell,gray:lighter})].filter(p=>p?.length);
+ }
+ function chooseViews(previous,physical,wide,views,glyphPaths){
+  const choices=new Set(views.map(p=>choose(previous,physical,wide,p,glyphPaths)).filter(Boolean));
+  return choices.size===1?[...choices][0]:null;
+ }
+ return {read,readViews,normalize,prepare,infer,decode,eligible,candidateKind,choose,chooseViews};
+});

@@ -1,3 +1,7 @@
+# v7.50.0 — Complete numeric-line recognition
+
+See [7.50.0](docs/releases-v7.50.md) for behavior and validation.
+
 # v7.49.0 — Notation-aware pixel reader
 
 See [7.49.0](docs/releases-v7.49.md) for behavior and validation.

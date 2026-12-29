@@ -258,7 +258,7 @@
    return {positions,columns:1,dayNumbers:positions.map(()=>1),pieces:pieces.map(({r,c,part})=>({r,c,part}))};
   }
   render(false);
-  return {canvas,render,renderSingle,renderNumeric,readPixelDigits:(r,c,proposal)=>window.LoadnoteScreenshotDigits?.read(kept[r]?.cells[c],proposal),readPixelSymbols:(r,c)=>window.LoadnoteScreenshotSymbols?.recognize(kept[r]?.cells[c]),dayNumbers:kept.map(r=>r.row.day),positions,columns:cols,layout:kept.map(r=>r.row),ink:kept.map(r=>r.cells.map(c=>c.ink)),edges,width:Math.round(bitmap.width*scale),height:Math.round(bitmap.height*scale),dense:true,trailingCrop:!!layout.trailingCrop};
+  return {canvas,render,renderSingle,renderNumeric,readPixelDigits:(r,c,proposal)=>window.LoadnoteScreenshotDigits?.read(kept[r]?.cells[c],proposal),readPixelSymbols:(r,c)=>window.LoadnoteScreenshotSymbols?.recognize(kept[r]?.cells[c]),readPixelLine:(r,c)=>window.LoadnoteScreenshotLines?.readViews(kept[r]?.cells[c]),dayNumbers:kept.map(r=>r.row.day),positions,columns:cols,layout:kept.map(r=>r.row),ink:kept.map(r=>r.cells.map(c=>c.ink)),edges,width:Math.round(bitmap.width*scale),height:Math.round(bitmap.height*scale),dense:true,trailingCrop:!!layout.trailingCrop};
  }
  // Suppress worksheet ruling and tinted cell backgrounds so the OCR can
  // detect words independently. Keep the untouched image for human review.
@@ -1088,7 +1088,8 @@
         // Work in verified physical cells; do not use training history,
         // upload anything or fill missing values. Yield and cap runtime.
         const digitReader=window.LoadnoteScreenshotDigits;
-        let digitLine;
+        let digitLine,symbolLine;
+        const symbolPaths=new Map();
         if(digitReader&&tiles.readPixelDigits){
          digitLine=gridRows.map((row,r)=>r===0?row:[row[0],...row.slice(1).map(()=> '')]);
          const end=performance.now()+15000;
@@ -1111,7 +1112,7 @@
         }
         const symbolReader=window.LoadnoteScreenshotSymbols;
         if(symbolReader&&tiles.readPixelSymbols){
-         const symbolLine=gridRows.map((row,r)=>r===0?row:[row[0],...row.slice(1).map(()=> '')]);
+         symbolLine=gridRows.map((row,r)=>r===0?row:[row[0],...row.slice(1).map(()=> '')]);
          const end=performance.now()+20000;
          let count=0,examined=0;
          status.textContent='Checking reps, timing and separators against the original pixels…';
@@ -1124,6 +1125,7 @@
           examined++;
           try{
            const paths=tiles.readPixelSymbols(r,c);
+           symbolPaths.set(j+','+k,paths);
            const value=symbolReader.choose(proposal,physical,wide,paths,[cells[j][2],other?.[j]?.[2]]);
            if(value){symbolLine[j][k]=value;count++;}
           }catch(e){/* earlier readings remain available on abstention */}
@@ -1131,6 +1133,35 @@
          }
          if(!active())return;
          if(count)combined=format.combineDenseReadings(gridRows,cells,other,tiles.ink,focused,numeric,rawLine,digitLine,symbolLine);
+        }
+        // Independent sequence recognition sees the whole physical line
+        // rather than selecting characters under an OCR-shaped template.
+        const lineReader=window.LoadnoteScreenshotLines;
+        if(lineReader&&tiles.readPixelLine){
+         const lineReadings=gridRows.map((row,r)=>r===0?row:[row[0],...row.slice(1).map(()=> '')]);
+         const end=performance.now()+20000;
+         let count=0,examined=0;
+         status.textContent='Comparing complete numeric lines against the original pixels…';
+         for(const {r,c} of candidates){
+          if(!active())return;
+          if(examined>=160||performance.now()>=end)break;
+          const j=r+1,k=c+1,key=j+','+k,proposal=combined.rows[j][k];
+          const physical=[cells[j][k],other?.[j]?.[k],focused[j][k],rawLine[j][k]],wide=gridRows[j][k];
+          if(!lineReader.eligible(proposal,physical,wide))continue;
+          examined++;
+          try{
+           const views=tiles.readPixelLine(r,c)||[];
+           const kinds=views.map(p=>p[0]&&lineReader.candidateKind(proposal,physical,wide,p[0].text));
+           if(kinds.some(Boolean)){
+            const glyph=kinds.includes('pixel')?(symbolPaths.has(key)?symbolPaths.get(key):tiles.readPixelSymbols?.(r,c)):null;
+            const value=lineReader.chooseViews(proposal,physical,wide,views,glyph);
+            if(value){lineReadings[j][k]=value;count++;}
+           }
+          }catch(e){/* keep earlier reviewed proposal */}
+          if(examined%2===0)await new Promise(resolve=>setTimeout(resolve,0));
+         }
+         if(!active())return;
+         if(count)combined=format.combineDenseReadings(gridRows,cells,other,tiles.ink,focused,numeric,rawLine,digitLine,symbolLine,lineReadings);
         }
         gridRows=combined.rows;checkedCloseup=true;
         conflicts=combined.issues.map(issue=>{
