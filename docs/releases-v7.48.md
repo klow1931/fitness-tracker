@@ -1,4 +1,4 @@
-# Loadnote v7.48 — Independent pixel digit reader
+# Loadnote v7.48.0 — Independent pixel digit reader
 
 Version 7.48.0 · unsigned native build 40251.
 
