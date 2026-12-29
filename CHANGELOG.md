@@ -1,3 +1,7 @@
+# v7.44.0 — Sharper spreadsheet number reading
+
+See [7.44.0](docs/releases-v7.44.md) for behavior and validation.
+
 # v7.43.0 — Dense spreadsheet cell reading and review
 
 See [7.43.0](docs/releases-v7.43.md) for behavior and validation.
