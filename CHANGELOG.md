@@ -1,3 +1,7 @@
+# v7.49.0 — Notation-aware pixel reader
+
+See [7.49.0](docs/releases-v7.49.md) for behavior and validation.
+
 # v7.48.0 — Independent pixel digit reader
 
 See [7.48.0](docs/releases-v7.48.md) for behavior and validation.
