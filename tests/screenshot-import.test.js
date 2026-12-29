@@ -580,3 +580,66 @@ test('symbol proposals stay in the reviewed physical cell and preserve units, ef
  assert.deepEqual(out.issues.filter(i=>i.options.some(o=>o.label==='Pixel symbol read')).map(i=>i.column),[4]);
  assert.throws(()=>combineDenseReadings([h,a],[h,a],[h,b],ink,null,null,null,null,[h]),/match/);
 });
+
+test('complete-line reader decodes repeated glyphs and requires separate corroboration',()=>{
+ const L=require('../src/product/screenshot-line-reader');
+ const frame=(k)=>Array.from({length:20},(_,i)=>i===k?0:-30);
+ // CTC blank between repeated glyphs distinguishes 55 from 5.
+ assert.equal(L.decode([frame(6),frame(0),frame(6)])[0].text,'55');
+ assert.equal(L.decode([frame(6),frame(6)])[0].text,'5');
+ const p=(text,confidence=.99,margin=3)=>[{text,confidence,margin}];
+ const prior='88,88,88',views=[prior,prior,'58,85,55',''];
+ assert.equal(L.choose(prior,views,'',p('58,85,55'),[]),'58,85,55');
+ assert.equal(L.choose(prior,[prior,prior,'',''],'',p('58,85,55'),[]),null);
+ assert.equal(L.choose(prior,[prior,prior,'',''],'',p('58,85,55'),[{text:'58,85,55'}]),'58,85,55');
+ assert.equal(L.choose(prior,[prior,prior,'',''],'',p('58,85,55',.7),[{text:'58,85,55'}]),null);
+ assert.equal(L.chooseViews(prior,views,'',[p('58,85,55'),p('88,85,55')],[{text:'88,85,55'}]),null);
+ assert.equal(L.chooseViews(prior,views,'',[p('58,85,55'),p('58,85,55')],[]),'58,85,55');
+ for(const protectedValue of ['No','Skip','125 kg','50%','46x5@8','Machine setting 5']){
+  assert.equal(L.candidateKind(protectedValue,[prior,prior],'','58,85,55'),'');
+  assert.equal(L.candidateKind(prior,[prior,protectedValue,prior],'','58,85,55'),'');
+ }
+ assert.equal(L.candidateKind('123,456',['123,456','123,456'],'','12,3,456'),'');
+ assert.equal(L.candidateKind('123.5',['123.5','123.5'],'','123,5'),'');
+ assert.equal(L.candidateKind('46x5',['46x5','46x5'],'','465'),'');
+ assert.equal(L.candidateKind('',['','',''],'','55'),'');
+});
+
+test('complete-line proposals are scoped to exact physical cells and never accepted without review',()=>{
+ const {combineDenseReadings}=require('../src/product/screenshot-import');
+ const h=['Day','Lift','Rep Scheme','Starting Weight','Week 1','Week 2','Week 3','Week 4','Week 5','Week 6'];
+ const a=['1','Squat','3x5','','88,88,88','90%','125 kg','No','','46x5@8'];
+ const b=['1','Squat','3x5','','58,85,55','90%','125 kg','No','','46x5@9'];
+ const line=['1','','','','58,85,55','90','125','0','25','46x5'];
+ const ink=[[true,true,false,true,true,true,true,false,true]];
+ const out=combineDenseReadings([h,a],[h,a],[h,b],ink,null,null,null,null,null,[h,line]);
+ assert.deepEqual(out.rows[1],['1','Squat','3x5','','58,85,55','90%','125 kg','No','','46x5@8']);
+ const issue=out.issues.find(x=>x.column===4);
+ assert.ok(issue.options.some(o=>o.label==='Cell read'&&o.value===a[4]));
+ assert.ok(issue.options.some(o=>o.label==='Pixel line read'&&o.value===line[4]));
+ assert.deepEqual(out.issues.filter(i=>i.options.some(o=>o.label==='Pixel line read')).map(i=>i.column),[4]);
+ assert.throws(()=>combineDenseReadings([h,a],[h,a],[h,b],ink,null,null,null,null,null,[h]),/match/);
+});
+
+test('a possibly cropped repeated text note is flagged without guessing the missing word',()=>{
+ const {combineDenseReadings}=require('../src/product/screenshot-import');
+ const h=['Day','Lift','Rep Scheme','Starting Weight','Week 1','Week 2'];
+ const r=['1','Chin Up','3x6','','Green band, Green band, Green ba','Green band, Blue band, Green band'];
+ const out=combineDenseReadings([h,r],[h,r],[h,r],[[true,true,false,true,true]]);
+ assert.deepEqual(out.rows[1],r);
+ assert.deepEqual(out.issues.map(i=>i.column),[4]);
+ assert.match(out.issues[0].message,/may be cropped/);
+ assert.equal(out.issues[0].first,r[4]);
+});
+
+test('complete numeric-line models recover synthetic confused digits while preserving genuine 8s and decimals',()=>{
+ const L=require('../src/product/screenshot-line-reader'),G=require('../src/product/screenshot-symbol-reader'),samples=require('./fixtures/screenshot-line-synthetic.json');
+ for(const cell of samples){
+  const paths=L.readViews({...cell,gray:Uint8Array.from(cell.gray)}),glyph=G.recognize(cell);
+  assert.deepEqual(paths,L.readViews(cell));
+  assert.equal(L.chooseViews(cell.prior,cell.physical,'',paths,glyph),cell.text);
+  assert.equal(L.chooseViews(cell.text,[cell.text,cell.text,cell.prior,''],'',paths,glyph),null);
+  assert.equal(L.chooseViews(cell.prior,[cell.prior,'No',cell.prior,''],'',paths,glyph),null);
+  assert.deepEqual(L.readViews({...cell,ink:false}),[]);
+ }
+});
