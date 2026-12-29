@@ -463,3 +463,41 @@ test('per-set choices bind to one physical cell and require equal-length numeric
  assert.equal(numericReviewParts({...issue,options:[{value:'205, 195'}]}),null);
  assert.equal(numericReviewParts({column:4,first:'205, 185',options:[{value:'205, 185, 175'}]}),null);
 });
+
+test('raw-line OCR is limited to likely weight-only cells, preserving explicit notation and notes',()=>{
+ const {preferRawNumericLine}=require('../src/product/screenshot-import');
+ assert.equal(preferRawNumericLine(['303, 265','383, 265','']),true);
+ assert.equal(preferRawNumericLine(['303.5, 265','3O3.5, 265']),true);
+ for(const value of ['135 x 5','135 kg','135 @8','RPE 8',':45','No','Yes','Skip','Band assist','135%']){
+  assert.equal(preferRawNumericLine(['135',value]),false,value);
+ }
+ assert.equal(preferRawNumericLine(['','']),false);
+});
+
+test('strong raw weight line can improve only the first proposal while preserving all conflicting review choices',()=>{
+ const {combineDenseReadings}=require('../src/product/screenshot-import');
+ const head=['Day','Lift','Rep Scheme','Starting Weight','Week 1','Week 2','Week 3','Week 4','Week 5','Week 6'];
+ const row=['1','Squat','1x5','','383, 285','383, 285','383, 285','135x5 @8','No',''];
+ const raw=['1','','','','303, 285','303, 285','303','135','0','99'];
+ Object.defineProperty(raw,'cellConfidence',{value:[null,null,null,null,90,60,95,95,95,95]});
+ const result=combineDenseReadings([head,row],[head,row],[head,row],[[true,true,false,true,true,true,true,true,false]],null,null,[head,raw]);
+ assert.deepEqual(result.rows[1],['1','Squat','1x5','','303, 285','383, 285','383, 285','135x5 @8','No','']);
+ assert.deepEqual(result.issues.map(x=>x.column),[4,5,6]);
+ assert.ok(result.issues[0].options.some(o=>o.label==='Cell read'&&o.value==='383, 285'));
+ assert.ok(result.issues[0].options.some(o=>o.label==='Raw weight line'&&o.value==='303, 285'));
+ assert.equal(result.issues[1].first,'383, 285');
+ assert.equal(result.issues[2].first,'383, 285');
+ assert.throws(()=>combineDenseReadings([head,row],[head,row],[head,row],[[true,true,false,true,true,true,true,true,false]],null,null,[head]),/match/);
+});
+
+test('moderate raw weight confidence only changes the proposal with existing conflicting evidence',()=>{
+ const {combineDenseReadings}=require('../src/product/screenshot-import');
+ const head=['Day','Lift','Rep Scheme','Starting Weight','Week 1','Week 2'];
+ const first=['1','Squat','1x5','','383, 285','383, 285'],contrast=['1','Squat','1x5','','303, 285','383, 285'];
+ const raw=['1','','','','303, 285','303, 285'];
+ Object.defineProperty(raw,'cellConfidence',{value:[null,null,null,null,66,66]});
+ const result=combineDenseReadings([head,first],[head,first],[head,contrast],[[true,true,false,true,true]],null,null,[head,raw]);
+ assert.deepEqual(result.rows[1],['1','Squat','1x5','','303, 285','383, 285']);
+ assert.deepEqual(result.issues.map(x=>x.column),[4,5]);
+ assert.ok(result.issues[0].options.some(o=>o.value==='383, 285'));
+});

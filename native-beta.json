@@ -3,7 +3,7 @@
   "appId": "app.loadnote.mobile",
   "androidBetaAppId": "app.loadnote.mobile.beta",
   "androidBetaChannel": "debug-development",
-  "buildNumber": 40249,
+  "buildNumber": 40250,
   "services": "local-only",
   "storeReady": false
 }

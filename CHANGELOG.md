@@ -1,3 +1,7 @@
+# v7.47.0 — Sharper first-pass weight reading
+
+See [7.47.0](docs/releases-v7.47.md) for behavior and validation.
+
 # v7.46.0 — Numeric screenshot detail review
 
 See [7.46.0](docs/releases-v7.46.md) for behavior and validation.

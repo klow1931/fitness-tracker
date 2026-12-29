@@ -1041,7 +1041,48 @@
          finally{atlas.width=atlas.height=0;}
         }
         if(!active())return;
-        const combined=format.combineDenseReadings(gridRows,cells,other,tiles.ink,focused,numeric);
+        // Preserve the existing three readings and normal focused pass.
+        // A raw-line view skips page-layout heuristics on the same isolated
+        // original physical cell. It does not whitelist digits or infer a
+        // missing weight. Time and count caps keep the extra pass optional.
+        const rawLine=gridRows.map((row,r)=>{
+         if(!r)return row;
+         const values=[row[0],...row.slice(1).map(()=> '')];
+         Object.defineProperty(values,'cellConfidence',{value:row.map(()=>null)});
+         return values;
+        });
+        if(worker&&active()){
+         const candidatesRaw=candidates.filter(({r,c})=>format.preferRawNumericLine([cells[r+1][c+1],other?.[r+1]?.[c+1],focused[r+1][c+1]],gridRows[r+1][c+1]));
+         const priority=({r,c})=>{
+          const reads=[cells[r+1][c+1],other?.[r+1]?.[c+1],focused[r+1][c+1],gridRows[r+1][c+1]].filter(Boolean).map(v=>v.replace(/\s+/g,''));
+          return new Set(reads).size>1?0:1;
+         };
+         candidatesRaw.sort((a,b)=>priority(a)-priority(b));
+         const crop=document.createElement('canvas'),end=performance.now()+35000;
+         const within=async task=>{
+          let timeout;
+          try{return await Promise.race([task,new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('Raw weight line budget reached.')),Math.max(0,end-performance.now()));})]);}
+          finally{clearTimeout(timeout);}
+         };
+         try{
+          status.textContent='Rechecking weight-only lines…';
+          await within(worker.setParameters({tessedit_pageseg_mode:'13',tessedit_char_whitelist:''}));
+          for(const {r,c} of candidatesRaw.slice(0,120)){
+           if(!active()||performance.now()>=end)break;
+           if(!tiles.renderSingle(r,c,crop))continue;
+           const result=await within(worker.recognize(crop,{}, {blocks:true}));
+           if(!active())return;
+           const reading=String(result?.data?.text||'').trim().replace(/\s+/g,' ').slice(0,500);
+           const words=(result?.data?.blocks||[]).flatMap(b=>(b.paragraphs||[]).flatMap(p=>(p.lines||[]).flatMap(l=>l.words||[])));
+           const scores=words.map(w=>w.confidence).filter(Number.isFinite);
+           const confidence=scores.length?Math.min(...scores):result?.data?.confidence;
+           if(reading&&Number.isFinite(confidence)){rawLine[r+1][c+1]=reading;rawLine[r+1].cellConfidence[c+1]=confidence;}
+          }
+         }catch(e){if(active()&&worker){worker.terminate().catch(()=>{});worker=null;}}
+         finally{crop.width=crop.height=0;}
+        }
+        if(!active())return;
+        const combined=format.combineDenseReadings(gridRows,cells,other,tiles.ink,focused,numeric,rawLine);
         gridRows=combined.rows;checkedCloseup=true;
         conflicts=combined.issues.map(issue=>{
          const row=tiles.layout[issue.line-2],c=issue.column;

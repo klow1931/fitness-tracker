@@ -20,7 +20,9 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
-    timeout-minutes: 20
+    # The full 438-journey review can take nearly 20 minutes by itself.
+    # Keep time for the mandatory offline recovery and update checks.
+    timeout-minutes: 30
     env:
       # The PR source differs from the synthetic merge commit actually checked out.
       LOADNOTE_SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
