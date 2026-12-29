@@ -1,3 +1,7 @@
+# v7.45.0 — Recognize cropped and uneven spreadsheet layouts
+
+See [7.45.0](docs/releases-v7.45.md) for behavior and validation.
+
 # v7.44.0 — Sharper spreadsheet number reading
 
 See [7.44.0](docs/releases-v7.44.md) for behavior and validation.
