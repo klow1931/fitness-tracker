@@ -18,6 +18,7 @@ torch.set_num_threads(4)
 LABELS='0123456789,.:x+&@/-'
 H=16
 MAX_W=320
+HARD=os.environ.get("LN_LINE_HARD","0")=="1"
 font_paths=[]
 for pattern in [
  '/usr/share/fonts/truetype/artifacts/dm-mono/*Regular.ttf',
@@ -72,17 +73,18 @@ def synth():
  ImageDraw.Draw(high).text((10-box[0],10-box[1]),shown,font=f,fill=255)
  # Sample tiny rendered text with varied horizontal aspect, fractional phase,
  # antialiasing, blur, JPEG and faint adjacent-edge artifacts.
- glyph_h=float(R.uniform(5.8,14.0));scale=glyph_h/max(1,box[3]-box[1])
- zx=float(R.uniform(.86,1.15))
+ glyph_h=float(R.uniform(4.8,10.5) if HARD and R.random()<.70 else R.uniform(5.8,14.0));scale=glyph_h/max(1,box[3]-box[1])
+ zx=float(R.uniform(.78,1.25) if HARD else R.uniform(.86,1.15))
  w=max(2,int(round(high.width*scale*zx*8)));h=max(2,int(round(high.height*scale*8)))
  hi=high.resize((w,h),Image.Resampling.LANCZOS)
  canvas=Image.new('L',(w+24,h+24),0);canvas.paste(hi,(int(R.integers(4,13)),int(R.integers(4,13))))
- canvas=canvas.filter(ImageFilter.GaussianBlur(float(R.uniform(.1,3.0))))
+ if HARD and R.random()<.40:canvas=canvas.rotate(float(R.uniform(-1.5,1.5)),resample=Image.Resampling.BICUBIC)
+ canvas=canvas.filter(ImageFilter.GaussianBlur(float(R.uniform(.1,3.6) if HARD else R.uniform(.1,3.0))))
  small=canvas.resize((max(2,round(canvas.width/8)),max(2,round(canvas.height/8))),Image.Resampling.LANCZOS)
  a=np.asarray(small,dtype=float)/255
  a=np.clip(a*R.uniform(.6,1.2)+R.normal(0,R.uniform(.002,.035),a.shape),0,1)
  if R.random()<.6:
-  buf=io.BytesIO();Image.fromarray(np.uint8((1-a)*255)).save(buf,format='JPEG',quality=int(R.integers(27,92)));buf.seek(0)
+  buf=io.BytesIO();Image.fromarray(np.uint8((1-a)*255)).save(buf,format='JPEG',quality=int(R.integers(20,85) if HARD else R.integers(27,92)));buf.seek(0)
   a=(255-np.asarray(Image.open(buf),dtype=float))/255
  p=prep(a)
  if p is None or p.shape[1]//2<len(text)+sum(a==b for a,b in zip(text,text[1:])):return None
@@ -145,7 +147,8 @@ def export(model):
   layers.append(dict(input=l.in_channels,output=l.out_channels,kh=l.kernel_size[0],kw=l.kernel_size[1],sh=l.stride[0],sw=l.stride[1],ph=l.padding[0],pw=l.padding[1],weights=pack(l.weight.flatten()),bias=pack(l.bias)))
  header="/* Synthetic numeric-line classifier; see scripts/train-screenshot-lines.py. */\n(function(root,factory){if(typeof module==='object'&&module.exports)module.exports=factory();else root.LoadnoteScreenshotLineModel=factory();})(globalThis,function(){\n 'use strict';\n const decode=text=>{const symbols='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/',size=(text.length*3/4-(text.endsWith('==')?2:text.endsWith('=')?1:0))/2,out=new Float32Array(size);let acc=0,bits=0,low=-1,i=0;for(const ch of text){if(ch==='=')break;acc=(acc<<6)|symbols.indexOf(ch);bits+=6;if(bits>=8){bits-=8;const b=(acc>>bits)&255;if(low<0)low=b;else{let n=low|(b<<8);if(n>=32768)n-=65536;out[i++]=n/4096;low=-1;}}}return out;};\n const layers="
  body=json.dumps(layers,ensure_ascii=False,separators=(',',':'))
- Path('screenshot-line-model.js').write_text(header+body+";\n return layers.map(l=>({...l,weights:decode(l.weights),bias:decode(l.bias)}));\n});\n")
+ if HARD:header=header.replace('LoadnoteScreenshotLineModel','LoadnoteScreenshotRefinedLineModel')
+ Path('screenshot-refined-line-model.js' if HARD else 'screenshot-line-model.js').write_text(header+body+";\n return layers.map(l=>({...l,weights:decode(l.weights),bias:decode(l.bias)}));\n});\n")
 def main():
  count=int(os.environ.get('LN_LINE_SAMPLES','16000'));epochs=int(os.environ.get('LN_LINE_EPOCHS','12'))
  train=generate(count);valid=generate(1600)

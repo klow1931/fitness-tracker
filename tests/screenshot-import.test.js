@@ -643,3 +643,45 @@ test('complete numeric-line models recover synthetic confused digits while prese
   assert.deepEqual(L.readViews({...cell,ink:false}),[]);
  }
 });
+
+test('refined complete-line recognition requires separate model corroboration and abstains on disagreement',()=>{
+ const L=require('../src/product/screenshot-line-reader');
+ const prior='88,88,88',value='58,85,55',physical=[prior,prior,'',''];
+ const path=(text,confidence=.97,margin=1.4)=>[{text,confidence,margin}];
+ const agree=[path(value)];
+ assert.equal(L.chooseRefined(prior,physical,'',agree,agree,[]),value);
+ assert.equal(L.chooseRefined(prior,physical,'',agree,[],[]),null);
+ assert.equal(L.chooseRefined(prior,physical,'',agree,[path(prior)],[]),null);
+ assert.equal(L.chooseRefined(prior,physical,'',[path(value,.75,.3)],agree,[]),null);
+ assert.equal(L.chooseRefined(prior,[prior,'Skip',prior],'',agree,agree,[]),null);
+ assert.equal(L.chooseRefined('88.5',['88.5','88.5'],'', [path('885')],[path('885')],[]),null);
+ assert.equal(L.chooseRefined('', ['','',''],'',agree,agree,[]),null);
+ assert.deepEqual(L.readRefinedViews({ink:false}),[]);
+});
+
+test('refined proposals never replace an earlier complete-line proposal or fill blanks',()=>{
+ const {combineDenseReadings}=require('../src/product/screenshot-import');
+ const h=['Day','Lift','Rep Scheme','Starting Weight','Week 1','Week 2','Week 3','Week 4'];
+ const r=['1','Curl','3x5','','88,88,88','88,88,88','','No'];
+ const line=['1','','','','58,85,55','','',''];
+ const refined=['1','','','','55,55,55','58,85,55','58','58'];
+ const out=combineDenseReadings([h,r],[h,r],[h,r],[[true,true,false,true,true,false,true]],null,null,null,null,null,[h,line],[h,refined]);
+ assert.deepEqual(out.rows[1],['1','Curl','3x5','','58,85,55','58,85,55','','No']);
+ const review=out.issues.find(i=>i.column===5);
+ assert.ok(review.options.some(o=>o.label==='Refined line read'&&o.value==='58,85,55'));
+ assert.ok(review.options.some(o=>o.label==='Cell read'&&o.value===r[5]));
+ assert.deepEqual(out.issues.filter(i=>i.options.some(o=>o.label==='Refined line read')).map(i=>i.column),[5]);
+ assert.throws(()=>combineDenseReadings([h,r],[h,r],[h,r],[[true,true,false,true,true,false,true]],null,null,null,null,null,[h,line],[h]),/match/);
+});
+
+test('refined model reads independently generated compressed cells without replacing already correct values',()=>{
+ const L=require('../src/product/screenshot-line-reader'),G=require('../src/product/screenshot-symbol-reader');
+ for(const cell of require('./fixtures/screenshot-refined-line-synthetic.json')){
+  const base=L.readViews(cell),refined=L.readRefinedViews({...cell,gray:Uint8Array.from(cell.gray)}),glyph=G.recognize(cell);
+  assert.deepEqual(refined,L.readRefinedViews(cell));
+  assert.equal(L.chooseViews(cell.prior,cell.physical,'',base,glyph),null);
+  assert.equal(L.chooseRefined(cell.prior,cell.physical,'',base,refined,glyph),cell.text);
+  assert.equal(L.chooseRefined(cell.text,[cell.text,cell.text,cell.prior,cell.prior],'',base,refined,glyph),null);
+  assert.equal(L.chooseRefined(cell.prior,[cell.prior,'No',cell.prior],'',base,refined,glyph),null);
+ }
+});
