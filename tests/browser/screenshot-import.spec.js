@@ -225,7 +225,14 @@ test('shows conflicting OCR values and the original cell, then asks for only mis
   const rows=()=>[head,['1','Box Squat','1x5, 2x5','','303','','125 kg x 4','No'],['1','Chin Up','3x6','','No','','No','No'],
    ['2','Side Plank','3xMax','','No','','No','No'],['2','Bench Press','3x6','','No','','No','No']];
   // Geometry and crop are real; OCR outputs are injected to force a known digit conflict.
-  window.Tesseract={createWorker:async()=>({setParameters:async()=>{},recognize:async()=>({data:{blocks:[{}],text:'304'}}),terminate:async()=>{}})};
+  let workers=0;
+  window.Tesseract={createWorker:async()=>{
+   const ordinal=++workers;let mode='',reads=0;
+   return {setParameters:async params=>{if(params.tessedit_pageseg_mode)mode=params.tessedit_pageseg_mode;},recognize:async()=>{
+    if(ordinal===1&&mode==='7')return {data:{text:++reads===1?'302':'',confidence:95}};
+    return {data:{blocks:[{}],text:'304'}};
+   },terminate:async()=>{}};
+  }};
   format.readGrid=()=>{const grid=rows();Object.defineProperty(grid,'physicalLayout',{value:true});return grid;};
   format.readGridTiles=()=>{
    const detail=rows();detail[1][4]='383';return detail;
@@ -261,9 +268,10 @@ test('shows conflicting OCR values and the original cell, then asks for only mis
  await expect(dialog.getByRole('img',{name:/Original cell: Week 1.*Box Squat/})).toBeVisible();
  await expect(preview).toBeDisabled();
  await expect(dialog.getByRole('button',{name:'Cell read: 383'})).toBeVisible();
+ await expect(dialog.getByRole('button',{name:'Individual cell: 302'})).toBeVisible();
  await dialog.getByRole('button',{name:'Read this cell again',exact:true}).click();
  await expect(dialog.getByRole('button',{name:'Focused cell: 304'})).toBeVisible();
- await expect(dialog.getByLabel('Review spreadsheet grid')).toHaveValue(/383/);
+ await expect(dialog.getByLabel('Review spreadsheet grid')).toHaveValue(/302/);
  await expect(preview).toBeDisabled();
  await dialog.getByRole('button',{name:'Full image: 303'}).click();
  await dialog.getByLabel('Training week starts on').selectOption({label:'Sunday'});

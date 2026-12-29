@@ -205,32 +205,46 @@
  // Independently sampled cells are bound to the verified physical layout,
  // never to a fuzzy row name or OCR reading order. The wide pass only
  // validates headings and supplies additional plausible conflicting values.
- function combineDenseReadings(wide,primary,contrast,ink){
+ function combineDenseReadings(wide,primary,contrast,ink,focused){
   const sameShape=rows=>Array.isArray(rows)&&rows.length===wide.length&&rows.every((row,i)=>row.length===wide[0].length&&(i===0||row[0]===wide[i][0]));
-  if(!sameShape(primary)||contrast&&!sameShape(contrast)||ink.length!==wide.length-1||ink.some(row=>row.length!==wide[0].length-1))throw Error('The close-up rows do not match the verified grid. Review or crop the original.');
+  if(!sameShape(primary)||contrast&&!sameShape(contrast)||focused&&!sameShape(focused)||ink.length!==wide.length-1||ink.some(row=>row.length!==wide[0].length-1))throw Error('The close-up rows do not match the verified grid. Review or crop the original.');
   const key=value=>clean(value).toLowerCase().replace(/\s+/g,' ').replace(/\s*([,×:])\s*/g,'$1');
   const plausible=value=>clean(value).split(',').every(part=>/^(?:\d+(?:\.\d+)?(?:\s*(?:lb|lbs|kg))?(?:\s*[x×]\s*\d+(?:\s*@\s*\d+(?:\.\d+)?)?)?|:\d{1,3}|skip|no|yes)$/i.test(clean(part)));
   const rows=[wide[0]],issues=[];
   for(let r=1;r<wide.length;r++){
    const row=[wide[r][0]];
    for(let c=1;c<wide[0].length;c++){
-    const a=clean(primary[r][c]),b=clean(contrast?.[r]?.[c]),w=clean(wide[r][c]);
+    const a=clean(primary[r][c]),b=clean(contrast?.[r]?.[c]),w=clean(wide[r][c]),f=c>=4?clean(focused?.[r]?.[c]):'';
     const nonblank=ink[r-1][c-1];
     // Blank original cells are retained, not filled by a stray wide word.
     if(!nonblank){row.push('');continue;}
     // Prefer a well-formed numeric candidate to broken numeric punctuation
     // for the proposed grid only. All different readings still need review.
     const numericLike=value=>!!value&&/^[\d.,:×x@%\s]+$/i.test(value);
-    const proposal=c>=4&&numericLike(a)&&!plausible(a)&&plausible(b)&&b?b:a||b||w;
+    const previous=c>=4&&numericLike(a)&&!plausible(a)&&plausible(b)&&b?b:a||b||w;
+    // Prefer a full, confidently recognized single-line numeric reading as
+    // a proposal, not as an accepted result. Do not rewrite its punctuation,
+    // substitute inferred reps, or turn text-only notes into numbers.
+    const focusedScore=focused?.[r]?.cellConfidence?.[c];
+    const note=value=>/^(?:no|yes|skip)$/i.test(value)||((value.match(/[A-Za-z]{2,}/g)||[]).some(word=>!/^(?:lb|lbs|kg|rpe|no|yes|skip)$/i.test(word)));
+    const preservesNote=!previous||(!note(previous)&&!note(f))||key(previous)===key(f);
+    // Keep already-recognized explicit duration, reps, effort and unit
+    // markers if a new read appears to omit them. Both options stay visible.
+    const markers=value=>[/(?:^|[,\s]):\d/,/[x×]\s*\d/i,/@\s*\d/,/\blbs?\b/i,/\bkg\b/i,/\brpe\b/i].map(pattern=>pattern.test(value));
+    const previousMarkers=markers(previous),focusedMarkers=markers(f);
+    const preservesMarkers=previousMarkers.every((found,i)=>!found||focusedMarkers[i]);
+    const focusedValid=!!f&&preservesNote&&preservesMarkers&&plausible(f.replace(/,+$/,''))&&Number.isFinite(focusedScore)&&focusedScore>=70;
+    const proposal=focusedValid?f:previous||f;
     row.push(proposal);
     const mismatch=!!(a&&b&&key(a)!==key(b));
     const missing=!a||!b;
+    const focusedConflict=!!f&&[a,b].some(v=>v&&key(v)!==key(f));
     const wideConflict=c>=4&&w&&plausible(w)&&key(w)!==key(proposal);
     const scores=[primary[r].cellConfidence?.[c],contrast?.[r]?.cellConfidence?.[c]].filter(Number.isFinite);
     const lowConfidence=c>=4&&scores.length>0&&(Math.min(...scores)<45||scores.length===2&&scores.every(v=>v<75));
-    if(mismatch||missing||wideConflict||lowConfidence){
-     const options=[{label:'Cell read',value:a},...(contrast?[{label:'Contrast read',value:b}]:[]),...(w&&![a,b].some(v=>key(v)===key(w))?[{label:'Full image',value:w}]:[])];
-     issues.push({line:r+1,column:c,first:proposal,options,message:wide[0][c]+' · Day '+wide[r][0]+' · '+(primary[r][1]||wide[r][1]||'exercise row '+r)+' (grid line '+(r+1)+'): '+(missing?'a cell reading is missing; check the original.':mismatch||wideConflict?'screenshot readings differ.':'low OCR confidence; check the original.')});
+    if(mismatch||missing||wideConflict||lowConfidence||focusedConflict){
+     const options=[{label:'Cell read',value:a},...(contrast?[{label:'Contrast read',value:b}]:[]),...(w&&![a,b].some(v=>key(v)===key(w))?[{label:'Full image',value:w}]:[]),...(f&&![a,b,w].some(v=>key(v)===key(f))?[{label:'Individual cell',value:f}]:[])];
+     issues.push({line:r+1,column:c,first:proposal,options,message:wide[0][c]+' · Day '+wide[r][0]+' · '+(primary[r][1]||wide[r][1]||'exercise row '+r)+' (grid line '+(r+1)+'): '+(missing?'a cell reading is missing; check the original.':mismatch||wideConflict||focusedConflict?'screenshot readings differ.':'low OCR confidence; check the original.')});
     }
    }
    rows.push(row);

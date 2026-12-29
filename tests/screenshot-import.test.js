@@ -385,3 +385,33 @@ test('even matching enlarged numeric readings with low confidence pause for conf
  assert.deepEqual(r.issues.map(x=>[x.line,x.column]),[[2,4]]);
  assert.match(r.issues[0].message,/low OCR confidence/);
 });
+
+test('individual numeric reads are proposals, not accepted corrections, and keep notes and blank cells',()=>{
+ const {combineDenseReadings}=require('../src/product/screenshot-import');
+ const head=['Day','Lift','Rep Scheme','Starting Weight','Week 1','Week 2','Week 3','Week 4','Week 5'];
+ const wide=[head,['1','Squat','1x5','','383','No','', 'Band assist','135x5 @8']];
+ const primary=[head,['1','Squat','1x5','','383','No','','Band assist','135x5 @8']];
+ const contrast=[head,['1','Squat','1x5','','383','No','','Band assist','135x5 @8']];
+ const line=['1','','','','303','0','123','80','135x5 @9'];
+ Object.defineProperty(line,'cellConfidence',{value:[null,null,null,null,95,96,98,99,60]});
+ const focused=[head,line],ink=[[true,true,false,true,true,false,true,true]];
+ const result=combineDenseReadings(wide,primary,contrast,ink,focused);
+ assert.deepEqual(result.rows[1],['1','Squat','1x5','','303','No','','Band assist','135x5 @8']);
+ assert.deepEqual(result.issues.map(x=>x.column),[4,5,7,8]);
+ assert.ok(result.issues[0].options.some(o=>o.label==='Individual cell'&&o.value==='303'));
+ assert.ok(result.issues[0].options.some(o=>o.value==='383'));
+ assert.ok(result.issues[3].options.some(o=>o.value==='135x5 @9'));
+ assert.equal(combineDenseReadings(wide,primary,contrast,ink).issues.length,0);
+ assert.throws(()=>combineDenseReadings(wide,primary,contrast,ink,[head]),/match/);
+});
+
+test('a focused number cannot silently remove an explicit duration, unit, rep or effort marker',()=>{
+ const {combineDenseReadings}=require('../src/product/screenshot-import');
+ const head=['Day','Lift','Rep Scheme','Starting Weight','Week 1','Week 2','Week 3','Week 4'];
+ const row=['1','Squat','1x5','',':30','135 kg','135x5','135x5 @8'];
+ const focus=['1','','','','130','135','135','135x5'];
+ Object.defineProperty(focus,'cellConfidence',{value:[null,null,null,null,95,95,95,95]});
+ const result=combineDenseReadings([head,row],[head,row],[head,row],[[true,true,false,true,true,true,true]],[head,focus]);
+ assert.deepEqual(result.rows[1],row);
+ assert.deepEqual(result.issues.map(x=>x.column),[4,5,6,7]);
+});

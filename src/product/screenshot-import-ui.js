@@ -145,8 +145,24 @@
    });
    cell.width=cell.height=0;
   }
+  // One physical cell at a time with generous margins: the single-line
+  // reader can retain tiny punctuation and context lost by the sparse atlas.
+  function renderSingle(r,c,target){
+   const sample=kept[r]?.cells[c];if(!sample?.ink)return false;
+   const zoom=Math.min(7,1650/sample.w),pad=24;
+   target.width=Math.ceil(sample.w*zoom)+2*pad;target.height=Math.ceil(sample.h*zoom)+2*pad;
+   const out=target.getContext('2d');out.fillStyle='white';out.fillRect(0,0,target.width,target.height);
+   const original=document.createElement('canvas');original.width=sample.w;original.height=sample.h;
+   const ctx=original.getContext('2d'),pixels=ctx.createImageData(sample.w,sample.h);
+   for(let k=0;k<sample.gray.length;k++){
+    const i=k*4,light=sample.gray[k];pixels.data[i]=pixels.data[i+1]=pixels.data[i+2]=light;pixels.data[i+3]=255;
+   }
+   ctx.putImageData(pixels,0,0);out.imageSmoothingEnabled=true;out.imageSmoothingQuality='high';
+   out.drawImage(original,pad,pad,sample.w*zoom,sample.h*zoom);original.width=original.height=0;
+   return true;
+  }
   render(false);
-  return {canvas,render,dayNumbers:kept.map(r=>r.row.day),positions,columns:cols,layout:kept.map(r=>r.row),ink:kept.map(r=>r.cells.map(c=>c.ink)),edges,width:Math.round(bitmap.width*scale),height:Math.round(bitmap.height*scale),dense:true};
+  return {canvas,render,renderSingle,dayNumbers:kept.map(r=>r.row.day),positions,columns:cols,layout:kept.map(r=>r.row),ink:kept.map(r=>r.cells.map(c=>c.ink)),edges,width:Math.round(bitmap.width*scale),height:Math.round(bitmap.height*scale),dense:true};
  }
  // Suppress worksheet ruling and tinted cell backgrounds so the OCR can
  // detect words independently. Keep the untouched image for human review.
@@ -769,7 +785,54 @@
         const alternative=await worker.recognize(tiles.canvas,{}, {blocks:true}).catch(()=>null);
         if(!active())return;
         const other=alternative?.data?.blocks?.length?format.readGridTiles(alternative.data.blocks,tiles,gridRows[0]):null;
-        const combined=format.combineDenseReadings(gridRows,cells,other,tiles.ink);
+        // The wide and two cell atlas reads are already available. Give
+        // the independent single-line reader its own bounded time budget;
+        // a slow phone can still use the earlier safe, reviewed result.
+        clearTimeout(timer);
+        const focused=gridRows.map((row,r)=>{
+         if(r===0)return row;
+         const values=[row[0],...row.slice(1).map(()=> '')];
+         Object.defineProperty(values,'cellConfidence',{value:row.map(()=>null)});
+         return values;
+        });
+        const crop=document.createElement('canvas');
+        const candidates=tiles.ink.flatMap((row,r)=>row.map((ink,c)=>({r,c,ink}))).filter(({ink,c})=>ink&&c>=3);
+        if(candidates.length>180){
+         const priority=({r,c})=>{
+          const a=cells[r+1][c+1],b=other?.[r+1]?.[c+1];
+          return !a||!b||a!==b||(cells[r+1].cellConfidence?.[c+1]??0)<75?0:1;
+         };
+         candidates.sort((a,b)=>priority(a)-priority(b));
+        }
+        const limit=Math.min(candidates.length,180),deadline=performance.now()+60000;
+        const bounded=async task=>{
+         let timeout;
+         try{return await Promise.race([task,new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('Individual cell reading budget reached.')),Math.max(0,deadline-performance.now()));})]);}
+         finally{clearTimeout(timeout);}
+        };
+        let readCount=0;
+        try{
+         status.textContent='Checking numbers in individual spreadsheet cells…';
+         await bounded(worker.setParameters({tessedit_pageseg_mode:'7'}));
+         for(const {r,c} of candidates.slice(0,limit)){
+          if(!active()||performance.now()>=deadline)break;
+          if(!tiles.renderSingle(r,c,crop))continue;
+          const result=await bounded(worker.recognize(crop));
+          if(!active())return;
+          const value=String(result?.data?.text||'').trim().replace(/\s+/g,' ').slice(0,500);
+          // Do not manufacture a reading or infer lost punctuation.
+          if(value&&Number.isFinite(result?.data?.confidence)){
+           focused[r+1][c+1]=value;focused[r+1].cellConfidence[c+1]=result.data.confidence;
+          }
+          readCount++;
+          if(readCount%8===0)status.textContent='Checking individual cells ('+readCount+' of '+limit+')…';
+         }
+        }catch(e){
+         // Keep every earlier reading, but release a stalled worker.
+         if(active()&&worker){worker.terminate().catch(()=>{});worker=null;}
+        }finally{crop.width=crop.height=0;}
+        if(!active())return;
+        const combined=format.combineDenseReadings(gridRows,cells,other,tiles.ink,focused);
         gridRows=combined.rows;checkedCloseup=true;
         conflicts=combined.issues.map(issue=>{
          const row=tiles.layout[issue.line-2],c=issue.column;
