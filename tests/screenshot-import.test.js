@@ -539,3 +539,44 @@ test('pixel digit proposal is scoped to one weight cell and always requires revi
  assert.deepEqual(result.issues.filter(x=>x.options.some(o=>o.label==='Pixel digit read')).map(x=>x.column),[4]);
  assert.throws(()=>combineDenseReadings([head,wide],[head,row],[head,contrast],[[true,true,false,true,true,true,false,true,true]],null,null,null,[head]),/match/);
 });
+
+test('symbol pixel reader recognizes synthetic rep, plus, comma and duration glyphs with physical corroboration',()=>{
+ const S=require('../src/product/screenshot-symbol-reader'),samples=require('./fixtures/screenshot-symbol-synthetic.json');
+ for(const cell of samples){
+  const paths=S.recognize(cell);
+  assert.equal(paths[0].text,cell.text);
+  assert.equal(S.choose(cell.prior,cell.physical,'',paths,cell.scheme),cell.text);
+  assert.equal(S.choose(cell.text,[cell.text,cell.text,cell.prior,''],'',paths,cell.scheme),null);
+  assert.equal(S.choose(cell.prior,[cell.physical[0],cell.physical[1],'No',''],'',paths,cell.scheme),null);
+  assert.equal(S.choose(cell.prior,[cell.physical[0],cell.physical[1],'80 kg',''],'',paths,cell.scheme),null);
+  assert.equal(S.choose(cell.prior,cell.physical,'',paths.map(p=>({...p,min:.4})),cell.scheme),null);
+  if(cell.scheme.length)assert.equal(S.choose(cell.prior,cell.physical,'',paths,[]),null);
+  assert.equal(S.recognize({...cell,ink:false}),null);
+ }
+ assert.equal(S.candidateKind('6872',['68 72','68 72','68,72',''],'','68,72'),'separator');
+ assert.equal(S.candidateKind('6872',['6872','6872','',''],'','68,72'),'');
+ assert.equal(S.candidateKind('68.72',['68.72','68.72','',''],'','68,72'),'');
+ assert.equal(S.candidateKind('46x5@8',['46x5@8','46x5@9','46x5',''],'','46x5'),'');
+ assert.equal(S.candidateKind('46x5,68x6',['46x5,68x6','46x5,69x6','',''],'','46x5.68x6'),'');
+ assert.equal(S.candidateKind('60+15',['60+15','6015','',''],'','6015'),'');
+ assert.equal(S.candidateKind('6872',['68 72','68 72','68x72',''],'','68,72'),'');
+ assert.equal(S.candidateKind('90%',['90%','90','90',''],'','90'),'');
+ assert.equal(S.candidateKind('',['','','',''],'','60,15'),'');
+});
+
+test('symbol proposals stay in the reviewed physical cell and preserve units, effort, blanks and notes',()=>{
+ const {combineDenseReadings}=require('../src/product/screenshot-import');
+ const h=['Day','Lift','Rep Scheme','Starting Weight','Week 1','Week 2','Week 3','Week 4','Week 5','Week 6'];
+ const a=['1','Side Plank','3x:Max','','829,818,856','45 kg','46x5@8','No','','68,72'];
+ const b=['1','Side Plank','3x:Max','','29,18,56','45 kg','46x5@9','No','','68,72'];
+ const symbol=['1','','','',':29,:18,:56','45','46x5','0','25','6872'];
+ const ink=[[true,true,false,true,true,true,true,false,true]];
+ const out=combineDenseReadings([h,a],[h,a],[h,b],ink,null,null,null,null,[h,symbol]);
+ assert.deepEqual(out.rows[1],['1','Side Plank','3x:Max','',':29,:18,:56','45 kg','46x5@8','No','','68,72']);
+ const issue=out.issues.find(x=>x.column===4);
+ assert.equal(issue.first,':29,:18,:56');
+ assert.ok(issue.options.some(o=>o.label==='Cell read'&&o.value===a[4]));
+ assert.ok(issue.options.some(o=>o.label==='Pixel symbol read'&&o.value===symbol[4]));
+ assert.deepEqual(out.issues.filter(i=>i.options.some(o=>o.label==='Pixel symbol read')).map(i=>i.column),[4]);
+ assert.throws(()=>combineDenseReadings([h,a],[h,a],[h,b],ink,null,null,null,null,[h]),/match/);
+});
