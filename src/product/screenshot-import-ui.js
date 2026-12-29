@@ -40,18 +40,56 @@
   for(let y=h-1;y>Math.round(days.at(-1).end/scale);y--){
    if(border(left,y)&&border(right,y)&&y>1&&border(left,y-1)&&border(right,y-1)){bottom=(y+1)*scale;break;}
   }
-  if(!bottom||bottom-days.at(-1).start<best.pitch*1.65)return null;
+  // A screenshot may end partway through a row, or its last section may
+  // not have dark vertical borders on both sides. Only recover complete
+  // rows ending at repeated, visible horizontal rules. Never treat the
+  // image edge itself as the bottom of a set of cells.
+  let trailingCrop=false,visibleCount=0,visibleEdges=[];
+  if(!bottom||bottom-days.at(-1).start<best.pitch*1.65||geometry.recoveredOuter){
+   const base=days.at(-1).start/scale,p=best.pitch/scale;
+   const a=Math.max(0,left+3),b=Math.min(w,right-3),width=b-a;
+   const boundary=y=>{
+    if(y<0||y>=h)return false;
+    let total=0,black=0,covered=0;
+    for(let j=0;j<6;j++){
+     const lo=a+Math.floor(j*width/6),hi=a+Math.floor((j+1)*width/6);let medium=0;
+     for(let x=lo;x<hi;x++){
+      const i=(y*w+x)*4,v=data[i]*.3+data[i+1]*.6+data[i+2]*.1;
+      if(v<165)medium++;if(v<110)black++;
+     }
+     total+=medium;if(medium>(hi-lo)*.10)covered++;
+    }
+    return covered>=5&&(black>width*.60||total>width*.16&&black<total*.23);
+   };
+   for(let k=1;k<=20;k++){
+    const expected=base+k*p;
+    if(expected>h-1)break;
+    let found=-1;
+    for(let d=0;d<=2&&found<0;d++)for(const y of new Set([Math.round(expected)+d,Math.round(expected)-d]))if(boundary(y)){found=y;break;}
+    if(found<0)break;
+    visibleCount=k;visibleEdges[k]=(found+1)*scale;
+   }
+   // A continuing table touches the image bottom: evidence on either
+   // outside edge, and a row-sized remainder, not unrelated blank space.
+   const remaining=h-(visibleEdges[visibleCount]||0)/scale;
+   let continuing=0;
+   for(let y=h-4;y<h;y++)if(y>=0&&(border(left,y)||border(right,y)))continuing++;
+   if(visibleCount>=2&&remaining>=0&&remaining<p+3&&continuing>=3){
+    bottom=visibleEdges[visibleCount];trailingCrop=true;
+   }else if(!bottom||bottom-days.at(-1).start<best.pitch*1.65)return null;
+  }
   const layout=[];
   for(let j=0;j<days.length;j++){
    const base=days[j].start,complete=j<gaps.length;
    const p=complete?gaps[j]/best.counts[j]:best.pitch;
-   const count=complete?best.counts[j]:Math.round((bottom-base)/p);
-   if(count<2||count>20||!complete&&Math.abs(bottom-base-count*p)>p*.47)return null;
+   const count=complete?best.counts[j]:trailingCrop?visibleCount:Math.round((bottom-base)/p);
+   if(count<2||count>20||!complete&&!trailingCrop&&Math.abs(bottom-base-count*p)>p*.47)return null;
    for(let k=j===0?2:1;k<count;k++){
-    const top=base+k*p,bottom=Math.min(complete?days[j+1].start:base+count*p,base+(k+1)*p);
+    const top=!complete&&trailingCrop?visibleEdges[k]:base+k*p,bottom=!complete&&trailingCrop?visibleEdges[k+1]:Math.min(complete?days[j+1].start:base+count*p,base+(k+1)*p);
     layout.push({day:j+1,top,bottom});
    }
   }
+  if(trailingCrop)Object.defineProperty(layout,'trailingCrop',{value:true});
   return layout.length>=days.length&&layout.length<=55?layout:null;
  }
  function denseCells(bitmap,geometry,scale){
@@ -87,6 +125,18 @@
     const i=((y0+y)*source.width+x0+x)*4;
     const light=Math.round(source.data[i]*.3+source.data[i+1]*.6+source.data[i+2]*.1);
     gray[y*w+x]=rules.has(y0+y)?255:light;
+   }
+   // Tiny compression remnants of a dotted horizontal rule can survive
+   // the full-width detector in empty future-week cells. Remove only a
+   // single faint edge row with repeated spaced dots and no interior ink;
+   // a small real glyph or punctuation remains a reviewable cell.
+   const markedRows=[];
+   for(let y=0;y<h;y++)if(gray.subarray(y*w,(y+1)*w).some(v=>v<165))markedRows.push(y);
+   if(markedRows.length===1&&(markedRows[0]===0||markedRows[0]===h-1)){
+    const y=markedRows[0],marks=[];
+    for(let x=0;x<w;x++)if(gray[y*w+x]<165)marks.push(x);
+    const spaced=marks.slice(1).filter((x,i)=>x-marks[i]>=4&&x-marks[i]<=12).length;
+    if(marks.length>=4&&spaced>=2&&marks.at(-1)-marks[0]>=20&&marks.every(x=>gray[y*w+x]>=110))gray.fill(255,y*w,(y+1)*w);
    }
    for(let y=0;y<h;y++){
     let darkCount=0;for(let x=0;x<w;x++)if(gray[y*w+x]<145)darkCount++;
@@ -162,7 +212,7 @@
    return true;
   }
   render(false);
-  return {canvas,render,renderSingle,dayNumbers:kept.map(r=>r.row.day),positions,columns:cols,layout:kept.map(r=>r.row),ink:kept.map(r=>r.cells.map(c=>c.ink)),edges,width:Math.round(bitmap.width*scale),height:Math.round(bitmap.height*scale),dense:true};
+  return {canvas,render,renderSingle,dayNumbers:kept.map(r=>r.row.day),positions,columns:cols,layout:kept.map(r=>r.row),ink:kept.map(r=>r.cells.map(c=>c.ink)),edges,width:Math.round(bitmap.width*scale),height:Math.round(bitmap.height*scale),dense:true,trailingCrop:!!layout.trailingCrop};
  }
  // Suppress worksheet ruling and tinted cell backgrounds so the OCR can
  // detect words independently. Keep the untouched image for human review.
@@ -203,9 +253,21 @@
     if(borders.length&&x-borders.at(-1).end<4)borders.at(-1).end=x;
     else borders.push({start:x,end:x});
    }
-   const edges=borders.map(b=>(b.start+b.end)/2);
-   if(edges.length>=6&&edges.length<=16&&Math.abs(edges[0]-first.left)<12&&Math.abs(edges.at(-1)-first.right)<12&&edges.slice(1).every((x,i)=>x-edges[i]>w*.045)&&dayBands.every(b=>Math.abs(b.left-first.left)<12&&Math.abs(b.right-first.right)<12)){
-    geometry={edges,days:dayBands,headerEnd:bottom+2};
+   const edges=borders.map(b=>(b.start+b.end)/2),bandWidth=first.right-first.left;
+   const stable=dayBands.every(b=>Math.abs(b.left-first.left)<12&&Math.abs(b.right-first.right)<12);
+   const leftMatch=Math.abs(edges[0]-first.left)<12,rightMatch=Math.abs(edges.at(-1)-first.right)<12;
+   let recoveredOuter=false;
+   // The vertical border may be faint or absent in the header even though
+   // all repeated visible Day bands end at the same physical table edge.
+   // Recover only one outside edge, never an interior column, and still
+   // require independently read numbered Week headings before using it.
+   if(stable&&dayBands.length>=3&&edges.length>=6&&leftMatch!==rightMatch){
+    const median=values=>values.sort((a,b)=>a-b)[Math.floor(values.length/2)];
+    if(!leftMatch&&edges[0]>first.left+bandWidth*.04){edges.unshift(median(dayBands.map(b=>b.left))-1.5);recoveredOuter=true;}
+    else if(!rightMatch&&edges.at(-1)<first.right-bandWidth*.04){edges.push(median(dayBands.map(b=>b.right))+1.5);recoveredOuter=true;}
+   }
+   if(edges.length>=6&&edges.length<=16&&Math.abs(edges[0]-first.left)<12&&Math.abs(edges.at(-1)-first.right)<12&&edges.slice(1).every((x,i)=>x-edges[i]>Math.max(18*scale,bandWidth*.035))&&stable){
+    geometry={edges,days:dayBands,headerEnd:bottom+2,recoveredOuter};
    }
   }
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){
@@ -215,10 +277,44 @@
   if(geometry){
    // Recover physical cell bounds on dense, consistently ruled sheets.
    tiles=denseCells(bitmap,geometry,scale);
-   if(tiles)geometry.layout=tiles.layout;
+   if(tiles){geometry.layout=tiles.layout;geometry.trailingCrop=tiles.trailingCrop;}
 
   }
   ctx.putImageData(pixels,0,0);return {canvas,geometry,tiles};
+ }
+ // Re-read Day headings in their independently detected band positions.
+ // The compact label crops preserve the original characters and do not
+ // assume a section number from color alone.
+ async function readBandLabels(worker,canvas,geometry,active){
+  const labels=[],crop=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
+  try{
+   await worker.setParameters({tessedit_pageseg_mode:'7'});
+   for(const day of geometry.days){
+    if(!active())break;
+    const x=Math.max(0,Math.ceil(geometry.edges[0]+4)),right=Math.min(canvas.width,Math.floor(geometry.edges.at(-1)-4));
+    const y=Math.max(0,day.start+1),bottom=Math.min(canvas.height,day.end-1),w=right-x,h=bottom-y;
+    if(w<=0||h<=1){labels.push(null);continue;}
+    const {data}=ctx.getImageData(x,y,w,h);let l=w,r=0,t=h,b=0,ink=0;
+    for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+     if(data[(j*w+i)*4]>=145)continue;
+     l=Math.min(l,i);r=Math.max(r,i);t=Math.min(t,j);b=Math.max(b,j);ink++;
+    }
+    // Do not choose an arbitrary text cluster in a noisy/wide strip.
+    if(ink<5||r-l>w*.45||b-t<2){labels.push(null);continue;}
+    const sw=r-l+1,sh=b-t+1,zoom=Math.min(5,1400/sw),pad=20;
+    crop.width=Math.ceil(sw*zoom)+2*pad;crop.height=Math.ceil(sh*zoom)+2*pad;
+    const out=crop.getContext('2d');out.fillStyle='white';out.fillRect(0,0,crop.width,crop.height);
+    out.imageSmoothingEnabled=true;out.imageSmoothingQuality='high';
+    out.drawImage(canvas,x+l,y+t,sw,sh,pad,pad,sw*zoom,sh*zoom);
+    const result=await worker.recognize(crop).catch(()=>null);
+    const m=String(result?.data?.text||'').trim().match(/^day\s*#?\s*([1-7])\s*[:.]?$/i);
+    labels.push(m?Number(m[1]):null);
+   }
+  }finally{
+   crop.width=crop.height=0;
+   if(active())await worker.setParameters({tessedit_pageseg_mode:'11'});
+  }
+  return labels;
  }
  function add(target,defaultMode,receive,{initialWeekday,receiveCompleted}={}){
   const launcher=document.createElement('button');
@@ -768,8 +864,14 @@
       :await worker.recognize(decoded);
      if(!active())return;
      if(isGrid){
+      if(preparedGrid.geometry?.recoveredOuter||preparedGrid.geometry?.trailingCrop){
+       status.textContent='Checking the numbered Day headings…';
+       preparedGrid.geometry.verifiedBandLabels=await readBandLabels(worker,preparedGrid.canvas,preparedGrid.geometry,active);
+       if(!active())return;
+      }
       let gridRows=format.readGrid(data.blocks,preparedGrid.geometry);
       const tiles=preparedGrid.tiles;
+      const croppedBottom=!!(gridRows.physicalLayout&&tiles?.trailingCrop),dayLayoutReview=!!gridRows.dayLayoutReview;
       let checkedCloseup=false;
       // For dense ruled sheets the rows were independently recovered from
       // the colored bands and outer border; read the original physical cells
@@ -842,6 +944,7 @@
         });
        }
       }
+      if((preparedGrid.geometry?.recoveredOuter||preparedGrid.geometry?.trailingCrop)&&!gridRows.leadingDayCount&&!checkedCloseup)throw Error('The table edges were detected, but its individual cells could not be checked. Retake or paste the source grid.');
       photoNames=new Map();
       originalNames=new Set(gridRows.slice(1).map(row=>String(row[1]||'').trim()));
       const sx=preview.width/preparedGrid.canvas.width,sy=preview.height/preparedGrid.canvas.height;
@@ -856,8 +959,12 @@
       if(gridRows.leadingDayCount){
        recovery.querySelector('span').textContent='The Day 1 heading is missing. I confirm the '+gridRows.leadingDayCount+' exercise rows before Day 2 belong to Day 1.';
        recovery.hidden=false;
+      }else if(croppedBottom||dayLayoutReview){
+       recovery.querySelector('span').textContent=(dayLayoutReview?'Some Day headings could not be read clearly. I confirm the numbered Day sections match the original. ':'')+(croppedBottom?'The bottom of this screenshot is cut off. I confirm only the fully visible rows should be included; I will import missing rows separately.':'');
+       recovery.hidden=false;
       }
       status.textContent=(choice==='auto'?'Grid ready. Spreadsheet layout detected. ':'Grid ready. ')+
+       (croppedBottom?'The bottom edge is cropped. Review only the complete rows, or retake the screenshot. ':'')+
        (checkedCloseup?('Enlarged cells read in '+(gridRows.length-1)+' physical exercise rows. '+conflicts.length+' cells need confirmation. Compare all values with the original, then preview the spreadsheet.'):
         'Full-image read only. The close-up could not be checked. Compare weights and reps with the original before previewing.');
       return;

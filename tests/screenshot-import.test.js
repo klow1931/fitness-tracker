@@ -415,3 +415,25 @@ test('a focused number cannot silently remove an explicit duration, unit, rep or
  assert.deepEqual(result.rows[1],row);
  assert.deepEqual(result.issues.map(x=>x.column),[4,5,6,7]);
 });
+
+test('recovered table edges require independently numbered Weeks and first plus another Day',()=>{
+ const {readGrid}=require('../src/product/screenshot-import');
+ const geometry={edges:[0,100,200,300,400,500],days:[{start:0,end:15},{start:60,end:75},{start:100,end:115}],headerEnd:34,
+  layout:[{day:1,top:36,bottom:60},{day:2,top:76,bottom:100},{day:3,top:116,bottom:140}],recoveredOuter:true,trailingCrop:true};
+ const word=(text,x,y)=>({text,bbox:{x0:x-10,x1:x+10,y0:y-3,y1:y+3}});
+ const header=[word('Lifts',50,24),word('Rep Scheme',150,24),word('Starting Weight',250,24),word('Week 1',350,24),word('Week 2',450,24)];
+ const exercise=(name,y)=>[word(name,50,y),word('1x5',150,y),word('135',350,y)];
+ const source=[word('Day 1',250,7),...header,...exercise('Squat',45),word('Day 2',250,67),...exercise('Bench',85),...exercise('Row',127)];
+ const blocks=words=>[{paragraphs:[{lines:[{words}]}]}];
+ const r=readGrid(blocks(source),geometry);
+ assert.equal(r.physicalLayout,true);assert.equal(r.dayLayoutReview,true);assert.deepEqual(r.slice(1).map(row=>row[0]),['1','2','3']);
+ assert.throws(()=>readGrid(blocks(source.filter(w=>w.text!=='Day 1')),geometry),/first Day/);
+ const isolated={...geometry,verifiedBandLabels:[1,2,3]};
+ const restored=readGrid(blocks(source.filter(w=>w.text!=='Day 1')),isolated);
+ assert.equal(restored.physicalLayout,true);assert.equal(restored.dayLayoutReview,undefined);
+ assert.throws(()=>readGrid(blocks(source),{...geometry,verifiedBandLabels:[2,2,3]}),/disagrees/);
+ assert.throws(()=>readGrid(blocks(source),{...geometry,layout:undefined}),/complete physical rows/);
+
+ assert.throws(()=>readGrid(blocks(source.map(w=>w.text==='Day 1'?{...w,text:'Day 2'}:w)),geometry),/disagrees|could not be verified/);
+ assert.throws(()=>readGrid(blocks(source.filter(w=>w.text!=='Week 2')),geometry),/Week or Day labels could not be verified/);
+});

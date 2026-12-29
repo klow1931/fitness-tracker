@@ -99,13 +99,23 @@
    }
    if(labels.length>=2&&labels.every(Boolean)){
     const found=[];
-    // Verify any readable Day labels before using physical row boundaries.
-    for(const line of lines.filter(l=>l.y>headerEnd)){
+    // Independently check visible Day labels, including the first band
+    // when we recovered an outside edge or excluded a clipped final row.
+    const layoutRecovery=!!(geometry.recoveredOuter||geometry.trailingCrop),verifiedDays=new Set();
+    if(layoutRecovery)for(const [index,label] of (geometry.verifiedBandLabels||[]).entries()){
+     if(label!=null&&label!==index+1)throw Error('A Day label disagrees with its colored row. Review the source grid manually.');
+     if(label!=null)verifiedDays.add(index);
+    }
+    for(const line of lines.filter(l=>layoutRecovery||l.y>headerEnd)){
      const index=days.findLastIndex(b=>line.y>=b.start);
      if(index<0||line.y>days[index].end+1)continue;
-     const declared=lineWords(line).match(/\bday\s*([1-7])\b/i);
+     const inTable=layoutRecovery?line.words.filter(w=>w.x>=edges[0]&&w.x<edges.at(-1)):line.words;
+     const declared=lineWords({words:inTable}).match(/\bday\s*#?\s*([1-7])\b/i);
      if(declared&&Number(declared[1])!==index+1)throw Error('A Day label disagrees with its colored row. Review the source grid manually.');
+     if(declared)verifiedDays.add(index);
     }
+    if(layoutRecovery&&(!verifiedDays.has(0)||verifiedDays.size<2))throw Error('Could not verify the first Day and another numbered Day heading. Retake the screenshot or paste the source grid.');
+    if(layoutRecovery&&!geometry.layout)throw Error('Could not verify complete physical rows at the table edge. Retake the screenshot with the full table or paste the source grid.');
     if(geometry.layout){
      for(const row of geometry.layout){
       const cells=edges.slice(1).map(()=>[]);
@@ -133,10 +143,12 @@
     if(found.length){
      const grid=[['Day','Lift','Rep Scheme','Starting Weight',...edges.slice(4).map((_,i)=>'Week '+(i+1))],...found];
      if(geometry.layout)Object.defineProperty(grid,'physicalLayout',{value:true});
+     if(layoutRecovery&&verifiedDays.size<days.length)Object.defineProperty(grid,'dayLayoutReview',{value:true});
      return grid;
     }
    }
   }
+  if((geometry?.recoveredOuter&&!croppedBand)||geometry?.trailingCrop)throw Error('The table edges were detected, but the Week or Day labels could not be verified. Include all headings or paste the source grid.');
   let anchors,day=0,lastDay=0,leadingDayCount=0;
   const rows=[],beforeFirst=[];
   const missingDays=()=>Error('Day labels are missing or out of order. Include every Day heading or correct the source grid manually.');

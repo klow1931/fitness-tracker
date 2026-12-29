@@ -873,3 +873,31 @@ test('dense ruled sheets use real cell geometry and preserve blanks without savi
  expect(await counts(page)).toEqual([0,0,0]);
  expect(remote.filter(u=>/ocr|traineddata|tesseract/i.test(u))).toEqual([]);
 });
+
+test('uneven columns and a cut-off tail recover complete rows with explicit confirmation',async({page,context,baseURL})=>{
+ test.setTimeout(180000);
+ const remote=[];await context.route('**/*',route=>{const url=new URL(route.request().url());if(url.origin===new URL(baseURL).origin)return route.continue();remote.push(url.href);return route.abort();});
+ await page.getByRole('button',{name:/Import training/}).click();
+ await page.locator('#home-import-choice [data-import-choice=program]').click();
+ const d=await open(page);
+ await d.getByLabel('Choose screenshot').setInputFiles(require('node:path').join(__dirname,'../fixtures/cropped-uneven-grid.png'));
+ await expect(d.getByRole('status')).toContainText('Enlarged cells read in 10 physical exercise rows',{timeout:150000});
+ await expect(d.getByRole('status')).toContainText('Spreadsheet layout detected');
+ await expect(d.getByRole('status')).toContainText('bottom edge is cropped');
+ const raw=await d.getByLabel('Review spreadsheet grid').inputValue(),rows=raw.split('\n').slice(1).map(r=>r.split('\t'));
+ expect(rows.map(r=>r[0])).toEqual(['1','1','2','2','3','3','4','4','5','5']);
+ expect(rows.every((r,i)=>r.length===8&&r[6]===''&&r[7]===''&&(i%2!==0||r[5]===''))).toBe(true);
+ expect(raw).not.toContain('Partial Press');
+ const cropped=d.getByRole('checkbox',{name:/bottom of this screenshot is cut off/});
+ await expect(cropped).toBeVisible();await expect(cropped).not.toBeChecked();
+ const preview=d.getByRole('button',{name:'Preview spreadsheet'});
+ // Review the synthetic fixture's disputed cells; the separate cropped
+ // edge acknowledgement must still be required after those are settled.
+ let count=0;
+ while(await d.getByRole('button',{name:/^Cell read:/}).count()){
+  await d.getByRole('button',{name:/^Cell read:/}).first().click();if(++count>100)throw Error('Unexpected repeated review item');
+ }
+ await expect(preview).toBeDisabled();await cropped.check();await expect(preview).toBeEnabled();await cropped.uncheck();await expect(preview).toBeDisabled();
+ await expect(d.getByRole('button',{name:'Continue to import review'})).toBeDisabled();
+ expect(await counts(page)).toEqual([0,0,0]);expect(remote.filter(u=>/ocr|traineddata|tesseract/i.test(u))).toEqual([]);
+});
