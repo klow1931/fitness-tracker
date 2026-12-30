@@ -1,3 +1,7 @@
+# v7.52.0 — Corroborated individual set and text reading
+
+See [7.52.0](docs/releases-v7.52.md) for behavior and validation.
+
 # v7.51.0 — Corroborated compressed numeric-line recognition
 
 See [7.51.0](docs/releases-v7.51.md) for behavior and validation.

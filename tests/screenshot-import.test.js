@@ -685,3 +685,105 @@ test('refined model reads independently generated compressed cells without repla
   assert.equal(L.chooseRefined(cell.prior,[cell.prior,'No',cell.prior],'',base,refined,glyph),null);
  }
 });
+
+test('consensus matches individually observed aligned set groups instead of guessing a whole line',()=>{
+ const L=require('../src/product/screenshot-line-reader');
+ const paths=text=>Array.from({length:4},()=>[{text,confidence:.97,margin:1.4}]);
+ const prior='88,68,55',physical=[prior,'58,68,55','88,65,55',prior];
+ const a=paths('58,68,55'),b=paths('88,65,55'),c=paths('58,65,55');
+ assert.equal(L.chooseConsensus(prior,physical,'',a,b,c,[]),'58,65,55');
+ const priorDigits='888,444',digitViews=[priorDigits,'588,444','858,444','885,444'];
+ assert.equal(L.chooseConsensus(priorDigits,digitViews,'',paths('558,444'),paths('585,444'),paths('855,444'),[]),'555,444');
+ assert.equal(L.chooseConsensus(priorDigits,[priorDigits,'588,444'],'',paths('558,444'),paths('585,444'),paths('855,444'),[]),'588,444');
+ assert.equal(L.chooseConsensus(priorDigits,[priorDigits,''],'',paths('558,444'),paths('585,444'),paths('855,444'),[]),null);
+ assert.equal(L.chooseConsensus(prior,[prior,'58,68','88,65'],'',a,b,c,[]),null);
+ assert.equal(L.chooseConsensus(prior,[prior,'No',prior],'',a,b,c,[]),null);
+ assert.equal(L.chooseConsensus('',[prior,prior],'',a,b,c,[]),null);
+ assert.equal(L.chooseConsensus(prior,physical,'',paths(prior),paths(prior),paths(prior),[]),null);
+ const timed=':38,:48';
+ assert.equal(L.chooseConsensus(timed,[timed,timed],'',paths('38,48'),paths('38,48'),paths('38,48'),[]),null);
+ assert.equal(L.chooseConsensus('88.5,88.5',['88.5,88.5','88.5,88.5'],'',paths('885,885'),paths('885,885'),paths('885,885'),[]),null);
+});
+
+test('consensus proposals preserve already accepted lines, original options, blanks and notes',()=>{
+ const {combineDenseReadings}=require('../src/product/screenshot-import');
+ const h=['Day','Lift','Rep Scheme','Starting Weight','Week 1','Week 2','Week 3','Week 4','Week 5'];
+ const r=['1','Curl','3x5','','88,68,55','88,68,55','88,68,55','','No'];
+ const line=['1','','','','58,68,55','','','',''];
+ const refined=['1','','','','','88,65,55','','',''];
+ const consensus=['1','','','','58,65,55','58,65,55','58,65,55','55','55'];
+ const out=combineDenseReadings([h,r],[h,r],[h,r],[[true,true,false,true,true,true,false,true]],null,null,null,null,null,[h,line],[h,refined],[h,consensus]);
+ assert.deepEqual(out.rows[1],['1','Curl','3x5','','58,68,55','88,65,55','58,65,55','','No']);
+ const issue=out.issues.find(i=>i.column===6);
+ assert.ok(issue.options.some(o=>o.label==='Consensus detail read'&&o.value==='58,65,55'));
+ assert.ok(issue.options.some(o=>o.label==='Cell read'&&o.value===r[6]));
+ assert.deepEqual(out.issues.filter(i=>i.options.some(o=>o.label==='Consensus detail read')).map(i=>i.column),[6]);
+ assert.throws(()=>combineDenseReadings([h,r],[h,r],[h,r],[[true,true,false,true,true,true,false,true]],null,null,null,null,null,[h,line],[h,refined],[h]),/match/);
+});
+
+test('text detail requires two high-confidence direct rereads of an already observed note',()=>{
+ const F=require('../src/product/screenshot-import');
+ const prior='Light band, handle changed',value='Light band, handle changed.';
+ const physical=[prior,prior,value,''];
+ const reads=[{value,score:91},{value,score:82}];
+ assert.equal(F.chooseNoteDetail(prior,physical,reads),value);
+ assert.equal(F.chooseNoteDetail(prior,physical,[{value,score:91},{value:'Light band, handle change.',score:91}]),null);
+ assert.equal(F.chooseNoteDetail(prior,[prior,prior,'',''],reads),null);
+ assert.equal(F.chooseNoteDetail('No',['No','No',value],reads),null);
+ assert.equal(F.chooseNoteDetail(prior,physical,[{value,score:80},{value,score:80}]),null);
+ assert.equal(F.noteDetailCandidate('Blue band :45', ['Blue band :45','Blue band :45','Blue band :40'],'Blue band :40'),false);
+ assert.equal(F.noteDetailCandidate('Machine 40 kg',['Machine 40 kg','Machine 40 kg','Machine 40'],'Machine 40'),false);
+ const h=['Day','Lift','Rep Scheme','Starting Weight','Week 1','Week 2'],p=['1','Curl','3x5','',prior,''],other=['1','Curl','3x5','',value,''];
+ const out=F.combineDenseReadings([h,p],[h,p],[h,other],[[true,true,false,true,false]],null,null,null,null,null,null,null,null,[h,['1','','','',value,'Blue band']]);
+ assert.equal(out.rows[1][4],value);
+ assert.equal(out.rows[1][5],'');
+ assert.ok(out.issues.find(i=>i.column===4).options.some(o=>o.label==='Text detail read'&&o.value===value));
+});
+
+test('three-model consensus can reject a lone invented OCR operator but keeps corroborated notation',()=>{
+ const L=require('../src/product/screenshot-line-reader');
+ const paths=text=>Array.from({length:4},()=>[{text,confidence:.98,margin:1.7}]);
+ const prior='88,71,88',value='58,71,55',physical=[prior,value,'88&71,88',prior];
+ assert.equal(L.candidateKind(prior,physical,'',value),'');
+ const proof=L.chooseConsensus(prior,physical,'',paths(value),paths(value),paths(value),[]);
+ assert.deepEqual(proof,{value,glyphSupported:false});
+ assert.equal(L.chooseConsensus(prior,[prior,value,'88&71,88','88&71,88'],'',paths(value),paths(value),paths(value),[]),null);
+ assert.equal(L.chooseConsensus('88&71,88',physical,'',paths(value),paths(value),paths(value),[]),null);
+ assert.equal(L.chooseConsensus(prior,[prior,value,'No',prior],'',paths(value),paths(value),paths(value),[]),null);
+ assert.equal(L.chooseConsensus(prior,[prior,prior,'88&71,88',prior],'',paths(value),paths(value),paths(value),[]),null);
+ const {combineDenseReadings}=require('../src/product/screenshot-import'),h=['Day','Lift','Rep Scheme','Starting Weight','Week 1'];
+ const a=['1','Curl','3x5','',prior],b=['1','Curl','3x5','',value],f=['1','','','','88&71,88'];
+ const out=combineDenseReadings([h,a],[h,a],[h,b],[[true,true,false,true]],[h,f],null,null,null,null,null,null,[h,['1','','','',proof]]);
+ assert.equal(out.rows[1][4],value);
+ assert.ok(out.issues.find(i=>i.column===4).options.some(o=>o.label==='Consensus detail read'&&o.value===value));
+});
+
+test('wide-only percentage artifact requires three model families and a strong separate glyph path',()=>{
+ const L=require('../src/product/screenshot-line-reader'),prior='88,71,88',value='58,71,55';
+ const paths=text=>Array.from({length:4},()=>[{text,confidence:.98,margin:1.7}]);
+ const glyph=[{text:value,mean:.96,quality:-.25}];
+ const physical=[prior,'58,71,85',prior,''],wide='stray 999%';
+ const proof=L.chooseConsensus(prior,physical,wide,paths(value),paths(value),paths(value),glyph);
+ assert.deepEqual(proof,{value,glyphSupported:true,wideArtifact:true});
+ assert.equal(L.chooseConsensus(prior,physical,'88% 71',paths(value),paths(value),paths(value),glyph),null);
+ assert.equal(L.chooseConsensus(prior,[prior,'58%,71,55',prior,''],wide,paths(value),paths(value),paths(value),glyph),null);
+ assert.equal(L.chooseConsensus(prior,physical,wide,paths(value),paths(value),paths(value),[{text:value,mean:.6,quality:-.8}]),null);
+ assert.equal(L.chooseConsensus('88',[ '88','88' ],wide,paths('58'),paths('58'),paths('58'),[{text:'58',mean:.96,quality:-.25}]),null);
+ assert.equal(L.chooseConsensus(prior,physical,wide,paths(value),paths(value),paths(prior),glyph),null);
+ const {combineDenseReadings}=require('../src/product/screenshot-import'),h=['Day','Lift','Rep Scheme','Starting Weight','Week 1'],r=['1','Curl','3x5','',prior],w=['1','Curl','3x5','',wide];
+ const out=combineDenseReadings([h,w],[h,r],[h,r],[[true,true,false,true]],null,null,null,null,null,null,null,[h,['1','','','',proof]]);
+ assert.equal(out.rows[1][4],value);
+ assert.ok(out.issues.find(i=>i.column===4).options.some(o=>o.label==='Consensus detail read'&&o.value===value));
+});
+
+test('wide line model recovers independent synthetic cells without changing genuine values',()=>{
+ const L=require('../src/product/screenshot-line-reader'),G=require('../src/product/screenshot-symbol-reader');
+ for(const cell of require('./fixtures/screenshot-wide-line-synthetic.json')){
+  const base=L.readViews(cell),extra=L.readRefinedViews(cell),third=L.readWideViews({...cell,gray:Uint8Array.from(cell.gray)}),glyph=G.recognize(cell);
+  assert.deepEqual(third,L.readWideViews(cell));
+  assert.equal(L.chooseViews(cell.prior,cell.physical,'',base,glyph),null);
+  assert.equal(L.chooseRefined(cell.prior,cell.physical,'',base,extra,glyph),null);
+  assert.equal(L.chooseConsensus(cell.prior,cell.physical,'',base,extra,third,glyph),cell.text);
+  assert.equal(L.chooseConsensus(cell.text,[cell.text,cell.text,cell.prior,cell.prior],'',base,extra,third,glyph),null);
+ }
+});

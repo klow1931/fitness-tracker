@@ -19,6 +19,7 @@ LABELS='0123456789,.:x+&@/-'
 H=16
 MAX_W=320
 HARD=os.environ.get("LN_LINE_HARD","0")=="1"
+WIDE=os.environ.get("LN_LINE_WIDE","0")=="1"
 font_paths=[]
 for pattern in [
  '/usr/share/fonts/truetype/artifacts/dm-mono/*Regular.ttf',
@@ -42,7 +43,7 @@ def number():
  return s
 def training_string():
  kind=int(R.choice(5,p=[.5,.17,.14,.13,.06]))
- count=int(R.choice([1,2,3,4,5,6,7],p=[.06,.12,.30,.23,.13,.10,.06]))
+ count=int(R.choice([1,2,3,4,5,6,7],p=([.22,.17,.23,.17,.10,.07,.04] if WIDE else [.06,.12,.30,.23,.13,.10,.06])))
  if kind==0:parts=[number() for _ in range(count)]
  elif kind==1:parts=[number()+'x'+str(R.integers(1,21)) for _ in range(min(count,4))]
  elif kind==2:parts=[':'+str(R.integers(5,100)) for _ in range(count)]
@@ -73,7 +74,7 @@ def synth():
  ImageDraw.Draw(high).text((10-box[0],10-box[1]),shown,font=f,fill=255)
  # Sample tiny rendered text with varied horizontal aspect, fractional phase,
  # antialiasing, blur, JPEG and faint adjacent-edge artifacts.
- glyph_h=float(R.uniform(4.8,10.5) if HARD and R.random()<.70 else R.uniform(5.8,14.0));scale=glyph_h/max(1,box[3]-box[1])
+ glyph_h=float(R.uniform(4.8,10.5) if HARD and R.random()<(.45 if WIDE else .70) else R.uniform(5.8,14.0));scale=glyph_h/max(1,box[3]-box[1])
  zx=float(R.uniform(.78,1.25) if HARD else R.uniform(.86,1.15))
  w=max(2,int(round(high.width*scale*zx*8)));h=max(2,int(round(high.height*scale*8)))
  hi=high.resize((w,h),Image.Resampling.LANCZOS)
@@ -93,6 +94,13 @@ class LineReader(nn.Module):
  def __init__(self):
   super().__init__()
   self.layers=nn.ModuleList([
+   nn.Conv2d(1,16,3,stride=(2,1),padding=1),
+   nn.Conv2d(16,32,3,stride=(2,2),padding=1),
+   nn.Conv2d(32,48,3,stride=(2,1),padding=1),
+   nn.Conv2d(48,64,(2,3),padding=(0,1)),
+   nn.Conv2d(64,64,(1,3),padding=(0,1)),
+   nn.Conv2d(64,len(LABELS)+1,(1,3),padding=(0,1)),
+  ] if WIDE else [
    nn.Conv2d(1,12,3,stride=(2,1),padding=1),
    nn.Conv2d(12,20,3,stride=(2,2),padding=1),
    nn.Conv2d(20,32,3,stride=(2,1),padding=1),
@@ -147,8 +155,9 @@ def export(model):
   layers.append(dict(input=l.in_channels,output=l.out_channels,kh=l.kernel_size[0],kw=l.kernel_size[1],sh=l.stride[0],sw=l.stride[1],ph=l.padding[0],pw=l.padding[1],weights=pack(l.weight.flatten()),bias=pack(l.bias)))
  header="/* Synthetic numeric-line classifier; see scripts/train-screenshot-lines.py. */\n(function(root,factory){if(typeof module==='object'&&module.exports)module.exports=factory();else root.LoadnoteScreenshotLineModel=factory();})(globalThis,function(){\n 'use strict';\n const decode=text=>{const symbols='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/',size=(text.length*3/4-(text.endsWith('==')?2:text.endsWith('=')?1:0))/2,out=new Float32Array(size);let acc=0,bits=0,low=-1,i=0;for(const ch of text){if(ch==='=')break;acc=(acc<<6)|symbols.indexOf(ch);bits+=6;if(bits>=8){bits-=8;const b=(acc>>bits)&255;if(low<0)low=b;else{let n=low|(b<<8);if(n>=32768)n-=65536;out[i++]=n/4096;low=-1;}}}return out;};\n const layers="
  body=json.dumps(layers,ensure_ascii=False,separators=(',',':'))
- if HARD:header=header.replace('LoadnoteScreenshotLineModel','LoadnoteScreenshotRefinedLineModel')
- Path('screenshot-refined-line-model.js' if HARD else 'screenshot-line-model.js').write_text(header+body+";\n return layers.map(l=>({...l,weights:decode(l.weights),bias:decode(l.bias)}));\n});\n")
+ if WIDE:header=header.replace('LoadnoteScreenshotLineModel','LoadnoteScreenshotWideLineModel')
+ elif HARD:header=header.replace('LoadnoteScreenshotLineModel','LoadnoteScreenshotRefinedLineModel')
+ Path('screenshot-wide-line-model.js' if WIDE else 'screenshot-refined-line-model.js' if HARD else 'screenshot-line-model.js').write_text(header+body+";\n return layers.map(l=>({...l,weights:decode(l.weights),bias:decode(l.bias)}));\n});\n")
 def main():
  count=int(os.environ.get('LN_LINE_SAMPLES','16000'));epochs=int(os.environ.get('LN_LINE_EPOCHS','12'))
  train=generate(count);valid=generate(1600)
@@ -170,5 +179,5 @@ def main():
   print('epoch',epoch+1,'loss',avg/n,'whole synthetic validation',acc,'seconds',round(time.time()-start,1),flush=True)
   if acc>best:
    best=acc;torch.save(model.state_dict(),'v750-synthetic-line.pt');export(model)
-  if epoch in [5,9]:opt.param_groups[0]['lr']*=.5
+  if epoch in ([8,13] if WIDE else [5,9]):opt.param_groups[0]['lr']*=.5
 if __name__=='__main__':main()
