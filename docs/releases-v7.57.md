@@ -1,6 +1,6 @@
 # Loadnote v7.57.0 — Readable decimal loads and draft recovery checks
 
-Unsigned native build 40260. Candidate based on approved v7.55.0, build 40258, the rollback baseline at preparation. The independent v7.56.0 candidate occupies build 40259. Reconcile with approved main and revalidate before merging if that candidate lands first.
+Unsigned native build 40260. Based on merged v7.56.0, build 40259 (rollback baseline). The earlier v7.55-based candidate was reconciled with the exact v7.56 merge. Both release histories, the new Coach/import history features, and the mobile readability/recovery changes remain intact. Regenerate the asset manifest and rerun exact-head checks before merging.
 
 ## Workout entry
 

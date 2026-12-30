@@ -197,23 +197,189 @@
  const volumeWord=/\b(volume|tonnage|workload|sets and reps|sets reps|working sets per week|how many sets)\b/i;
  const progressWord=/\b(improv\w*|progress\w*|moving forward|getting stronger|flatlin\w*|stagnat\w*|stall\w*|plateau\w*|how did)\b/i;
  const importedWord=/\b(import(?:ed)? (?:training |workout )?(?:block|history|program|workouts?)|(?:block|history|program|workouts?) i imported|(?:last|latest) (?:screenshot|import))\b/i;
+ // Import provenance is a saved import, not a claim that the underlying
+ // workouts form a reviewed program. Legacy saves used a shared timestamp.
+ const importScope=q=>{
+  const s=clean(q);
+  if(!/\b(?:imports?|imported|screenshots?)\b/i.test(s))return null;
+  const count=s.match(/\b(?:all|both)\s+(?:(\d{1,2}|two|three|four|five)\s+)?(?:of (?:my |the )?)?(?:(?:my|the)\s+)?(?:imported\s+)?(?:(?:training|workout)\s+)?(?:blocks?|imports?|screenshots?|programs?|workouts?|history)\b/i);
+  const requestedCount=count?.[1]?({two:2,three:3,four:4,five:5}[count[1].toLowerCase()]??Number(count[1])):/\bboth\b/i.test(s)?2:null;
+  if(count||/\b(?:combined|together|across (?:my |the )?imports|all (?:my )?imported)\b/i.test(s))return {kind:'all',requestedCount};
+  const ordinal=s.match(/\b(first|second|third|fourth|fifth|\d{1,2}(?:st|nd|rd|th))\s+(?:import(?:ed)?(?: training| workout)?(?: block| program)?|screenshot|(?:imported )?block)\b/i)||s.match(/\b(?:import|batch|screenshot|block)\s+#?(\d{1,2})\b/i);
+  if(ordinal)return {kind:'ordinal',index:({first:1,second:2,third:3,fourth:4,fifth:5}[ordinal[1].toLowerCase()]??parseInt(ordinal[1],10))};
+  if(/\b(?:previous|prior|second.latest|second most recent)\s+(?:saved )?(?:import(?:ed)?(?: training| workout)?(?: block| program)?|screenshot|block)\b/i.test(s))return {kind:'previous'};
+  if(/\b(?:latest|last|most recent|newest)\s+(?:saved )?(?:import(?:ed)?(?: training| workout)?(?: block| program)?|screenshot|block)\b/i.test(s))return {kind:'latest'};
+  if(importedWord.test(s)||/\b(?:my|the)\s+(?:imports|imported workouts|imported history|screenshots)\b/i.test(s))return {kind:/\b(?:imports|screenshots|imported (?:training |workout )?(?:workouts|history|blocks|programs))\b/i.test(s)?'all':'latest'};
+  return null;
+ };
+ function importBatches(workouts){
+  const buckets=new Map(),unknown=[];
+  for(const w of workouts){
+   const p=w.historyImport;
+   if(p?.kind!=='spreadsheet')continue;
+   const explicit=typeof p.batchId==='string'&&p.batchId.trim()&&Number.isFinite(Date.parse(p.importedAt));
+   const stamp=explicit?p.importedAt:w.createdAt;
+   if(!Number.isFinite(Date.parse(stamp))){unknown.push(w);continue;}
+   const key=explicit?'batch:'+p.batchId:'legacy:'+new Date(stamp).toISOString();
+   const b=buckets.get(key)||{key,importedAt:new Date(stamp).toISOString(),legacy:!explicit,workouts:[]};
+   b.workouts.push(w);buckets.set(key,b);
+  }
+  const batches=[...buckets.values()].sort((a,b)=>a.importedAt.localeCompare(b.importedAt)||a.key.localeCompare(b.key));
+  return {batches,unknown};
+ }
+ function selectImports(workouts,scope){
+  const {batches,unknown}=importBatches(workouts);
+  const n=batches.length;
+  if(scope.kind==='all'){
+   if(scope.requestedCount!=null&&(scope.requestedCount!==n||unknown.length))return {error:'I found '+n+' identifiable saved import batch(es)'+(unknown.length?' and '+unknown.length+' imported workout(s) with unknown batch.':'.')+' I cannot verify that these are exactly the '+scope.requestedCount+' imports you mean. Ask for all imported workouts or specify an import.'};
+   return {batches,unknown,workouts:workouts.filter(w=>w.historyImport?.kind==='spreadsheet'),title:'All saved imported workouts ('+n+' identifiable import batch(es))'};
+  }
+  if(!n)return {error:'No identifiable dated import batch was found. '+(unknown.length?'Ask for all imported workouts to include '+unknown.length+' workout(s) with missing batch provenance.':'Save completed workouts from the import preview first.')};
+  const index=scope.kind==='latest'?n-1:scope.kind==='previous'?n-2:scope.index-1;
+  if(index<0||index>=n)return {error:'I found '+n+' identifiable saved import batch(es). Choose an existing import or ask for all imports.'};
+  if(unknown.length)return {error:'Some imported workouts have unknown batch provenance. I cannot reliably establish the requested import order; ask for all imported workouts.'};
+  const batch=batches[index];
+  if(batches.some((b,i)=>i!==index&&b.importedAt===batch.importedAt))return {error:'Two saved import batches share the same import timestamp. I cannot establish which came first; ask for all imported workouts.'};
+  return {batches:[batch],unknown:[],workouts:batch.workouts,title:scope.kind==='latest'?'Latest saved import':scope.kind==='previous'?'Previous saved import':'Saved import '+(index+1)+' (save order)'};
+ }
+ function historyWindow(q,asOf,weekStart){
+  const ix=(new Date(asOf+'T12:00:00Z').getUTCDay()+6)%7;
+  const current=shift(asOf,-((ix-(Number.isInteger(weekStart)&&weekStart>=0&&weekStart<7?weekStart:0)+7)%7));
+  if(/\b(?:this|current) (?:training )?week\b/i.test(q))return {start:current,end:asOf,label:'This training week so far',partial:true};
+  if(/\b(?:last|previous) (?:completed )?(?:training )?week\b/i.test(q))return {start:shift(current,-7),end:shift(current,-1),label:'Last completed training week',partial:false};
+  const m=q.match(/\b(last|past|previous)\s+(\d{1,3})\s+(?:(completed)\s+)?(?:training\s+)?weeks?\b/i);
+  if(!m)return null;
+  const weeks=Number(m[2]);if(weeks<1||weeks>52)return {error:'Choose a history window between 1 and 52 weeks.'};
+  if(m[3])return {start:shift(current,-7*weeks),end:shift(current,-1),label:'Last '+weeks+' completed training weeks',partial:false};
+  return {start:shift(asOf,1-7*weeks),end:asOf,label:'Rolling '+weeks+'-week window through today',partial:true};
+ }
+ const numericEvidence=v=>v==null||v===''||typeof v==='boolean'||!Number.isFinite(Number(v))?null:Number(v);
+ function historyTally(workouts,selection=null){
+  const total={sessions:0,trainingDays:0,strengthSets:0,reps:0,volumeKg:0,weightedSets:0,holds:0,holdSeconds:0,cardioActivities:0,rpeSets:0,unmarked:0,excluded:0};
+  const dates=new Set(),refs=[];
+  for(const w of workouts){
+   let recorded=false;
+   for(const e of w.exercises||[]){
+    if(!e||e.type==='practice'||(selection&&(e.exerciseId!=null?String(e.exerciseId)!==String(selection.id):!selection.aliasSafe||!selection.labels.includes(normalize(e.name)))))continue;
+    if(e.type==='cardio'){
+     if(done(e)&&(numericEvidence(e.duration)>0||numericEvidence(e.distance)>0)){total.cardioActivities++;recorded=true;}
+     continue;
+    }
+    for(const s of e.sets||[]){
+     if(!done(s)){total.excluded++;continue;}
+     const duration=numericEvidence(s.duration),reps=numericEvidence(s.reps),kg=numericEvidence(s.weight);
+     const timed=e.trackBy==='duration'||e.type==='duration'||e.type==='timed';
+     if(timed?!(duration>0):!Number.isInteger(reps)||reps<1){total.excluded++;continue;}
+     if(s.done!==true&&s.completed!==true){total.unmarked++;continue;}
+     if(timed){total.holds++;total.holdSeconds+=duration;}
+     else {total.strengthSets++;total.reps+=reps;if(kg!==null&&kg>0){total.volumeKg+=kg*reps;total.weightedSets++;}const r=numericEvidence(s.rpe);if(r!==null&&r>=1&&r<=10)total.rpeSets++;}
+     recorded=true;
+    }
+   }
+   if(recorded){total.sessions++;dates.add(w.date);refs.push({sessionId:String(w.id),date:w.date});}
+  }
+  total.trainingDays=dates.size;return {...total,refs};
+ }
+ function answerScope(state,question,{asOf,unit='kg',history=[],weekStart=globalThis.LoadnoteWeekStart?.get?.()??0}={}){
+  let q=clean(question);
+  if(!validDay(asOf)||!q||Support.health(String(question||''))||/\b(?:what if|should i|can i|could i|build|create|draft|write|generate|schedule|cancel|delete|replace|swap|prescribe|save|apply|edit|increase|decrease|reduce|training max|1rm|one.rep max)\b/i.test(q))return null;
+  let scope=importScope(q);
+  const previous=(history||[]).filter(h=>h.role==='user').at(-1);
+  if(!scope&&previous&&importScope(previous.content)&&/^(?:what about|and) (?:the |my )?(?:(?:previous|prior|first|second|third|latest) block|all (?:three |two |four |five )?blocks(?: together)?)\??$/i.test(q))scope=importScope(q.replace(/\bblocks?\b/i,'imported block'+(/\bblocks\b/i.test(q)?'s':'')));
+  const window=historyWindow(q,asOf,weekStart);
+  const countRequest=/\b(?:how many|total|count|summari[sz]e|summary|review|show|compare|how did|how much|progress|volume|tonnage|workload)\b/i.test(q);
+  const follow=/^(?:what about|and)\s+/i.test(q);
+  const planQuestion=/\b(?:program|plan|block)\b/i.test(q)&&/\b(?:did i (?:finish|complete)|(?:finished|completed|complete)\b|planned (?:vs\.?|versus|and) actual|actual (?:vs\.?|versus|and) planned|adherence)\b/i.test(q);
+  const importedPlan=planQuestion&&!!scope;
+  const planComparison=importedPlan||/\b(?:planned (?:vs\.?|versus|and) actual|actual (?:vs\.?|versus|and) planned|adherence)\b/i.test(q);
+  const specific=exactNamed(state,q);
+  const liftWords=/\b(?:squat|bench|deadlift|accessor\w*)\b/i.test(q)||variantRequest(q);
+  // Retain existing named performance and four-week programming advice routes.
+  // Exact count questions (including named movements) use the same tally.
+  const directCount=/\b(?:how many|total|count)\b/i.test(q)&&/\b(?:sets?|reps?|workouts?|sessions?|holds?|training days)\b/i.test(q);
+  const explicitWindow=window&&(/\b(?:this|current|last|previous) (?:completed )?(?:training )?week\b|\b\d{1,3} completed (?:training )?weeks?\b/i.test(q)||directCount);
+  if(scope){if(!(countRequest||follow||importedPlan||planComparison))return null;if((specific.length||liftWords)&&!directCount&&!importedPlan)return null;}
+  else if(!explicitWindow||!(countRequest||planComparison)||(!directCount&&(specific.length||liftWords)))return null;
+  const reply=(message,evidence=[],actions=[],followUps=[])=>({text:message,source:'Offline Coach · historical training summary',readOnly:true,evidence,intent:{topic:'historical-summary'},actions,followUps});
+  if(window?.error)return reply(window.error);
+  if(liftWords&&!specific.length)return reply('Name the exact saved exercise for this count. I will not substitute a different lift or combine competition and variation work.');
+  if(specific.length>1)return reply('Choose one exact saved exercise for this count, or ask for the whole-log total.');
+  let selection=null;
+  if(specific.length){
+   const e=specific[0].row,labels=[e.name,...(e.aliases||[])].map(normalize);
+   const aliasSafe=!(state.exerciseCatalog||[]).some(x=>String(x.id)!==String(e.id)&&[x.name,...(x.aliases||[])].some(a=>labels.includes(normalize(a))));
+   if(!aliasSafe)return reply('Multiple saved exercise identities share a name or alias. Confirm which exercise to review.');
+   selection={id:e.id,name:e.name,labels,aliasSafe};
+  }
+  let workouts=Readiness.workoutsAt(state,asOf,null,true).workouts,selected=null;
+  if(scope){selected=selectImports(workouts,scope);if(selected.error)return reply(selected.error);workouts=selected.workouts;}
+  const start=window?.start||workouts[0]?.date||null,end=window?.end||workouts.at(-1)?.date||asOf;
+  if(window)workouts=workouts.filter(w=>w.date>=start&&w.date<=end);
+  const total=historyTally(workouts,selection),shownUnit=unit==='lb'?'lb':'kg';
+  const fmt=v=>Number(v.toFixed(1)).toLocaleString('en-US');
+  const line=t=>t.sessions+' saved workout(s), '+t.trainingDays+' training day(s), '+t.strengthSets+' completed strength set(s), '+t.reps+' reps, '+t.holds+' timed hold(s) ('+fmt(t.holdSeconds)+' seconds), '+t.cardioActivities+' cardio activity(ies). '+fmt(t.volumeKg*(shownUnit==='lb'?2.2046226218:1))+' '+shownUnit+' load × reps from '+t.weightedSets+' loaded sets. '+t.rpeSets+'/'+t.strengthSets+' strength sets have actual RPE.';
+  const header=[selected?.title,window?.label,selection?.name].filter(Boolean).join(' · ');
+  const lines=[header+(start?' ('+start+' to '+end+')':'')+'. '+line(total)];
+  if(total.unmarked)lines.push(total.unmarked+' saved set(s) have unmarked completion and are not counted as completed.');
+  if(total.excluded)lines.push(total.excluded+' incomplete, skipped, warm-up or invalid set entry/entries excluded.');
+  const groups=[];
+  if(selected){
+   for(const b of selected.batches){
+    const rows=b.workouts.filter(w=>!window||w.date>=start&&w.date<=end),t=historyTally(rows,selection);
+    const bounds=rows.length?rows[0].date+' to '+rows.at(-1).date:'no records in this date window';
+    groups.push({key:b.key,importedAt:b.importedAt,legacy:b.legacy,start:rows[0]?.date||null,end:rows.at(-1)?.date||null,total:t});
+    if(selected.batches.length>1&&groups.length<=12)lines.push('Import '+groups.length+' ('+bounds+'): '+line(t));
+   }
+   if(groups.length>12)lines.push('All '+groups.length+' batches are included; only the first 12 summaries are shown.');
+   if(selected.unknown.length)lines.push(selected.unknown.length+' imported workout(s) have no identifiable import timestamp; included only in the combined total.');
+   if(groups.some(b=>b.legacy))lines.push('Older imports are grouped by saved import timestamp; that does not verify original program boundaries.');
+   lines.push('Import order is save order, not necessarily training order. A saved import does not establish completion of its original program: unlinked future prescriptions, omitted rows and blank weeks are not performed work.');
+  }
+  let plan=null;
+  if(planComparison&&start){
+   try{
+    const Schedule=typeof module==='object'&&module.exports?require('./schedule'):globalThis.LoadnoteSchedule;
+    const records=Schedule.validate(state.scheduledSessions||[]),calendar=Schedule.list(records).filter(r=>r.date>=start&&r.date<=end);
+    const confirmedIds=new Set(total.refs.map(r=>r.sessionId));
+    const linked=calendar.filter(r=>workouts.some(w=>confirmedIds.has(String(w.id))&&w.sessionIntent?.schedule?.id===r.id&&w.date===r.date&&records.find(x=>x.id===r.id)?.revisions.some(v=>v.recordedAt===w.sessionIntent.schedule.revisionAt&&v.context.date===w.date)));
+    plan={calendarSessions:calendar.length,linkedSavedSessions:linked.length,unlinkedCalendarSessions:calendar.length-linked.length};
+    if(calendar.length)lines.push('Calendar in this date range: '+calendar.length+' plan record(s), '+linked.length+' with an explicitly linked saved workout in this scope, '+plan.unlinkedCalendarSessions+' without such a link. Skipped, cancelled, unconfirmed and future prescriptions are not actual sets.');
+    else lines.push('No scheduled Calendar plan records overlap this history window.');
+   }catch{lines.push('Calendar evidence could not be validated; no plan-completion totals are shown.');}
+   lines.push('I cannot certify program adherence from imported workouts alone. Only an explicit workout-to-plan link supports a comparison; matching dates or similar exercise names are not enough.');
+  }
+  const weekly=[];
+  if(/\b(?:weekly|week by week|each week|per week)\b/i.test(q)&&start){
+   const ix=(new Date(start+'T12:00:00Z').getUTCDay()+6)%7,first=shift(start,-((ix-(Number.isInteger(weekStart)&&weekStart>=0&&weekStart<7?weekStart:0)+7)%7));
+   for(let day=first;day<=end&&weekly.length<53;day=shift(day,7)){
+    const a=day<start?start:day,b=shift(day,6)>end?end:shift(day,6);
+    const t=historyTally(workouts.filter(w=>w.date>=a&&w.date<=b),selection);
+    weekly.push({start:a,end:b,partial:a!==day||b!==shift(day,6),total:t});
+    lines.push(a+' to '+b+(a!==day||b!==shift(day,6)?' (partial window)':'')+': '+(t.sessions?t.sessions+' workout(s), '+t.strengthSets+' strength sets, '+t.reps+' reps, '+t.holds+' holds.':'No confirmed work recorded; coverage unknown.'));
+   }
+   if(weekly.at(-1)?.end!==end)lines.push('Only the first 53 weekly windows are shown; the combined total includes every saved workout in scope.');
+  }
+  if(/\b(?:progress|compare|improv\w*)\b/i.test(q))lines.push('These workload totals alone do not establish strength gains. Ask about the same exact exercise, reps and recorded effort for a comparable performance review.');
+  lines.push('Only saved actual work through '+asOf+' is counted. Missing or blank history is not proof of inactivity. '+(window?.partial?'This window includes the current training week through today; more work may still be logged. ':'')+'No workout or program changed.');
+  return reply(lines.join('\n\n'),[{scope:scope?.kind||'whole-log',start,end,unit:shownUnit,total,batches:groups,weekly,plan,partial:!!window?.partial}],navigationActions(total.refs.slice().reverse()),scope?['Review all imported workouts','How many sets did I complete last week?']:['Review all imported workouts','How many sets did I complete this week?']);
+ }
  const followUp=q=>/^(?:what about|and (?:what about )?)\s*(?:my\s+)?([\w -]+)\??[.!]?$/i.exec(q);
  function scopedRequest(question,history){
   const q=clean(question), turns=(history||[]).filter(h=>h.role==='user').slice(-8).map(h=>clean(h.content));
   const explicit=(s)=>(volumeWord.test(s)||/\b(?:add|cut|reduce|increase|keep)\b.{0,50}\bsets\b/i.test(s))&&(/\b(my|our|logged|recorded|squat|bench|deadlift|accessor\w*|last|past|weekly|review)\b/i.test(s))&&
    !(/^(?:what (?:is|are|does)|define|explain)\b/i.test(s)&&!/\b(?:my|our|logged|recorded)\b/i.test(s));
-  const anchor=s=>explicit(s)||importedWord.test(s)&&progressWord.test(s)||
+  const anchor=s=>explicit(s)||importScope(s)&&(progressWord.test(s)||/\b(?:review|summari[sz]e|summary|compare|what about|how many|show)\b/i.test(s))||
     /\bthat block\b/i.test(s)&&progressWord.test(s)&&turns.some(t=>importedWord.test(t));
   const f=followUp(q);
   if(f&&!anchor(q)){
    for(let i=turns.length-1;i>=0;i--){
     if(Support.health(turns[i]))break;
-    if(anchor(turns[i]))return {q:turns[i],focus:f[1].trim(),imported:importedWord.test(turns[i])||/\bthat block\b/i.test(turns[i]),volume:explicit(turns[i]),follow:true};
+    if(anchor(turns[i]))return {q:turns[i],focus:f[1].trim(),imported:importScope(turns[i])||(/\bthat block\b/i.test(turns[i])?{kind:'latest'}:null),volume:explicit(turns[i]),follow:true};
     if(!followUp(turns[i]))break;
    }
   }
   if(!anchor(q))return null;
-  return {q,focus:q,imported:importedWord.test(q)||/\bthat block\b/i.test(q),volume:explicit(q)};
+  return {q,focus:q,imported:importScope(q)||(/\bthat block\b/i.test(q)?{kind:'latest'}:null),volume:explicit(q)};
  }
  const stats=rows=>({
   sets:rows.length,reps:rows.reduce((n,r)=>n+(r.reps??0),0),
@@ -290,22 +456,27 @@
   const catalog=state.exerciseCatalog||[], mappings=Readiness.list(state.exerciseRoles||[]);
   let workouts=Readiness.workoutsAt(state,asOf,null,true).workouts;
   let ranges,title;
-  const specified=request.q.match(/\b(?:last|past|previous)\s+(\d{1,3})\s+weeks?\b/i);
-  const requestedWeeks=specified?Number(specified[1]):null;
-  if(requestedWeeks!==null&&(requestedWeeks<1||requestedWeeks>52))return result('Choose a volume window between 1 and 52 completed training weeks.');
-  const historical=request.imported||(requestedWeeks!==null&&requestedWeeks!==4);
+  const explicitWindow=historyWindow(request.q,asOf,weekStart);
+  if(explicitWindow?.error)return result(explicitWindow.error);
+  const historical=!!request.imported||!!explicitWindow;
   const todayIndex=(new Date(asOf+'T12:00:00Z').getUTCDay()+6)%7;
   const current=shift(asOf,-((todayIndex-(Number.isInteger(weekStart)&&weekStart>=0&&weekStart<7?weekStart:0)+7)%7));
   if(request.imported){
-   const imported=workouts.filter(w=>w.historyImport?.kind==='spreadsheet'&&Number.isFinite(Date.parse(w.createdAt)));
-   const batch=imported.map(w=>w.createdAt).sort().at(-1);
-   if(!batch)return result('No dated import batch was found. Save completed workouts from the import preview, then ask about your imported block.');
-   workouts=imported.filter(w=>w.createdAt===batch);
+   const chosen=selectImports(workouts,request.imported);
+   if(chosen.error)return result(chosen.error);
+   workouts=chosen.workouts;
+   if(!workouts.length)return result('No imported workouts were found in the saved log.');
    ranges=[workouts[0].date,workouts.at(-1).date];
-   title='Latest saved import ('+ranges.join(' to ')+'). Only workouts in this import batch are counted.';
+   const window=historyWindow(request.q,asOf,weekStart);
+   if(window?.error)return result(window.error);
+   if(window){
+    ranges=[window.start,window.end];
+    workouts=workouts.filter(w=>w.date>=window.start&&w.date<=window.end);
+   }
+   title=chosen.title+' ('+ranges.join(' to ')+'). Only workouts in the requested import scope are counted.';
   }else if(historical){
-   ranges=[shift(current,-7*requestedWeeks),shift(current,-1)];
-   title='Last '+requestedWeeks+' completed training weeks ('+ranges.join(' to ')+').';
+   ranges=[explicitWindow.start,explicitWindow.end];
+   title=explicitWindow.label+' ('+ranges.join(' to ')+').';
   }else{
    ranges=[shift(current,-28),shift(current,-15),shift(current,-14),shift(current,-1)];
    title='Completed training weeks: '+ranges[0]+' to '+ranges[1]+' vs. '+ranges[2]+' to '+ranges[3]+'. The current partial week is excluded.';
@@ -374,13 +545,16 @@
     lines.push(e.name+': '+(e.clarify||'No confirmed working sets in this window.' )+(e.unmarked?' '+e.unmarked+' saved set(s) did not retain a completion flag.':''));
     continue;
    }
-   const total=stats(e.rows);
-   const unknown=e.rows.length-total.rpeSets, note=(unknown?' '+unknown+' set(s) missing actual RPE.':'')+(e.unmarked?' '+e.unmarked+' saved set(s) did not retain a completion flag.':'');
+   const historicalRows=historical?e.rows.filter(r=>r.confirmed&&r.reps!==null):e.rows;
+   const total=stats(historicalRows);
+   const unknown=historicalRows.length-total.rpeSets;
+   const noReps=historical?e.rows.filter(r=>r.confirmed&&r.reps===null).length:0;
+   const note=(unknown?' '+unknown+' set(s) missing actual RPE.':'')+(e.unmarked?' '+e.unmarked+' saved set(s) did not retain a completion flag.'+(historical?' Excluded from completed totals.':''):'')+(noReps?' '+noReps+' confirmed entry/entries lack actual reps and are excluded from completed totals.':'');
    if(historical){
     let matched=null,sameReps=null;
     if(!e.aggregate){
      const byRep=new Map(),byEffort=new Map();
-     for(const row of e.rows)if(row.weight>0&&row.reps!==null){
+     for(const row of historicalRows)if(row.weight>0){
       const earlier=byRep.get(row.reps);
       if(earlier&&earlier.date<row.date)sameReps=[earlier,row];
       else if(!earlier)byRep.set(row.reps,row);
@@ -392,7 +566,7 @@
      }
     }
     const pair=matched||sameReps;
-    lines.push(e.name+': '+tally(total)+'.'+note+(pair?' '+pair[0].date+' '+fmt(pair[0].weight)+' → '+pair[1].date+' '+fmt(pair[1].weight)+' for '+pair[0].reps+' reps'+
+    lines.push(e.name+': '+tally(total)+' completed recorded work.'+note+(pair?' '+pair[0].date+' '+fmt(pair[0].weight)+' → '+pair[1].date+' '+fmt(pair[1].weight)+' for '+pair[0].reps+' reps'+
       (matched?' at the same logged RPE '+pair[0].rpe+'. '+(pair[1].weight>pair[0].weight?'Logged performance improved in this comparison.':'This comparison does not show a heavier load.'):'; effort did not match or was missing, so no like-for-like trend is established.'):' No like-for-like performance pair in this window.'));
     evidence.push({name:e.name,total,matched,sameReps});
    }else{
@@ -451,5 +625,5 @@
   if(!/^(?:what is my|show(?: me)? my|review my|what are my|show(?: me)?) (?:latest |recent |weekly )?training insights?[?!.]*$/i.test(clean(question))||Support.health(question))return null;
   const r=insight(state,opts);return {text:r?r.title+'. '+r.dates+'. '+r.text+' No workout or program changed.':'No completed-week strength evidence is available yet. Log actual workouts or review a recovery check-in. No training changed.',source:'Offline Coach · personal training insight',readOnly:true,evidence:r?[r.evidence]:[],actions:r?[r.action]:[],intent:{topic:'training-insight'}};
  }
- return {resolve,resolveExact,inspect,answer,answerPeriod,answerVolume,navigationActions,insight,answerInsight,volumeReviewContext};
+ return {resolve,resolveExact,inspect,answer,answerScope,answerPeriod,answerVolume,navigationActions,insight,answerInsight,volumeReviewContext};
 });
