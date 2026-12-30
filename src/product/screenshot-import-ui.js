@@ -258,7 +258,7 @@
    return {positions,columns:1,dayNumbers:positions.map(()=>1),pieces:pieces.map(({r,c,part})=>({r,c,part}))};
   }
   render(false);
-  return {canvas,render,renderSingle,renderNumeric,readPixelDigits:(r,c,proposal)=>window.LoadnoteScreenshotDigits?.read(kept[r]?.cells[c],proposal),readPixelSymbols:(r,c)=>window.LoadnoteScreenshotSymbols?.recognize(kept[r]?.cells[c]),readPixelLine:(r,c)=>window.LoadnoteScreenshotLines?.readViews(kept[r]?.cells[c]),readRefinedLine:(r,c)=>window.LoadnoteScreenshotLines?.readRefinedViews(kept[r]?.cells[c]),readWideLine:(r,c)=>window.LoadnoteScreenshotLines?.readWideViews(kept[r]?.cells[c]),dayNumbers:kept.map(r=>r.row.day),positions,columns:cols,layout:kept.map(r=>r.row),ink:kept.map(r=>r.cells.map(c=>c.ink)),edges,width:Math.round(bitmap.width*scale),height:Math.round(bitmap.height*scale),dense:true,trailingCrop:!!layout.trailingCrop};
+  return {canvas,render,renderSingle,renderNumeric,readPixelDigits:(r,c,proposal)=>window.LoadnoteScreenshotDigits?.read(kept[r]?.cells[c],proposal),readPixelSymbols:(r,c)=>window.LoadnoteScreenshotSymbols?.recognize(kept[r]?.cells[c]),readPixelLine:(r,c)=>window.LoadnoteScreenshotLines?.readViews(kept[r]?.cells[c]),readRefinedLine:(r,c)=>window.LoadnoteScreenshotLines?.readRefinedViews(kept[r]?.cells[c]),readWideLine:(r,c)=>window.LoadnoteScreenshotLines?.readWideViews(kept[r]?.cells[c]),readIsolatedLine:(r,c,previous,physical,wide,numeric)=>window.LoadnoteScreenshotLines?.readIsolated(kept[r]?.cells[c],previous,physical,wide,numeric),dayNumbers:kept.map(r=>r.row.day),positions,columns:cols,layout:kept.map(r=>r.row),ink:kept.map(r=>r.cells.map(c=>c.ink)),edges,width:Math.round(bitmap.width*scale),height:Math.round(bitmap.height*scale),dense:true,trailingCrop:!!layout.trailingCrop};
  }
  // Suppress worksheet ruling and tinted cell backgrounds so the OCR can
  // detect words independently. Keep the untouched image for human review.
@@ -1088,7 +1088,7 @@
         // Work in verified physical cells; do not use training history,
         // upload anything or fill missing values. Yield and cap runtime.
         const digitReader=window.LoadnoteScreenshotDigits;
-        let digitLine,symbolLine,completeLine,refinedLine,consensusLine;
+        let digitLine,symbolLine,completeLine,refinedLine,consensusLine,noteLine;
         const symbolPaths=new Map();
         if(digitReader&&tiles.readPixelDigits){
          digitLine=gridRows.map((row,r)=>r===0?row:[row[0],...row.slice(1).map(()=> '')]);
@@ -1229,7 +1229,7 @@
         // renderings must agree with an existing exact note reading.
         // Never use numeric models to infer missing text or repeat words.
         if(worker&&active()&&format.chooseNoteDetail){
-         const noteLine=gridRows.map((row,r)=>r===0?row:[row[0],...row.slice(1).map(()=> '')]);
+         noteLine=gridRows.map((row,r)=>r===0?row:[row[0],...row.slice(1).map(()=> '')]);
          const flagged=new Set(combined.issues.map(i=>(i.line-1)+','+i.column));
          const end=performance.now()+18000,crop=document.createElement('canvas');let n=0,changed=0;
          const within=async task=>{let timeout;try{return await Promise.race([task,new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('Text detail budget reached.')),Math.max(0,end-performance.now()));})]);}finally{clearTimeout(timeout);}};
@@ -1258,6 +1258,33 @@
          finally{crop.width=crop.height=0;}
          if(!active())return;
          if(changed)combined=format.combineDenseReadings(gridRows,cells,other,tiles.ink,focused,numeric,rawLine,digitLine,symbolLine,completeLine,refinedLine,consensusLine,noteLine);
+        }
+        // Isolate faint perimeter rules and allow wider convolutional
+        // reads only for unresolved, physically detected week cells.
+        // No prior crop, notes, actual settings or grid order is changed.
+        if(lineReader?.chooseIsolated&&tiles.readIsolatedLine){
+         const isolatedLine=gridRows.map((row,r)=>r===0?row:[row[0],...row.slice(1).map(()=> '')]);
+         const flagged=new Set(combined.issues.map(i=>(i.line-1)+','+i.column)),end=performance.now()+35000;
+         let examined=0,changed=0;
+         status.textContent='Separating faint worksheet borders from individual numbers…';
+         for(const {r,c} of candidates){
+          if(!active())return;
+          if(examined>=100||performance.now()>=end)break;
+          const j=r+1,k=c+1,proposal=combined.rows[j][k],wide=gridRows[j][k];
+          if(!flagged.has(j+','+k))continue;
+          const physical=[cells[j][k],other?.[j]?.[k],focused[j][k],rawLine[j][k]];
+          try{
+           const isolated=tiles.readIsolatedLine(r,c,proposal,physical,wide,numeric[j][k]);
+           if(!isolated)continue;
+           examined++;
+           const glyph=window.LoadnoteScreenshotSymbols?.recognize(isolated.cell)||[];
+           const proof=lineReader.chooseIsolated(proposal,physical,wide,isolated.families,glyph,isolated.geometry,numeric[j][k],[cells[j][2],other?.[j]?.[2]]);
+           if(proof){isolatedLine[j][k]=proof;changed++;}
+          }catch(e){/* retain earlier reviewed result on any abstention */}
+          if(examined%2===0)await new Promise(resolve=>setTimeout(resolve,0));
+         }
+         if(!active())return;
+         if(changed)combined=format.combineDenseReadings(gridRows,cells,other,tiles.ink,focused,numeric,rawLine,digitLine,symbolLine,completeLine,refinedLine,consensusLine,noteLine,isolatedLine);
         }
         gridRows=combined.rows;checkedCloseup=true;
         conflicts=combined.issues.map(issue=>{

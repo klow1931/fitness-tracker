@@ -229,6 +229,7 @@ test('shows conflicting OCR values and the original cell, then asks for only mis
   // The dedicated refined-line test below uses actual fixed pixels and both models.
   window.LoadnoteScreenshotLines.chooseRefined=()=>null;
   window.LoadnoteScreenshotLines.chooseConsensus=()=>null;
+  window.LoadnoteScreenshotLines.chooseIsolated=()=>null;
   let workers=0;
   window.Tesseract={createWorker:async()=>{
    const ordinal=++workers;let mode='',reads=0;
@@ -1258,4 +1259,54 @@ test('text detail review checks two direct rereads against the earlier note befo
  expect(await counts(page)).toEqual([0,0,0]);
  await d.getByRole('button',{name:'Cancel',exact:true}).click();
  expect(await counts(page)).toEqual([0,0,0]);
+});
+
+test('isolated detail review uses actual synthetic pixels, keeps alternatives and requires review',async({page})=>{
+ const glyph=require('../fixtures/screenshot-isolated-synthetic.json')[2];
+ await page.evaluate(glyph=>{
+  const format=window.LoadnoteScreenshotImport,head=['Day','Lift','Rep Scheme','Starting Weight','Week 1','Week 2','Week 3','Week 4'];
+  const prior=glyph.prior;
+  const rows=()=>{const result=[head,['1','Cable Curl','4x8','',prior,'','125 kg x 4','No'],['1','Chin Up','3x6','','No','','No','No'],['2','Side Plank','3xMax','','No','','No','No'],['2','Bench Press','3x6','','No','','No','No']];Object.defineProperty(result[1],'cellConfidence',{value:[100,100,100,100,40,100,100,100]});return result;};
+  let mode='';
+  window.Tesseract={createWorker:async()=>({setParameters:async p=>{if(p.tessedit_pageseg_mode)mode=p.tessedit_pageseg_mode;},
+   recognize:async()=>mode==='7'||mode==='13'?{data:{text:prior,confidence:95}}:{data:{blocks:[{}],text:prior}},terminate:async()=>{}})};
+  format.readGrid=()=>{const grid=rows();Object.defineProperty(grid,'physicalLayout',{value:true});return grid;};
+  format.readGridTiles=(blocks,layout)=>layout.pieces?[['Day','Numeric detail'],...layout.pieces.map(()=>['1',prior])]:rows();
+  // Exercise the last pass independently of earlier optional model choices.
+  // The fixed independent synthetic pixel fixture still uses the actual
+  // perimeter, sequence, and glyph readers; only earlier passes abstain.
+  const L=window.LoadnoteScreenshotLines,original=L.readIsolated;
+  L.chooseViews=()=>null;L.chooseRefined=()=>null;L.chooseConsensus=()=>null;
+  window.LoadnoteScreenshotSymbols.choose=()=>null;window.LoadnoteScreenshotDigits.read=()=>null;
+  L.readIsolated=(cell,previous,physical,wide,numeric)=>previous===prior?original(glyph,previous,physical,wide,numeric):null;
+ },glyph);
+ await page.getByRole('button',{name:/Import training/}).click();
+ await page.locator('#home-import-choice [data-import-choice=program]').click();
+ const d=await open(page);
+ const photo=await page.evaluate(glyph=>{
+  const canvas=document.createElement('canvas');canvas.width=1600;canvas.height=158;
+  const ctx=canvas.getContext('2d'),left=75,edges=[0,200,400,600,800,1000,1200,1400];
+  ctx.fillStyle='white';ctx.fillRect(0,0,1600,158);
+  const row=(y,values)=>{ctx.fillStyle='#111';for(const x of edges)ctx.fillRect(left+x,y,2,20);ctx.font='12px monospace';ctx.textAlign='center';values.forEach((v,i)=>ctx.fillText(v,left+edges[i]+100,y+14));};
+  for(const base of [16,96]){ctx.fillStyle='#00e4ef';ctx.fillRect(left,base,1400,20);ctx.fillStyle='#111';ctx.fillRect(left,base,2,20);ctx.fillRect(left+1400,base,2,20);}
+  row(36,['Lifts','Rep Scheme','Starting Weight','Week 1','Week 2','Week 3','Week 4']);
+  row(56,['Cable Curl','4x8','','','','125 kg x 4','No']);
+  const image=ctx.createImageData(glyph.w,glyph.h);
+  for(let i=0;i<glyph.gray.length;i++){const v=glyph.gray[i],k=4*i;image.data[k]=image.data[k+1]=image.data[k+2]=v;image.data[k+3]=255;}
+  ctx.putImageData(image,left+edges[3]+100-Math.floor(glyph.w/2),59);
+  row(76,['Chin Up','3x6','','No','','No','No']);row(116,['Side Plank','3xMax','','No','','No','No']);row(136,['Bench Press','3x6','','No','','No','No']);
+  return canvas.toDataURL('image/png').split(',')[1];
+ },glyph);
+ await d.getByLabel('Screenshot layout').selectOption('grid');
+ await d.getByLabel('Choose screenshot').setInputFiles({name:'synthetic-isolated-grid.png',mimeType:'image/png',buffer:Buffer.from(photo,'base64')});
+ await expect(d.getByRole('status')).toContainText('Grid ready',{timeout:55000});
+ const grid=d.getByLabel('Review spreadsheet grid');
+ await expect(grid).toHaveValue(/1\tCable Curl\t4x8\t\t340,582,146,656,492\t\t125 kg x 4\tNo/);
+ const before=await grid.inputValue(),option=d.getByRole('button',{name:'Isolated detail read: '+glyph.text,exact:true});
+ await expect(option).toBeVisible();
+ await expect(d.getByRole('button',{name:'Cell read: '+glyph.prior,exact:true}).first()).toBeVisible();
+ await expect(d.getByRole('button',{name:'Preview spreadsheet'})).toBeDisabled();
+ await option.click();await expect(grid).toHaveValue(before);
+ await expect(d.getByRole('button',{name:'Continue to import review'})).toBeDisabled();
+ expect(await counts(page)).toEqual([0,0,0]);await d.getByRole('button',{name:'Cancel',exact:true}).click();expect(await counts(page)).toEqual([0,0,0]);
 });
