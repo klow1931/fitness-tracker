@@ -1,11 +1,11 @@
 /* Bounded local numeric-line recognition. All training examples synthetic.
  * Reads actual cell pixels in order; cannot verify or write a performed set. */
 (function(root,factory){
- if(typeof module==='object'&&module.exports)module.exports=factory(require('./screenshot-line-model'),require('./screenshot-refined-line-model'),require('./screenshot-wide-line-model'));
- else root.LoadnoteScreenshotLines=factory(root.LoadnoteScreenshotLineModel,root.LoadnoteScreenshotRefinedLineModel,root.LoadnoteScreenshotWideLineModel);
-})(globalThis,function(model,refinedModel,wideModel){
+ if(typeof module==='object'&&module.exports)module.exports=factory(require('./screenshot-line-model'),require('./screenshot-refined-line-model'),require('./screenshot-wide-line-model'),require('./screenshot-notation-model'));
+ else root.LoadnoteScreenshotLines=factory(root.LoadnoteScreenshotLineModel,root.LoadnoteScreenshotRefinedLineModel,root.LoadnoteScreenshotWideLineModel,root.LoadnoteScreenshotNotationModel);
+})(globalThis,function(model,refinedModel,wideModel,notationModel){
  'use strict';
- const LABELS='0123456789,.:x+&@/-',H=16,MAX_W=320,BEAM=12;
+ const LABELS='0123456789,.:x+&@/-',NOTATION_LABELS=LABELS+'%abcdefghijklmnopqrstuvwyz',H=16,MAX_W=320,BEAM=12;
  const normalize=value=>String(value??'').trim().toLowerCase().replace(/×/g,'x').replace(/\s+/g,'').replace(/,+$/,'');
  // A reading is never a verified weight. Only numeric notation with
  // corroborating OCR or a distinct physical-glyph path is eligible; protect
@@ -72,7 +72,7 @@
   for(let y=0;y<H;y++)out.set(pixels.subarray(y*ow,(y+1)*ow),y*(ow+4)+2);
   return {data:out,w:ow+4,h:H};
  }
- function infer(prepared,layers=model){
+ function infer(prepared,layers=model,labels=LABELS){
   let {data,w,h}=prepared;
   for(let k=0;k<layers.length;k++){
    const {input,output,kh,kw,sh,sw,ph,pw,weights,bias}=layers[k];
@@ -96,13 +96,13 @@
   if(h!==1)return null;
   const frames=[];
   for(let x=0;x<w;x++){
-   const vals=Array.from({length:LABELS.length+1},(_,k)=>data[k*w+x]),m=Math.max(...vals);
+   const vals=Array.from({length:labels.length+1},(_,k)=>data[k*w+x]),m=Math.max(...vals);
    const norm=m+Math.log(vals.reduce((s,v)=>s+Math.exp(v-m),0));frames.push(vals.map(v=>v-norm));
   }
   return frames;
  }
  const sum=(a,b)=>a===-Infinity?b:b===-Infinity?a:Math.max(a,b)+Math.log1p(Math.exp(-Math.abs(a-b)));
- function decode(frames){
+ function decode(frames,labels=LABELS){
   let beam=[{text:'',pb:0,pn:-Infinity,score:0}];
   for(const probs of frames){
    const next=new Map();
@@ -118,7 +118,7 @@
     offer(b.text,total+probs[0],-Infinity);
     const last=b.text.at(-1);
     for(const {p,k} of best){
-     const ch=LABELS[k-1];
+     const ch=labels[k-1];
      if(ch===last){offer(b.text,-Infinity,b.pn+p);if(b.text.length<60)offer(b.text+ch,-Infinity,b.pb+p);}
      else if(b.text.length<60)offer(b.text+ch,-Infinity,total+p);
     }
@@ -127,14 +127,14 @@
   }
   return beam.filter(x=>x.text).map((x,i)=>({text:x.text,score:x.score,confidence:Math.exp(x.score/x.text.length),margin:i===0?x.score-(beam[1]?.score??x.score-10):0}));
  }
- function read(cell,layers=model,maxWidth=MAX_W){const p=prepare(cell,maxWidth);if(!p||!layers)return null;const frames=infer(p,layers);return frames?decode(frames):null;}
+ function read(cell,layers=model,maxWidth=MAX_W,labels=LABELS){const p=prepare(cell,maxWidth);if(!p||!layers)return null;const frames=infer(p,layers,labels);return frames?decode(frames,labels):null;}
 
  // Several bounded contrast views of the same physical ink. These are
  // not independent evidence: each accepted view must still agree with
  // a distinct glyph path or unconstrained OCR. If qualified reads
  // disagree, retain the earlier proposal instead.
- function readViews(cell,layers=model,maxWidth=MAX_W){
-  const base=read(cell,layers,maxWidth);if(!base)return [];
+ function readViews(cell,layers=model,maxWidth=MAX_W,labels=LABELS){
+  const base=read(cell,layers,maxWidth,labels);if(!base)return [];
   const {w,h,gray}=cell,ink=Array.from(gray,v=>(255-v)/255);
   const grayFrom=fn=>ink.map((v,i)=>Math.round(255*(1-Math.max(0,Math.min(1,fn(v,i))))));
   const sharp=grayFrom((v,i)=>{
@@ -143,7 +143,7 @@
    return v+.45*(v-total/n);
   });
   const darker=grayFrom(v=>v**.80),lighter=grayFrom(v=>v**1.25);
-  return [base,read({...cell,gray:sharp},layers,maxWidth),read({...cell,gray:darker},layers,maxWidth),read({...cell,gray:lighter},layers,maxWidth)].filter(p=>p?.length);
+  return [base,read({...cell,gray:sharp},layers,maxWidth,labels),read({...cell,gray:darker},layers,maxWidth,labels),read({...cell,gray:lighter},layers,maxWidth,labels)].filter(p=>p?.length);
  }
  function chooseViews(previous,physical,wide,views,glyphPaths){
   const choices=new Set(views.map(p=>choose(previous,physical,wide,p,glyphPaths)).filter(Boolean));
@@ -197,6 +197,7 @@
  // contain different mistakes. Never infer a missing set or delimiter.
  function readWideViews(cell){return wideModel?readViews(cell,wideModel):[];}
  function readLongViews(cell){return [model,refinedModel,wideModel].map(m=>m?readViews(cell,m,720):[]);}
+ function readNotationViews(cell){return notationModel?readViews(cell,notationModel,480,NOTATION_LABELS):[];}
  // A faint, unbroken worksheet rule along the first/last two rows or
  // columns can distort the aspect of the entire physical line. Remove
  // only strips with broadly distributed ink, never internal marks.
@@ -212,6 +213,29 @@
   }
   const data=[];for(let y=t;y<b;y++)for(let x=l;x<r;x++)data.push(gray[y*w+x]);
   return {cell:{ink:true,w:r-l,h:b-t,gray:data},changed:l>0||r<w||t>0||b<h};
+ }
+ // Some screenshots leave dotted horizontal rules one pixel inside a
+ // whitespace margin. Discard only a row of pervasive low-contrast ink
+ // spanning the full cell width; preserve nearby punctuation.
+ function isolateRuling(cell){
+  const base=isolate(cell);if(!base)return null;
+  const {w,h,gray}=base.cell;let t=0,b=h;
+  const occupied=y=>Array.from({length:w},(_,x)=>255-gray[y*w+x]);
+  const blank=y=>occupied(y).filter(v=>v>=28).length/w<=.05;
+  const rule=y=>{
+   if(w<20)return false;
+   const a=occupied(y),dark=a.filter(v=>v>=28).length/w;
+   if(dark<.55||dark<.85&&Math.max(...a)>125)return false;
+   const size=Math.min(12,Math.floor(w/3));
+   for(let i=0;i<size;i++)if(!a.slice(Math.floor(i*w/size),Math.floor((i+1)*w/size)).some(v=>v>=28))return false;
+   return true;
+  };
+  if(h>=8&&rule(0)&&blank(1))t=1;
+  else if(h>=8&&blank(0)&&rule(1))t=2;
+  if(b-t>=8&&rule(h-1)&&blank(h-2))b=h-1;
+  else if(b-t>=8&&blank(h-1)&&rule(h-2))b=h-2;
+  if(t===0&&b===h)return {...base,dotted:false};
+  return {cell:{ink:true,w,h:b-t,gray:gray.slice(t*w,b*w)},changed:true,dotted:true};
  }
  const withoutRule=value=>normalize(String(value||'').replace(/^\s*[|¦]\s*/,''));
  const textual=value=>/\b(?:yes|no|skip|lb|lbs|kg|rpe|bw|bodyweight|hold|amrap)\b|\d\s*[@%]|[a-z]{3,}/i.test(String(value||''));
@@ -268,6 +292,176 @@
    const separators=!!glyph?.slice(0,5).some(g=>g.mean>=.85&&g.quality>=-.5&&g.text.replace(/[.]/g,',')===value);
    const proof={value,families:true,geometry:!!geometry,glyph:independent,unanimous,separators,numeric:normalize(numeric)===value};
    if(isolatedCandidate(previous,physical,wide,value,proof,scheme,numeric))choices.push(proof);
+  }
+  return choices.length===1?choices[0]:null;
+ }
+
+ // Open-vocabulary synthetic model reads letters, units and percent signs
+ // separately from the numeric-only families. It can corroborate already
+ // observed text, never complete an unreadable note.
+ const notePrefix=value=>String(value||'').match(/^([A-Za-z][A-Za-z .'-]{2,60})(,\s*|\s+)(?=\d)/);
+ const unitList=value=>/^\d+(?:\.\d+)?(?:kg|lbs?)(?:,\d+(?:\.\d+)?(?:kg|lbs?))*$/.test(normalize(value));
+ const units=value=>String(value||'').toLowerCase().match(/\b(?:kg|lbs?)\b/g)||[];
+ const durationList=value=>/^:\d{1,3}(?:,:\d{1,3})+$/.test(normalize(value));
+ const timedScheme=scheme=>scheme?.filter(v=>/^\s*\d+\s*[x×]\s*(?::\s*(?:max|\d{1,3})|max\s*time)\s*$/i.test(String(v||''))).length>=2;
+ const pctTokens=value=>String(value||'').match(/\d+(?:\.\d+)?\s*%/g)||[];
+ const notationEligible=(previous,physical,scheme)=>{
+  if(!previous)return false;
+  return !notePrefix(previous)&&!units(previous).length&&([previous,...physical].some(v=>String(v||'').includes('%'))||durationList(previous)||timedScheme(scheme)||physical.filter(v=>/(?:^|[,\s]):\d/.test(v||'')).length>=2);
+ };
+
+ const tokenShape=value=>String(value||'').split(',').map(t=>t.trim().replace(/\s+/g,'').length).join(',');
+ function anchoredTail(previous,physical){
+  const p=notePrefix(previous);if(!p)return null;
+  const tail=previous.slice(p[0].length),shape=tokenShape(tail),count=plainCount(tail);
+  if(count<2||count>12||[previous,...physical].some(v=>typedMarker(v).length)||/[a-z]{3,}/i.test(tail))return null;
+  const aligned=physical.filter(v=>{const q=notePrefix(v);return q&&normalize(q[1])===normalize(p[1])&&plainCount(v.slice(q[0].length))===count&&tokenShape(v.slice(q[0].length))===shape;});
+  return aligned.length>=2?{prefix:p[0],tail,shape,count}:null;
+ }
+ function noteTailCrops(cell,previous,physical){
+  const anchor=anchoredTail(previous,physical),z=isolateRuling(cell);if(!anchor||!z)return [];
+  const {w,h,gray}=z.cell,{prefix,tail}=anchor;
+  const occupied=Array.from({length:w},(_,x)=>{for(let y=0;y<h;y++)if(255-gray[y*w+x]>=52)return true;return false;});
+  const gaps=[];let start=-1;
+  for(let x=0;x<=w;x++){if(!occupied[x]&&x<w){if(start<0)start=x;}else if(start>=0){if(start>0&&x<w&&x-start>=2)gaps.push([start,x]);start=-1;}}
+  const left=occupied.indexOf(true),right=occupied.lastIndexOf(true)+1;if(left<0||right<=left)return [];
+  const estimate=left+(right-left)*prefix.length/(prefix.length+tail.length);
+  return gaps.filter(([s,e])=>e>left+(right-left)*.15&&s<right-(right-left)*.15).sort((a,b)=>Math.abs((a[0]+a[1])/2-estimate)-Math.abs((b[0]+b[1])/2-estimate)).slice(0,5).map(([s,e])=>{
+   const cut=Math.floor((s+e)/2),data=[];for(let y=0;y<h;y++)data.push(...gray.slice(y*w+cut,y*w+right));
+   return {cell:{w:right-cut,h,ink:true,gray:data},cut};
+  });
+ }
+ function tailCandidate(previous,physical,wide,value,proof){
+  const anchor=anchoredTail(previous,physical);if(!anchor||!proof?.tail||!value.startsWith(anchor.prefix)||normalize(value)===normalize(previous))return false;
+  if(typedMarker(wide).length)return false;
+  const result=value.slice(anchor.prefix.length);
+  // Only recognize the existing numeric portion. Preserve the literal
+  // text, punctuation, set boundaries and observed number of glyph slots.
+  return /^\d+(?:\.\d+)?(?:,\d+(?:\.\d+)?)+$/.test(result)&&tokenShape(result)===anchor.shape&&
+   punctuation(result).replace(/,/g,'')===punctuation(anchor.tail).replace(/,/g,'')&&plainCount(result)===anchor.count&&
+   (proof.glyph===true||proof.allViews===true&&proof.full===true);
+ }
+ function chooseTail(previous,physical,wide,parts,fullFamilies){
+  const anchor=anchoredTail(previous,physical);if(!anchor)return null;
+  const choices=new Map();
+  for(const part of parts){
+   const families=part.families;if(families?.length!==3)continue;
+   const maps=families.map(f=>votesFor(f,t=>normalize(t),.88,.45));
+   for(const t of new Set(maps.flatMap(m=>[...m.keys()]))){
+    const h=maps.map(m=>m.get(t));if(h.some(x=>!x)||h.filter(x=>x.count>=2&&x.peak>=.92&&x.margin>=.7).length<3)continue;
+    const glyph=!!part.glyph?.slice(0,5).some(g=>g.text===t&&g.mean>=.90&&g.quality>=-.5);
+    const allViews=families.every(f=>f.length===4&&f.every(p=>p[0]?.text===t&&p[0].confidence>=.93&&p[0].margin>=.8));
+    const project=x=>normalize(x).split(',').slice(-anchor.count).join(',');
+    // Confidence of the full numeric-only line is penalized by the
+    // already anchored letters. Require unanimous suffix recognition
+    // across all twelve views if using it instead of an exact glyph path.
+    const full=fullFamilies?.length===3&&fullFamilies.every(f=>f.length===4&&f.every(p=>p[0]?.confidence>=.70&&project(p[0].text)===t));
+    const proof={value:anchor.prefix+t,tail:true,glyph,allViews,full};
+    if(tailCandidate(previous,physical,wide,proof.value,proof))choices.set(t,proof);
+   }
+  }
+  return choices.size===1?[...choices.values()][0]:null;
+ }
+
+ function unitCrops(cell,previous,physical){
+  const key=units(previous).join(',');if(!key||physical.filter(x=>units(x).join(',')===key).length<2)return [];
+  const candidates=physical.filter(v=>unitList(v)&&units(v).join(',')===key&&normalize(v)!==normalize(previous));
+  if(!candidates.length)return [];
+  const z=isolateRuling(cell);if(!z)return [];const {w,h,gray}=z.cell;
+  const active=Array.from({length:w},(_,x)=>{let sum=0,max=0;for(let y=0;y<h;y++){const d=255-gray[y*w+x];sum+=d;max=Math.max(max,d);}return max>=65&&sum>=90;});
+  const runs=[];let start=-1;
+  for(let x=0;x<=w;x++){if(active[x]&&start<0)start=x;else if(!active[x]&&start>=0){runs.push([start,x]);start=-1;}}
+  const groups=[];for(const [s,e] of runs){if(groups.length&&s-groups.at(-1)[1]<Math.max(2,Math.round(h*.22)))groups.at(-1)[1]=e;else groups.push([s,e]);}
+  // No implied units or missing text: there must be a distinct physical
+  // numeric group and a separate unit group for every observed entry.
+  if(groups.length!==2*units(previous).length||groups.length>24)return [];
+  return groups.filter((_,i)=>i%2===0).map(([s,e])=>{let data=[];for(let y=0;y<h;y++)data.push(...gray.slice(y*w+s,y*w+e));return {ink:true,w:e-s,h,gray:data};});
+ }
+ function unitCandidate(previous,physical,wide,value,proof){
+  if(!proof?.unit||!unitList(value)||normalize(previous)===normalize(value)||!physical.some(v=>normalize(v)===normalize(value)))return false;
+  const target=units(value).join(',');if(!target||units(previous).join(',')!==target||physical.filter(v=>units(v).join(',')===target).length<2)return false;
+  if([previous,...physical,wide].some(v=>String(v||'').includes('%')||/@\s*\d|\d\s*[-/+&x×]\s*\d|(?:^|[,\s]):\d/i.test(v||'')))return false;
+  if([previous,...physical].some(v=>units(v).length&&units(v).join(',')!==target||/\b(?:yes|no|skip|rpe|rir|bw|hold|amrap)\b/i.test(v||'')))return false;
+  // Restrict the proposal to a directly seen whole cell and corroborate
+  // each value independently. Never synthesize or convert a unit.
+  return true;
+ }
+ function chooseUnit(previous,physical,wide,parts){
+  if(!parts?.length)return null;const choices=[];
+  for(const value of new Set(physical.filter(v=>unitList(v)))){
+   const tokens=normalize(value).split(',').map(v=>v.match(/^\d+(?:\.\d+)?/)[0]);
+   if(tokens.length!==parts.length)continue;
+   const matches=parts.every((part,i)=>{
+    const t=tokens[i],maps=part.map(f=>votesFor(f,x=>normalize(x),.80,.4)),hits=maps.map(m=>m.get(t));
+    return hits.every(Boolean)&&hits.filter(h=>h.count>=2&&h.peak>=.94&&h.margin>=.75).length>=2&&
+     !maps.some(m=>[...m].some(([v,h])=>v!==t&&h.count>=2&&strong(h)));
+   });
+   const proof={value,unit:true};
+   if(matches&&unitCandidate(previous,physical,wide,value,proof))choices.push(proof);
+  }
+  return choices.length===1?choices[0]:null;
+ }
+ function notationCandidate(previous,physical,wide,value,proof,scheme){
+  if(!previous||!proof?.notation||normalize(previous)===normalize(value))return false;
+  const actual=[previous,...physical];
+  const known=value=>String(value||'').match(/\b(?:yes|no|skip|rpe|rir|bw|bodyweight|hold|amrap|sec|secs|min|mins)\b|@\s*\d+(?:\.\d+)?|\d\s*[-/]\s*\d/gi)||[];
+  if(actual.some(x=>known(x).length)||known(wide).length)return false;
+  if(!valid(value)||actual.some(x=>units(x).length||notePrefix(x)||known(x).length||/,[\s]*,/.test(x||'')))return false;
+  // A lone damaged percent mark can be rejected only if a reader with
+  // a trained percent glyph and the independent numeric/glyph readers
+  // agree. Any two actual views, matching number, or meaningful note
+  // stops promotion. Earlier originals remain visible for review.
+  const percentages=physical.filter(x=>String(x||'').includes('%'));
+  if(percentages.length>=2)return false;
+  const digits=normalize(value).match(/\d+(?:\.\d+)?/g)||[];
+  if([...actual,wide].some(x=>pctTokens(x).some(p=>digits.includes(p.replace(/\s*%/,'')))))return false;
+  if(String(previous).includes('%')&&!percentages.some(x=>normalize(x)===normalize(previous)))return false;
+  if(actual.some(x=>/[a-z]{3,}/i.test(x||'')))return false;
+  const m=markers(value);
+  if(markers(previous).some(ch=>!m.includes(ch))||physical.some(x=>explicit(x).some(ch=>!m.includes(ch))))return false;
+  if(durationList(value)){
+   if(!timedScheme(scheme)&&physical.filter(x=>/(?:^|[,\s]):\d/.test(x||'')).length<2)return false;
+   // A scheme corroborates only the visible timing notation, not values or
+   // set count. All actual duration digits must come from the four readers.
+   const direct=physical.some(v=>{const a=normalize(v),clean=normalize(value);return a.replace(/:/g,'')===clean.replace(/:/g,'')&&a.split(',').length===clean.split(',').length&&
+    (clean.match(/:/g)||[]).length-(a.match(/:/g)||[]).length<=1;});
+   return proof.numeric===true&&proof.full===true&&(proof.glyph===true||percentages.length===0&&direct&&physical.filter(x=>/(?:^|[,\s]):\d/.test(x||'')).length>=2);
+  }
+  if(!percentages.length||markers(value).length||m.length||!proof.glyph)return false;
+  const wordCount=x=>String(x||'').trim().split(/(?:,\s*|\.\s+|\s+)/).filter(Boolean).length;
+  if(valid(previous)&&normalize(previous).includes('.')&&punctuation(previous)!==punctuation(value)){
+   // A period followed by a visible gap is a possible broken separator.
+   // Keep a normally formatted decimal; require two actual aligned
+   // readings of the gap, and the four models plus exact glyph proof.
+   if(!/\.\s+\d/.test(previous)||physical.filter(x=>/\.\s+\d/.test(x||'')&&wordCount(x)===plainCount(value)).length<2||normalize(value).includes('.'))return false;
+  }
+  return proof.numeric===true&&proof.full===true&&physical.filter(x=>!String(x||'').includes('%')&&(plainCount(x)===plainCount(value)||wordCount(x)===plainCount(value))).length>=2;
+ }
+ function chooseNotation(previous,physical,wide,views,families,glyph,scheme){
+  if(!notationEligible(previous,physical,scheme)||!views?.length)return null;
+  const leaders=votesFor(views,t=>normalize(t),.85,.45),choices=[];
+  for(const [raw,ev]of leaders){
+   if(ev.count<2||ev.peak<.92||ev.margin<.75)continue;
+   if([...leaders].some(([t,x])=>t!==raw&&x.count>=2&&strong(x)))continue;
+   if(!valid(raw))continue;
+   const support=families.map(f=>votesFor(f,t=>normalize(t),.89,.45).get(raw));
+   const normal=support.every(x=>x)&&support.filter(x=>x.count>=2&&x.peak>=.92).length>=2;
+   // One direct unrestricted read may lose a single colon even when
+   // every numeric value was correctly read. Require the same comma
+   // positions and all original digits, more than one physical colon
+   // reading, no explicitly empty set, and a strong leader in all
+   // three numeric families plus the independent notation-family vote.
+   const timedDirect=durationList(raw)&&!physical.some(v=>/,[\s]*,/.test(v||''))&&
+    physical.filter(v=>/(?:^|[,\s]):\d/.test(v||'')).length>=2&&physical.some(v=>{const a=normalize(v);return a.replace(/:/g,'')===raw.replace(/:/g,'')&&a.split(',').length===raw.split(',').length&&
+     (raw.match(/:/g)||[]).length-(a.match(/:/g)||[]).length===1;});
+   const numeric=normal||timedDirect&&support.every(x=>x?.peak>=.94&&x.margin>=.75);
+   const value=raw;
+   // An independently segmented glyph alternative can be a little
+   // weaker only when all sixteen contrast/model leaders agree at
+   // unusually high confidence. Still require exact glyph sequence.
+   const allStrong=[...families,views].every(f=>f.length===4&&f.every(p=>p[0]?.text===raw&&p[0].confidence>=.97&&p[0].margin>=1.5));
+   const proof={value,notation:true,full:true,numeric,glyph:!!glyph?.slice(0,5).some(x=>x.text===raw&&x.quality>=-.45&&(x.mean>=.90||allStrong&&x.mean>=.82))};
+   if(notationCandidate(previous,physical,wide,value,proof,scheme))choices.push(proof);
   }
   return choices.length===1?choices[0]:null;
  }
@@ -422,5 +616,5 @@
   const value=result.join(',');
   return candidateKind(previous,physical,wide,value)?value:null;
  }
- return {read,readViews,readLongViews,isolate,readIsolated,chooseIsolated,isolatedCandidate,readRefinedViews,chooseRefined,readWideViews,chooseConsensus,relaxedCandidateKind,wideArtifactEligible,wideArtifactCandidate,normalize,prepare,infer,decode,eligible,candidateKind,choose,chooseViews};
+ return {read,readViews,readLongViews,readNotationViews,notationEligible,chooseNotation,notationCandidate,anchoredTail,noteTailCrops,chooseTail,tailCandidate,unitCrops,chooseUnit,unitCandidate,isolate,isolateRuling,readIsolated,chooseIsolated,isolatedCandidate,readRefinedViews,chooseRefined,readWideViews,chooseConsensus,relaxedCandidateKind,wideArtifactEligible,wideArtifactCandidate,normalize,prepare,infer,decode,eligible,candidateKind,choose,chooseViews};
 });

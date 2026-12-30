@@ -851,3 +851,106 @@ test('actual isolated and extended-width readers recover independent synthetic r
   assert.equal(L.chooseIsolated(cell.text,[cell.text,cell.text,cell.prior,cell.prior],'',z.families,glyph,z.geometry,cell.prior),null);
  }
 });
+
+test('dotted or inset rules are isolated without mutating glyphs or the original image',()=>{
+ const L=require('../src/product/screenshot-line-reader'),w=48,h=14,gray=Array(w*h).fill(255);
+ for(let x=0;x<w;x++)if(x%3!==2)gray[(h-2)*w+x]=175;
+ for(let y=3;y<9;y++)for(let x=10;x<15;x++)gray[y*w+x]=40;
+ const before=gray.slice(),cell={w,h,gray,ink:true};
+ const repaired=L.isolateRuling(cell);
+ assert.equal(repaired.dotted,true);assert.equal(repaired.cell.h,h-2);
+ assert.equal(repaired.cell.gray.filter(v=>v===40).length,30);assert.deepEqual(cell.gray,before);
+ const blank=L.isolateRuling({w,h,gray:Array(w*h).fill(255),ink:true});assert.equal(blank.dotted,false);
+});
+
+test('actual dotted rule repair recovers independent synthetic rasters without changing a correct prior',()=>{
+ const L=require('../src/product/screenshot-line-reader'),G=require('../src/product/screenshot-symbol-reader');
+ for(const cell of require('./fixtures/screenshot-dotted-detail-synthetic.json')){
+  const z=L.isolateRuling(cell);assert.equal(z.dotted,true);
+  const families=L.readLongViews(z.cell),glyph=G.recognize(z.cell);
+  assert.equal(L.chooseIsolated(cell.prior,cell.physical,'',families,glyph,true,cell.numeric,[]).value,cell.text);
+  assert.equal(L.chooseIsolated(cell.text,[cell.text,cell.text,cell.prior,cell.prior],'',families,glyph,true,cell.numeric,[]),null);
+ }
+});
+
+test('note number detail uses physically isolated numeric suffix, preserves text and count',()=>{
+ const L=require('../src/product/screenshot-line-reader'),G=require('../src/product/screenshot-symbol-reader');
+ for(const cell of require('./fixtures/screenshot-tail-detail-synthetic.json')){
+  const crops=L.noteTailCrops(cell,cell.prior,cell.physical);assert.ok(crops.length);
+  const parts=crops.map(c=>({families:L.readLongViews(c.cell),glyph:G.recognize(c.cell)})),full=L.readLongViews(cell);
+  const p=L.chooseTail(cell.prior,cell.physical,'',parts,full);
+  assert.equal(p.value,cell.value);
+  assert.equal(L.chooseTail(cell.text,[cell.text,cell.text,cell.prior,cell.prior],'',parts,full),null);
+  assert.equal(L.chooseTail(cell.prior,['Different note 35, 40','Changed label 35, 40',cell.prior,''],'',parts,full),null);
+  assert.equal(L.chooseTail(cell.prior,[cell.prior,cell.prior,'No',cell.prior],'',parts,full),null);
+ }
+});
+
+test('unit number detail validates each physical number against a directly observed full alternative',()=>{
+ const L=require('../src/product/screenshot-line-reader');
+ for(const cell of require('./fixtures/screenshot-unit-detail-synthetic.json')){
+  const parts=L.unitCrops(cell,cell.prior,cell.physical).map(c=>L.readLongViews(c));assert.ok(parts.length);
+  assert.equal(L.chooseUnit(cell.prior,cell.physical,'',parts).value,cell.value);
+  assert.equal(L.chooseUnit(cell.text,[cell.text,cell.text,cell.prior,cell.prior],'',parts),null);
+  assert.equal(L.chooseUnit(cell.prior,[cell.prior,cell.prior,cell.value.replace(/kg|lb/g,v=>v==='kg'?'lb':'kg'),cell.prior],'',parts),null);
+  assert.equal(L.chooseUnit(cell.prior,[cell.prior,cell.prior,cell.value+'%',cell.prior],'',parts),null);
+ }
+});
+
+test('notation reader rejects corroborated percentages and may cross-check physically observed durations',()=>{
+ const L=require('../src/product/screenshot-line-reader'),paths=v=>Array.from({length:4},()=>[{text:v,confidence:.98,margin:2}]);
+ const prior='98, 98, 96%',value='90,90,90',physical=[prior,'98,98,90','90,98,90',''];
+ const families=[paths(value),paths(value),paths(value)],glyph=[{text:value,mean:.98,quality:-.3}];
+ const p=L.chooseNotation(prior,physical,'',paths(value),families,glyph,['3x10','3x10']);
+ assert.equal(p.value,value);
+ assert.equal(L.chooseNotation(prior,[prior,'98,98,96%',value,''],'',paths(value),families,glyph,[]),null);
+ assert.equal(L.chooseNotation('98,98,90%', ['98,98,90%','98,98,90',value,''],'',paths(value),families,glyph,[]),null);
+ assert.equal(L.chooseNotation(prior,physical,'',paths('90,90,90%'),families,glyph,[]),null);
+ assert.equal(L.chooseNotation(prior,[prior,'No',value,''],'',paths(value),families,glyph,[]),null);
+ const timed=':45,:35,:30',held='145,135,138',tc=[held,'-45,35,1%)','45,39,MW',''];
+ const q=L.chooseNotation(held,tc,'',paths(timed),[paths(timed),paths(timed),paths(timed)],[{text:timed,mean:.97,quality:-.3}],['3x:Max','3x:Max']);
+ assert.equal(q.value,timed);
+ assert.equal(L.chooseNotation(held,tc,'',paths(timed),[paths(timed),paths(timed),paths(timed)],[{text:timed,mean:.97,quality:-.3}],['3x5','3x5']),null);
+});
+
+test('actual independently trained notation model distinguishes percent marks from numeric lists',()=>{
+ const L=require('../src/product/screenshot-line-reader'),G=require('../src/product/screenshot-symbol-reader');
+ for(const cell of require('./fixtures/screenshot-notation-detail-synthetic.json')){
+  const z=L.isolateRuling(cell),views=L.readNotationViews(z.cell),families=L.readLongViews(z.cell),glyph=G.recognize(z.cell);
+  if(cell.kind==='percent'){
+   assert.ok(views.every(p=>p[0].text===cell.text.replace(/\s+/g,'')));
+   const stripped=cell.text.replace(/%/g,''),prior=stripped.replace(/[05]/g,'8');
+   assert.equal(L.chooseNotation(prior,[prior,stripped,prior.replace(/\d+$/,'999%'),prior],'',views,families,glyph,[]),null);
+  }else {
+   assert.equal(L.chooseNotation(cell.prior,cell.physical,'',views,families,glyph,cell.scheme).value,cell.value);
+   assert.equal(L.chooseNotation(cell.value,[cell.value,cell.value,cell.prior,cell.prior],'',views,families,glyph,cell.scheme),null);
+  }
+ }
+});
+
+test('timed detail corroborates one lost colon but never fills an explicit empty set',()=>{
+ const L=require('../src/product/screenshot-line-reader'),paths=(v,n=4)=>Array.from({length:n},()=>[{text:v,confidence:.98,margin:2}]);
+ const prior=':25, 125 :2?',value=':25,:25,:25',physical=[prior,'25,125 25','25,:25,:25',''];
+ const f=[paths(value),[...paths(':25,:25,,:25',3),...paths(value,1)],[...paths(':25,:25,,:25',2),...paths(value,2)]];
+ // The actual OCR view has the exact digits and boundaries. A competing
+ // missing-set sequence among model views alone is not an actual set.
+ assert.equal(L.chooseNotation(prior,physical,'',paths(value),f,[],['3xMax Time','3xMax Time']).value,value);
+ assert.equal(L.chooseNotation(prior,[prior,'25,:25,,:25','25,:25,:25',''],'',paths(value),f,[],['3xMax Time','3xMax Time']),null);
+ assert.equal(L.chooseNotation(prior,[prior,'25,125 25','24,:25,:25',''],'',paths(value),f,[],['3xMax Time','3xMax Time']),null);
+});
+
+test('new ruling, note, unit and notation proposals are review-only, scoped to original physical cells',()=>{
+ const L=require('../src/product/screenshot-line-reader'),F=require('../src/product/screenshot-import');
+ const h=['Day','Lift','Rep Scheme','Starting Weight','Week 1','Week 2','Week 3','Week 4','Week 5','Week 6'];
+ const r=['1','Curl','3x5','','68,38,20','Blue handle 68,38,20','68 kg,38 kg,20 kg','68,38,90%','','No'];
+ const b=['1','Curl','3x5','','60,30,20','Blue handle 60,30,20','60 kg,30 kg,20 kg','68,38,20','','No'];
+ const path=v=>Array.from({length:4},()=>[{text:v,confidence:.98,margin:2}]),v='60,30,20';
+ const ruling=L.chooseIsolated(r[4],[r[4],b[4],'',''],'', [path(v),path(v),path(v)],[],true,'',[]);
+ const tail={value:b[5],tail:true,glyph:true,full:false,allViews:false};
+ const unit={value:b[6],unit:true},notation={value:v,notation:true,full:true,numeric:true,glyph:true};
+ const noteRow=['1','','','','','','','','',''];
+ const rows=F.combineDenseReadings([h,r],[h,r],[h,b],[[true,true,false,true,true,true,true,false,true]], [h,b],null,null,null,null,null,null,null,null,null,[h,['1','','','',ruling,'','','',ruling,ruling]],[h,['1','','','','',tail,'','','','']],[h,['1','','','','','',unit,'','','']],[h,['1','','','','','','',notation,'','']]);
+ assert.equal(rows.rows[1][4],v);assert.equal(rows.rows[1][5],b[5]);assert.equal(rows.rows[1][6],b[6]);
+ assert.equal(rows.rows[1][7],v);assert.equal(rows.rows[1][8],'');assert.equal(rows.rows[1][9],'No');
+ for(const label of ['Ruling detail read','Note number detail','Unit number detail','Notation detail read'])assert.ok(rows.issues.some(i=>i.options.some(o=>o.label===label)));
+});

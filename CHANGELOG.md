@@ -1,3 +1,7 @@
+# v7.54.0 — Dotted ruling, note, unit and notation recognition
+
+See [7.54.0](docs/releases-v7.54.md) for behavior and validation.
+
 # v7.53.0 — Isolated worksheet border and long-list recognition
 
 See [7.53.0](docs/releases-v7.53.md) for behavior and validation.

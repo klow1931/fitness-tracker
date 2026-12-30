@@ -1310,3 +1310,48 @@ test('isolated detail review uses actual synthetic pixels, keeps alternatives an
  await expect(d.getByRole('button',{name:'Continue to import review'})).toBeDisabled();
  expect(await counts(page)).toEqual([0,0,0]);await d.getByRole('button',{name:'Cancel',exact:true}).click();expect(await counts(page)).toEqual([0,0,0]);
 });
+
+for(const kind of ['ruling','tail','unit','notation']){
+ test(kind+' detail uses independent physical fixture and remains review-only',async({page})=>{
+  const fixture=kind==='ruling'?require('../fixtures/screenshot-dotted-detail-synthetic.json')[1]:kind==='tail'?require('../fixtures/screenshot-tail-detail-synthetic.json')[0]:kind==='unit'?require('../fixtures/screenshot-unit-detail-synthetic.json')[0]:require('../fixtures/screenshot-notation-detail-synthetic.json')[0];
+  await page.evaluate(({kind,fixture})=>{
+   const F=window.LoadnoteScreenshotImport,L=window.LoadnoteScreenshotLines,prior=fixture.prior,head=['Day','Lift','Rep Scheme','Starting Weight','Week 1','Week 2','Week 3','Week 4'];
+   const rows=value=>{const result=[head,['1','Cable Curl','4x8','',value,'','125 kg x 4','No'],['1','Chin Up','3x6','','No','','No','No'],['2','Side Plank','3xMax','','No','','No','No'],['2','Bench Press','3x6','','No','','No','No']];Object.defineProperty(result[1],'cellConfidence',{value:[100,100,100,100,40,100,100,100]});return result;};
+   let mode='';window.Tesseract={createWorker:async()=>({setParameters:async p=>{if(p.tessedit_pageseg_mode)mode=p.tessedit_pageseg_mode;},
+    recognize:async()=>mode==='7'?{data:{text:kind==='unit'?fixture.text:kind==='notation'?fixture.physical[2]:prior,confidence:30}}:mode==='13'?{data:{text:kind==='notation'?fixture.physical[3]:prior,confidence:95}}:{data:{blocks:[{}],text:prior}},terminate:async()=>{}})};
+   F.readGrid=()=>{const grid=rows(prior);Object.defineProperty(grid,'physicalLayout',{value:true});return grid;};
+   let atlas=0;F.readGridTiles=(blocks,layout)=>layout.pieces?[['Day','Numeric detail'],...layout.pieces.map(()=>['1',prior])]:rows(++atlas===1?prior:fixture.physical[1]);
+   // Exercise only the added repair pass. The corresponding actual
+   // readers use a fixed, independently generated pixel fixture so font
+   // availability cannot change the physical evidence across browsers.
+   L.chooseViews=()=>null;L.chooseRefined=()=>null;L.chooseConsensus=()=>null;L.readIsolated=()=>null;
+   window.LoadnoteScreenshotSymbols.choose=()=>null;window.LoadnoteScreenshotDigits.read=()=>null;
+   if(kind==='ruling'){const original=L.isolateRuling;L.isolateRuling=()=>original(fixture);L.noteTailCrops=()=>[];L.unitCrops=()=>[];}
+   if(kind==='tail'){const original=L.noteTailCrops;L.noteTailCrops=(cell,prev,physical)=>prev===prior?original(fixture,prev,physical):[];L.unitCrops=()=>[];}
+   if(kind==='unit'){const original=L.unitCrops;L.unitCrops=(cell,prev,physical)=>prev===prior?original(fixture,prev,physical):[];L.noteTailCrops=()=>[];}
+   if(kind==='notation'){const original=L.isolateRuling;L.isolateRuling=()=>original(fixture);L.chooseIsolated=()=>null;L.noteTailCrops=()=>[];L.unitCrops=()=>[];}else L.chooseNotation=()=>null;
+  },{kind,fixture});
+  await page.getByRole('button',{name:/Import training/}).click();await page.locator('#home-import-choice [data-import-choice=program]').click();
+  const d=await open(page);
+  const photo=await page.evaluate(fixture=>{
+   const canvas=document.createElement('canvas');canvas.width=1600;canvas.height=158;
+   const ctx=canvas.getContext('2d'),left=75,edges=[0,200,400,600,800,1000,1200,1400];ctx.fillStyle='white';ctx.fillRect(0,0,1600,158);
+   const row=(y,values)=>{ctx.fillStyle='#111';for(const x of edges)ctx.fillRect(left+x,y,2,20);ctx.font='12px monospace';ctx.textAlign='center';values.forEach((v,i)=>ctx.fillText(v,left+edges[i]+100,y+14));};
+   for(const base of [16,96]){ctx.fillStyle='#00e4ef';ctx.fillRect(left,base,1400,20);ctx.fillStyle='#111';ctx.fillRect(left,base,2,20);ctx.fillRect(left+1400,base,2,20);}
+   row(36,['Lifts','Rep Scheme','Starting Weight','Week 1','Week 2','Week 3','Week 4']);
+   row(56,['Cable Curl','4x8','','','','125 kg x 4','No']);
+   const img=ctx.createImageData(fixture.w,fixture.h);for(let i=0;i<fixture.gray.length;i++){const v=fixture.gray[i],k=4*i;img.data[k]=img.data[k+1]=img.data[k+2]=v;img.data[k+3]=255;}
+   ctx.putImageData(img,left+edges[3]+100-Math.floor(fixture.w/2),58);
+   row(76,['Chin Up','3x6','','No','','No','No']);row(116,['Side Plank','3xMax','','No','','No','No']);row(136,['Bench Press','3x6','','No','','No','No']);
+   return canvas.toDataURL('image/png').split(',')[1];
+  },fixture);
+  await d.getByLabel('Screenshot layout').selectOption('grid');await d.getByLabel('Choose screenshot').setInputFiles({name:'synthetic-'+kind+'-grid.png',mimeType:'image/png',buffer:Buffer.from(photo,'base64')});
+  await expect(d.getByRole('status')).toContainText('Grid ready',{timeout:55000});
+  const grid=d.getByLabel('Review spreadsheet grid'),before=await grid.inputValue(),label=kind==='ruling'?'Ruling detail read':kind==='tail'?'Note number detail':kind==='unit'?'Unit number detail':'Notation detail read';
+  expect(before).toContain('\t'+fixture.value+'\t\t125 kg x 4\tNo');
+  const option=d.getByRole('button',{name:label+': '+fixture.value,exact:true});
+  await expect(option).toBeVisible();await expect(d.getByRole('button',{name:'Cell read: '+fixture.prior,exact:true}).first()).toBeVisible();
+  await expect(d.getByRole('button',{name:'Preview spreadsheet'})).toBeDisabled();await option.click();await expect(grid).toHaveValue(before);await expect(d.getByRole('button',{name:'Continue to import review'})).toBeDisabled();
+  expect(await counts(page)).toEqual([0,0,0]);await d.getByRole('button',{name:'Cancel',exact:true}).click();expect(await counts(page)).toEqual([0,0,0]);
+ });
+}
