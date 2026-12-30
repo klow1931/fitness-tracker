@@ -141,3 +141,52 @@ test('offline Coach summarizes three distinct imports and exact training-week wi
  expect(await page.evaluate(()=>JSON.stringify([data.workouts,data.scheduledSessions,data.customPrograms]))).toEqual(snapshot);
  expect(await page.evaluate(()=>new Set(data.workouts.map(w=>w.historyImport.batchId)).size)).toBe(3);
 });
+
+test('offline Coach compares recorded performance across three imports without mistaking heavier singles for strength gains',async({page,context})=>{
+ await page.clock.install({time:new Date('2026-12-29T15:00:00Z')});
+ await visit(page);
+ const inputs=[
+  ['2026-10-18,A,Barbell Squat,5,100,kg,8,Completed','2026-10-18,A,Sumo Deadlift,1,180,kg,,Completed','2026-10-18,A,Barbell Close Grip Bench Press,1,95,kg,,Completed'],
+  ['2026-11-15,B,Barbell Squat,5,110,kg,8,Completed','2026-11-15,B,Sumo Deadlift,1,190,kg,,Completed','2026-11-15,B,Barbell Conventional Deadlift,5,140,kg,7,Completed'],
+  ['2026-12-13,C,Barbell Squat,1,140,kg,,Completed','2026-12-20,C,Barbell Squat,1,150,kg,,Completed','2026-12-20,C,Barbell Close Grip Bench Press,1,100,kg,,Completed','2026-12-27,C,Barbell Squat,1,250,kg,10,Planned']
+ ];
+ for(let i=0;i<inputs.length;i++){
+  await page.clock.setSystemTime(new Date(Date.UTC(2026,11,29,15,i)));
+  const d=await open(page);
+  await d.getByLabel('Or paste spreadsheet cells').fill(['Date,Workout ID,Exercise,Actual reps,Actual weight,Unit,Actual RPE,Status',...inputs[i]].join('\n'));
+  await d.getByRole('button',{name:'Preview completed workouts'}).click();
+  await d.getByRole('checkbox').check();
+  await d.getByRole('button',{name:/^Add \d+ workout/}).click();
+  await expect(d).not.toBeVisible();
+ }
+ await page.evaluate(()=>{setUnit('kg');showTab('coach');showSubTab('coach','co-chat');});
+ const snapshot=await page.evaluate(()=>JSON.stringify([data.workouts,data.scheduledSessions,data.customPrograms]));
+ await context.setOffline(true);
+ const ask=async(q,expected)=>{
+  const count=await page.locator('#chat-messages .assistant').count();
+  await page.locator('#chat-input').fill(q);await page.locator('#chat-send-btn').click();
+  await expect(page.locator('#chat-messages .assistant')).toHaveCount(count+1);
+  const msg=page.locator('#chat-messages .assistant').last();await expect(msg).toContainText(expected);return msg;
+ };
+ const first=await ask('Am I getting stronger on squat across all three imports, or did the program just put heavier singles on the bar?','Higher loads at the same reps and logged effort');
+ await expect(first).toContainText('140 kg (RPE unknown)');await expect(first).toContainText('150 kg (RPE unknown)');await expect(first).not.toContainText('250 kg');
+ await ask('What extra set information would make you more confident?','top set vs back-off');
+ const bench=await ask('What about bench?','Variation only; not evidence for the competition bench');
+ await expect(bench).toContainText('Actual RPE was not recorded');
+ const three=await ask('Compare my squat, bench, deadlift progress across all three imports','multiple separate saved movements match');
+ await expect(three).toContainText('Barbell Squat');
+ const conv=await ask('How is my Barbell Conventional Deadlift strength progress across all three imports?','Barbell Conventional Deadlift');
+ await expect(conv).not.toContainText('Sumo Deadlift');
+ await ask('How has my actual RPE changed over the last 11 weeks?','completed strength sets have actual RPE');
+ await ask('What is my estimated 1RM for squat bench deadlift across all three imports?','Latest eligible estimated 1RM');
+ expect(await page.evaluate(()=>JSON.stringify([data.workouts,data.scheduledSessions,data.customPrograms]))).toBe(snapshot);
+ const result=await page.evaluate(()=>LoadnoteCoachConversation.answer(data,'Am I getting stronger on squat across all three imports, or did the program just put heavier singles on the bar?',{asOf:'2026-12-29',unit:'kg'}));
+ expect(result.actions.length).toBeGreaterThan(0);
+ for(const ref of result.actions)expect(await page.evaluate(({workoutId,date})=>data.workouts.some(w=>w.id===workoutId&&w.date===date),ref)).toBe(true);
+ const ref=result.actions[0];
+ await first.getByRole('button',{name:ref.label,exact:true}).click();
+ const record=page.locator('#workout-history [data-hist-id='+JSON.stringify(ref.workoutId)+']');
+ await expect(record).toBeVisible();
+ await expect(record.locator(':scope > details:last-child')).toHaveAttribute('open','');
+ expect(await page.evaluate(()=>JSON.stringify([data.workouts,data.scheduledSessions,data.customPrograms]))).toBe(snapshot);
+});
