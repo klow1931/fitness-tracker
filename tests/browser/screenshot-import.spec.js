@@ -225,6 +225,9 @@ test('shows conflicting OCR values and the original cell, then asks for only mis
   const rows=()=>[head,['1','Box Squat','1x5, 2x5','','301','','125 kg x 4','No'],['1','Chin Up','3x6','','No','','No','No'],
    ['2','Side Plank','3xMax','','No','','No','No'],['2','Bench Press','3x6','','No','','No','No']];
   // Geometry and crop are real; OCR outputs are injected to force a known digit conflict.
+  // Exercise the raw OCR fallback when the optional second model abstains.
+  // The dedicated refined-line test below uses actual fixed pixels and both models.
+  window.LoadnoteScreenshotLines.chooseRefined=()=>null;
   let workers=0;
   window.Tesseract={createWorker:async()=>{
    const ordinal=++workers;let mode='',reads=0;
@@ -274,13 +277,11 @@ test('shows conflicting OCR values and the original cell, then asks for only mis
  await expect(dialog.getByRole('button',{name:'Full image: 301'})).toBeVisible();
  await expect(dialog.getByRole('button',{name:'Numeric detail: 303'})).toBeVisible();
  await expect(dialog.getByRole('button',{name:'Raw weight line: 305'})).toBeVisible();
- // The corroborating sequence models recover the actual physical 303 while
- // the old raw 305 remains available; neither value is automatically accepted.
- await expect(dialog.getByRole('button',{name:'Refined line read: 303'})).toBeVisible();
- await expect(dialog.getByLabel('Corrected cell value').first()).toHaveValue('303');
+ await expect(dialog.getByRole('button',{name:'Refined line read: 303'})).toHaveCount(0);
+ await expect(dialog.getByLabel('Corrected cell value').first()).toHaveValue('305');
  await dialog.getByRole('button',{name:'Read this cell again',exact:true}).click();
  await expect(dialog.getByRole('button',{name:'Focused cell: 304'})).toBeVisible();
- await expect(dialog.getByLabel('Review spreadsheet grid')).toHaveValue(/303/);
+ await expect(dialog.getByLabel('Review spreadsheet grid')).toHaveValue(/305/);
  await expect(preview).toBeDisabled();
  await dialog.getByRole('button',{name:'Numeric detail: 303'}).click();
  await dialog.getByLabel('Training week starts on').selectOption({label:'Sunday'});
