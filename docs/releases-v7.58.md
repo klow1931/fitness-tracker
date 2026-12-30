@@ -1,4 +1,4 @@
-# v7.58 — Recorded performance insights
+# Loadnote v7.58.0 — Recorded performance insights
 
 - Offline Coach can review three imported training blocks, compare squat, bench and deadlift independently, review exact exercise variants, and answer a follow-up about which set information would improve confidence. Existing two-lift trend, program, volume, and date-range routes are preserved.
 - Comparisons use explicitly completed sets from the corrected saved log, in the requested import/date range. They exclude warm-ups, skips, missing reps, unmarked completion, future records and ambiguous identities. Top singles are descriptive only. Same-rep, same-actual-RPE comparisons use the highest matching load per date and report mixed directions, never a tested max or an automatic load change. Actual RPE is not inferred from prescriptions.
