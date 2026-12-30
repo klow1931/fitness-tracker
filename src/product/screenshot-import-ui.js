@@ -197,15 +197,15 @@
   }
   // One physical cell at a time with generous margins: the single-line
   // reader can retain tiny punctuation and context lost by the sparse atlas.
-  function renderSingle(r,c,target){
+  function renderSingle(r,c,target,mode="raw"){
    const sample=kept[r]?.cells[c];if(!sample?.ink)return false;
-   const zoom=Math.min(7,1650/sample.w),pad=24;
+   const zoom=Math.min(mode==="raw"?7:8,1650/sample.w),pad=24;
    target.width=Math.ceil(sample.w*zoom)+2*pad;target.height=Math.ceil(sample.h*zoom)+2*pad;
    const out=target.getContext('2d');out.fillStyle='white';out.fillRect(0,0,target.width,target.height);
    const original=document.createElement('canvas');original.width=sample.w;original.height=sample.h;
    const ctx=original.getContext('2d'),pixels=ctx.createImageData(sample.w,sample.h);
    for(let k=0;k<sample.gray.length;k++){
-    const i=k*4,light=sample.gray[k];pixels.data[i]=pixels.data[i+1]=pixels.data[i+2]=light;pixels.data[i+3]=255;
+    const i=k*4,raw=sample.gray[k],light=mode==="note-contrast"?Math.max(0,Math.min(255,(raw-20)*255/215)):raw;pixels.data[i]=pixels.data[i+1]=pixels.data[i+2]=light;pixels.data[i+3]=255;
    }
    ctx.putImageData(pixels,0,0);out.imageSmoothingEnabled=true;out.imageSmoothingQuality='high';
    out.drawImage(original,pad,pad,sample.w*zoom,sample.h*zoom);original.width=original.height=0;
@@ -258,7 +258,7 @@
    return {positions,columns:1,dayNumbers:positions.map(()=>1),pieces:pieces.map(({r,c,part})=>({r,c,part}))};
   }
   render(false);
-  return {canvas,render,renderSingle,renderNumeric,readPixelDigits:(r,c,proposal)=>window.LoadnoteScreenshotDigits?.read(kept[r]?.cells[c],proposal),readPixelSymbols:(r,c)=>window.LoadnoteScreenshotSymbols?.recognize(kept[r]?.cells[c]),readPixelLine:(r,c)=>window.LoadnoteScreenshotLines?.readViews(kept[r]?.cells[c]),readRefinedLine:(r,c)=>window.LoadnoteScreenshotLines?.readRefinedViews(kept[r]?.cells[c]),dayNumbers:kept.map(r=>r.row.day),positions,columns:cols,layout:kept.map(r=>r.row),ink:kept.map(r=>r.cells.map(c=>c.ink)),edges,width:Math.round(bitmap.width*scale),height:Math.round(bitmap.height*scale),dense:true,trailingCrop:!!layout.trailingCrop};
+  return {canvas,render,renderSingle,renderNumeric,readPixelDigits:(r,c,proposal)=>window.LoadnoteScreenshotDigits?.read(kept[r]?.cells[c],proposal),readPixelSymbols:(r,c)=>window.LoadnoteScreenshotSymbols?.recognize(kept[r]?.cells[c]),readPixelLine:(r,c)=>window.LoadnoteScreenshotLines?.readViews(kept[r]?.cells[c]),readRefinedLine:(r,c)=>window.LoadnoteScreenshotLines?.readRefinedViews(kept[r]?.cells[c]),readWideLine:(r,c)=>window.LoadnoteScreenshotLines?.readWideViews(kept[r]?.cells[c]),dayNumbers:kept.map(r=>r.row.day),positions,columns:cols,layout:kept.map(r=>r.row),ink:kept.map(r=>r.cells.map(c=>c.ink)),edges,width:Math.round(bitmap.width*scale),height:Math.round(bitmap.height*scale),dense:true,trailingCrop:!!layout.trailingCrop};
  }
  // Suppress worksheet ruling and tinted cell backgrounds so the OCR can
  // detect words independently. Keep the untouched image for human review.
@@ -1088,7 +1088,7 @@
         // Work in verified physical cells; do not use training history,
         // upload anything or fill missing values. Yield and cap runtime.
         const digitReader=window.LoadnoteScreenshotDigits;
-        let digitLine,symbolLine;
+        let digitLine,symbolLine,completeLine,refinedLine,consensusLine;
         const symbolPaths=new Map();
         if(digitReader&&tiles.readPixelDigits){
          digitLine=gridRows.map((row,r)=>r===0?row:[row[0],...row.slice(1).map(()=> '')]);
@@ -1138,7 +1138,7 @@
         // rather than selecting characters under an OCR-shaped template.
         const lineReader=window.LoadnoteScreenshotLines;
         if(lineReader&&tiles.readPixelLine){
-         const lineReadings=gridRows.map((row,r)=>r===0?row:[row[0],...row.slice(1).map(()=> '')]);
+         const lineReadings=completeLine=gridRows.map((row,r)=>r===0?row:[row[0],...row.slice(1).map(()=> '')]);
          const end=performance.now()+20000;
          let count=0,examined=0;
          const linePaths=new Map();
@@ -1167,10 +1167,11 @@
          // Keep the earlier pass intact. Spend a separate bounded budget only
          // on unresolved cells with physical disagreement or low confidence.
          if(lineReader.chooseRefined&&tiles.readRefinedLine){
-          const refined=gridRows.map((row,r)=>r===0?row:[row[0],...row.slice(1).map(()=> '')]);
+          const refined=refinedLine=gridRows.map((row,r)=>r===0?row:[row[0],...row.slice(1).map(()=> '')]);
           const issues=new Set(combined.issues.map(i=>(i.line-1)+','+i.column));
           const until=performance.now()+15000;
           let n=0,accepted=0;
+          const refinedPaths=new Map();
           status.textContent='Cross-checking uncertain numeric lines…';
           for(const {r,c} of candidates){
            if(!active())return;
@@ -1182,6 +1183,7 @@
            n++;
            try{
             const base=linePaths.get(key),extra=tiles.readRefinedLine(r,c);
+            refinedPaths.set(key,extra);
             const glyph=symbolPaths.has(key)?symbolPaths.get(key):tiles.readPixelSymbols?.(r,c);
             const value=lineReader.chooseRefined(proposal,physical,wide,base,extra,glyph);
             if(value){refined[j][k]=value;accepted++;}
@@ -1190,7 +1192,72 @@
           }
           if(!active())return;
           if(accepted)combined=format.combineDenseReadings(gridRows,cells,other,tiles.ink,focused,numeric,rawLine,digitLine,symbolLine,lineReadings,refined);
+          // Use the larger independent reader only for still-flagged cells.
+          // Earlier successful whole-line choices stay intact; compare the
+          // same physical set positions, never the prescribed set count.
+          if(lineReader.chooseConsensus&&tiles.readWideLine){
+           const consensus=consensusLine=gridRows.map((row,r)=>r===0?row:[row[0],...row.slice(1).map(()=> '')]);
+           const flagged=new Set(combined.issues.map(i=>(i.line-1)+','+i.column));
+           const stop=performance.now()+22000;
+           let examined=0,changed=0;
+           status.textContent='Cross-checking individual set values in uncertain cells…';
+           for(const {r,c} of candidates){
+            if(!active())return;
+            if(examined>=100||performance.now()>=stop)break;
+            const j=r+1,k=c+1,key=j+','+k,proposal=combined.rows[j][k];
+            if(lineReadings[j][k]||refined[j][k]||!flagged.has(key))continue;
+            const physical=[cells[j][k],other?.[j]?.[k],focused[j][k],rawLine[j][k]],wide=gridRows[j][k];
+            const artifact=lineReader.wideArtifactEligible?.(proposal,physical,wide);
+            if(!artifact&&(!lineReader.eligible(proposal,physical,wide)||!linePaths.get(key)?.length||!refinedPaths.get(key)?.length))continue;
+            examined++;
+            try{
+             const paths=tiles.readWideLine(r,c);
+             const glyph=symbolPaths.has(key)?symbolPaths.get(key):tiles.readPixelSymbols?.(r,c);
+             const base=linePaths.get(key)||tiles.readPixelLine(r,c);
+             const extra=refinedPaths.get(key)||tiles.readRefinedLine(r,c);
+             const value=lineReader.chooseConsensus(proposal,physical,wide,base,extra,paths,glyph);
+             if(value){consensus[j][k]=value;changed++;}
+            }catch(e){/* retain the prior review on abstention */}
+            if(examined%2===0)await new Promise(resolve=>setTimeout(resolve,0));
+           }
+           if(!active())return;
+           if(changed)combined=format.combineDenseReadings(gridRows,cells,other,tiles.ink,focused,numeric,rawLine,digitLine,symbolLine,lineReadings,refined,consensus);
+          }
          }
+        }
+        // Reread notes with unconstrained OCR only. Two physical
+        // renderings must agree with an existing exact note reading.
+        // Never use numeric models to infer missing text or repeat words.
+        if(worker&&active()&&format.chooseNoteDetail){
+         const noteLine=gridRows.map((row,r)=>r===0?row:[row[0],...row.slice(1).map(()=> '')]);
+         const flagged=new Set(combined.issues.map(i=>(i.line-1)+','+i.column));
+         const end=performance.now()+18000,crop=document.createElement('canvas');let n=0,changed=0;
+         const within=async task=>{let timeout;try{return await Promise.race([task,new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('Text detail budget reached.')),Math.max(0,end-performance.now()));})]);}finally{clearTimeout(timeout);}};
+         try{
+          status.textContent='Checking uncertain text notes against the original cells…';
+          await within(worker.setParameters({tessedit_pageseg_mode:'7',tessedit_char_whitelist:''}));
+          for(const {r,c} of candidates){
+           if(!active())return;
+           if(n>=12||performance.now()>=end)break;
+           const j=r+1,k=c+1,key=j+','+k,proposal=combined.rows[j][k];
+           const physical=[cells[j][k],other?.[j]?.[k],focused[j][k],rawLine[j][k]];
+           if(!flagged.has(key)||!format.noteDetailEligible(proposal,physical))continue;
+           n++;const reads=[];
+           for(const mode of ['note-raw','note-contrast']){
+            if(!tiles.renderSingle(r,c,crop,mode))continue;
+            const result=await within(worker.recognize(crop,{}, {blocks:true}));if(!active())return;
+            const value=String(result?.data?.text||'').trim().replace(/\s+/g,' ').slice(0,500);
+            const words=(result?.data?.blocks||[]).flatMap(b=>(b.paragraphs||[]).flatMap(p=>(p.lines||[]).flatMap(l=>l.words||[])));
+            const scores=words.map(w=>w.confidence).filter(Number.isFinite),score=scores.length?Math.min(...scores):result?.data?.confidence;
+            if(value&&Number.isFinite(score))reads.push({value,score});
+           }
+           const value=format.chooseNoteDetail(proposal,physical,reads);
+           if(value){noteLine[j][k]=value;changed++;}
+          }
+         }catch(e){if(active()&&worker){worker.terminate().catch(()=>{});worker=null;}}
+         finally{crop.width=crop.height=0;}
+         if(!active())return;
+         if(changed)combined=format.combineDenseReadings(gridRows,cells,other,tiles.ink,focused,numeric,rawLine,digitLine,symbolLine,completeLine,refinedLine,consensusLine,noteLine);
         }
         gridRows=combined.rows;checkedCloseup=true;
         conflicts=combined.issues.map(issue=>{

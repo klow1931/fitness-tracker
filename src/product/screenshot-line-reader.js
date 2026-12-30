@@ -1,9 +1,9 @@
 /* Bounded local numeric-line recognition. All training examples synthetic.
  * Reads actual cell pixels in order; cannot verify or write a performed set. */
 (function(root,factory){
- if(typeof module==='object'&&module.exports)module.exports=factory(require('./screenshot-line-model'),require('./screenshot-refined-line-model'));
- else root.LoadnoteScreenshotLines=factory(root.LoadnoteScreenshotLineModel,root.LoadnoteScreenshotRefinedLineModel);
-})(globalThis,function(model,refinedModel){
+ if(typeof module==='object'&&module.exports)module.exports=factory(require('./screenshot-line-model'),require('./screenshot-refined-line-model'),require('./screenshot-wide-line-model'));
+ else root.LoadnoteScreenshotLines=factory(root.LoadnoteScreenshotLineModel,root.LoadnoteScreenshotRefinedLineModel,root.LoadnoteScreenshotWideLineModel);
+})(globalThis,function(model,refinedModel,wideModel){
  'use strict';
  const LABELS='0123456789,.:x+&@/-',H=16,MAX_W=320,BEAM=12;
  const normalize=value=>String(value??'').trim().toLowerCase().replace(/×/g,'x').replace(/\s+/g,'').replace(/,+$/,'');
@@ -192,5 +192,151 @@
   }
   return options.length===1&&options[0].kind?options[0].text:null;
  }
- return {read,readViews,readRefinedViews,chooseRefined,normalize,prepare,infer,decode,eligible,candidateKind,choose,chooseViews};
+ // A wider, separately trained model recognizes the entire cell and
+ // can corroborate exact aligned set tokens even when the full beams
+ // contain different mistakes. Never infer a missing set or delimiter.
+ function readWideViews(cell){return wideModel?readViews(cell,wideModel):[];}
+ const split=value=>valid(value)?normalize(value).split(','):null;
+ const votesFor=(views,project,minimum=.78,margin=.18)=>{
+  const out=new Map();
+  for(const path of views||[]){
+   const p=path[0];if(!p||p.confidence<minimum||p.margin<margin)continue;
+   const v=project(p.text);if(!v)continue;
+   const o=out.get(v)||{count:0,peak:0,margin:0};
+   o.count++;o.peak=Math.max(o.peak,p.confidence);o.margin=Math.max(o.margin,p.margin);out.set(v,o);
+  }
+  return out;
+ };
+ function supported(votes,value){return votes.map(v=>v.get(value)).filter(o=>o?.count>=2);}
+ function strong(o){return o.peak>=.90&&o.margin>=.5;}
+ // A lone OCR outlier can misread an ordinary glyph as an operator.
+ // Retain every marker in the current proposal and every explicit marker
+ // corroborated by two physical OCR views. A new complete candidate may
+ // disregard only a *single* conflicting OCR marker, with exact separate
+ // OCR/glyph evidence and agreement from all three model families.
+ function relaxedCandidateKind(previous,physical,wide,value,glyphSupported){
+  if(!eligible(previous,physical,wide)||!valid(value)||normalize(value)===normalize(previous))return '';
+  const raw=physical.some(v=>normalize(v)===normalize(value));
+  if(!raw&&!glyphSupported)return '';
+  const m=markers(value);
+  if(markers(previous).some(ch=>!m.includes(ch))||m.some(ch=>!physical.some(v=>markers(v).includes(ch))))return '';
+  for(const ch of ':x+&')if(!m.includes(ch)&&physical.filter(v=>explicit(v).includes(ch)).length>=2)return '';
+  return 'corroborated';
+ }
+ // A full-sheet OCR artifact can resemble a percentage even when
+ // independently isolated cell reads are all ordinary numeric text.
+ // Do not dismiss any percentage or note seen in the actual cell.
+ function wideArtifactEligible(previous,physical,wide){
+  if(!valid(previous)||normalize(previous).split(',').length<3||[previous,...physical].some(v=>note(v)||String(v||'').includes('%')))return false;
+  if(!/\d\s*%/.test(String(wide||''))||/\b(?:lbs?|kg|rpe|yes|no|skip|bw|drop\s*set|machine|band\s*assist|bodyweight|warmup|hold)\b/i.test(String(wide||'')))return false;
+  const percents=String(wide).match(/\d+(?:\.\d+)?\s*%/g)||[];
+  // If the percentage's number matches any observed token, it may be a
+  // real prescription even when the tiny cell OCR dropped the sign.
+  if(percents.length!==1||[previous,...physical].some(v=>String(v||'').match(/\d+(?:\.\d+)?/g)?.includes(percents[0].replace(/\s*%/,''))))return false;
+  return physical.filter(v=>/\d/.test(String(v||''))).length>=2&&physical.some(v=>valid(v));
+ }
+ function wideArtifactCandidate(previous,physical,wide,value,glyphSupported){
+  return glyphSupported&&wideArtifactEligible(previous,physical,wide)&&valid(value)&&normalize(previous)!==normalize(value)&&punctuation(previous)===punctuation(value)&&markers(previous).join('')===markers(value).join('')&&physical.every(v=>explicit(v).every(ch=>markers(value).includes(ch)))?'pixel':'';
+ }
+ function chooseWideArtifact(previous,physical,wide,base,refined,third,glyphPaths){
+  if(!wideArtifactEligible(previous,physical,wide))return null;
+  const families=[base,refined,third],votes=families.map(f=>votesFor(f,v=>normalize(v),.88,.5)),choices=[];
+  for(const value of new Set(votes.flatMap(m=>[...m.keys()]))){
+   const sup=supported(votes,value),glyphSupported=!!glyphPaths?.slice(0,3).some(g=>g.text===value&&g.mean>=.92&&g.quality>=-.45);
+   if(sup.length!==3||!sup.every(strong))continue;
+   const kind=wideArtifactCandidate(previous,physical,wide,value,glyphSupported);
+   choices.push({value,glyphSupported,kind});
+  }
+  if(choices.length!==1||!choices[0].kind)return null;
+  return {value:choices[0].value,glyphSupported:true,wideArtifact:true};
+ }
+ function chooseConsensus(previous,physical,wide,base,refined,third,glyphPaths,schemeReads){
+  if(!base?.length||!refined?.length||!third?.length)return null;
+  if(!eligible(previous,physical,wide))return chooseWideArtifact(previous,physical,wide,base,refined,third,glyphPaths);
+  const families=[base,refined,third],leaders=families.map(x=>votesFor(x,v=>normalize(v)));
+  const proposals=new Set(leaders.flatMap(m=>[...m.keys()]));
+  const matched=[];
+  for(const value of proposals){
+   const sup=supported(leaders,value);
+   const kind=candidateKind(previous,physical,wide,value);
+   const independent=physical.some(v=>normalize(v)===value)||glyphPaths?.slice(0,5).some(p=>p.text===value);
+   // A competing consensus includes the prior, not just new candidates.
+   if(sup.length===3&&sup.filter(strong).length>=2||sup.length>=2&&sup.some(strong)&&independent)matched.push({value,kind});
+  }
+  if(matched.length===1&&matched[0].kind)return matched[0].value;
+  // When all three model families have a strong leader and at least one
+  // family repeats it, independent agreement can outweigh a single
+  // family's lower-quality contrast view. No rival two-family consensus.
+  if(matched.length<=1){
+   const lists=families.map(f=>f.map(p=>p[0]).filter(p=>p?.confidence>=.94&&p.margin>=.65).map(p=>p.text));
+   const shared=[...new Set(lists.flat())].filter(t=>lists.every(x=>x.includes(t))&&lists.some(x=>x.filter(y=>y===t).length>=2));
+   if(shared.length===1&&candidateKind(previous,physical,wide,shared[0])&&![...new Set(lists.flat())].some(t=>t!==shared[0]&&lists.filter(x=>x.filter(y=>y===t).length>=2).length>=2))return shared[0];
+  }
+  // The larger model and both older families must read the same complete
+  // sequence with confidence, including independent exact OCR/glyph
+  // corroboration. A competing consensus blocks this exception.
+  if(matched.length<=1){
+   const relaxed=families.map(x=>votesFor(x,v=>normalize(v),.85,.45));
+   const options=[];
+   for(const value of new Set(relaxed.flatMap(m=>[...m.keys()]))){
+    const sup=relaxed.map(m=>m.get(value)),all=sup.every(Boolean);
+    const glyphSupported=!!glyphPaths?.slice(0,5).some(g=>g.text===value);
+    if(!all||sup.filter(v=>v.count>=2).length<2||sup.filter(v=>v.peak>=.94&&v.margin>=.8).length<2)continue;
+    const kind=relaxedCandidateKind(previous,physical,wide,value,glyphSupported);
+    if(!kind)continue;
+    const rival=[...new Set(relaxed.flatMap(m=>[...m.keys()]))].some(v=>v!==value&&relaxed.filter(m=>(m.get(v)?.count||0)>=2&&strong(m.get(v))).length>=2);
+    if(!rival)options.push({value,glyphSupported});
+   }
+   if(options.length===1)return options[0];
+  }
+  if(matched.length)return null;
+  // Aligned set tokens can be read separately by the different model
+  // families. Require a valid comma count already corroborated by two
+  // real OCR views; forbid count shifts, punctuation changes or lost
+  // explicitly observed notation in each individual token.
+  const prior=split(previous);if(!prior||prior.length<1||prior.length>12)return null;
+  const aligned=physical.map(split).filter(v=>v?.length===prior.length);
+  if(aligned.length<2)return null;
+  const glyph=(glyphPaths||[]).slice(0,5).map(p=>split(p.text)).filter(v=>v?.length===prior.length);
+  const result=prior.slice();
+  for(let i=0;i<prior.length;i++){
+   const project=value=>{const p=split(value);return p?.length===prior.length?p[i]:'';};
+   const sets=families.map(v=>votesFor(v,project));
+   const possible=new Set(sets.flatMap(m=>[...m.keys()]));
+   const choices=[];
+   for(const value of possible){
+    const evidence=supported(sets,value),external=aligned.some(p=>p[i]===value)||glyph.some(p=>p[i]===value);
+    if((evidence.length===3&&evidence.filter(strong).length>=2||evidence.length>=2&&evidence.some(strong)&&external))choices.push(value);
+   }
+   // A token can still contain two different damaged digits. If the
+   // sequence length and every non-digit position are independently
+   // aligned, compare exact digit slots rather than shifting a set.
+   if(choices.length===0){
+    const mask=v=>v.replace(/\d/g,'#'),shape=mask(prior[i]);
+    const alignedTokens=aligned.map(v=>v[i]).filter(v=>mask(v)===shape);
+    if(alignedTokens.length<2)continue;
+    const glyphTokens=glyph.map(v=>v[i]).filter(v=>mask(v)===shape);
+    const digits=[...prior[i]];
+    for(let k=0;k<digits.length;k++){
+     if(!/\d/.test(digits[k]))continue;
+     const projectDigit=value=>{const p=split(value);return p?.length===prior.length&&mask(p[i])===shape?p[i][k]:'';};
+     const positions=families.map(v=>votesFor(v,projectDigit));
+     const options=[];
+     for(const ch of new Set(positions.flatMap(m=>[...m.keys()]))){
+      const ev=supported(positions,ch),external=alignedTokens.some(t=>t[k]===ch)||glyphTokens.some(t=>t[k]===ch);
+      if(ev.length===3&&ev.every(strong)||ev.length>=2&&ev.some(strong)&&external)options.push(ch);
+     }
+     if(options.length===1)digits[k]=options[0];
+    }
+    const joined=digits.join('');if(joined!==prior[i])choices.push(joined);
+   }
+   if(choices.length!==1)continue;
+   const value=choices[0];
+   if(value===prior[i]||punctuation(value)!==punctuation(prior[i])||markers(prior[i]).some(ch=>!markers(value).includes(ch))||aligned.some(p=>explicit(p[i]).some(ch=>!markers(value).includes(ch)))||markers(value).some(ch=>!aligned.some(p=>markers(p[i]).includes(ch))))continue;
+   result[i]=value;
+  }
+  const value=result.join(',');
+  return candidateKind(previous,physical,wide,value)?value:null;
+ }
+ return {read,readViews,readRefinedViews,chooseRefined,readWideViews,chooseConsensus,relaxedCandidateKind,wideArtifactEligible,wideArtifactCandidate,normalize,prepare,infer,decode,eligible,candidateKind,choose,chooseViews};
 });

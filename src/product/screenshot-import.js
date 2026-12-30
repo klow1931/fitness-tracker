@@ -242,9 +242,35 @@
   }
   return true;
  }
- function combineDenseReadings(wide,primary,contrast,ink,focused,numeric,rawLine,digitLine,symbolLine,lineReadings,refinedLine){
+ // Notes are never interpreted by the numeric-only models. A separate
+ // direct OCR reread can propose a complete note only when the previous
+ // cell already contains text evidence and both new physical reads agree.
+ const noteKey=value=>clean(value).toLowerCase().replace(/\s+/g,' ').replace(/\s*([,×:])\s*/g,'$1');
+ const noteWords=value=>(noteKey(value).match(/[a-z]{3,}/g)||[]);
+ function noteDetailEligible(previous,physical){
+  if(!previous||!noteWords(previous).length)return false;
+  const reads=physical.filter(v=>noteWords(v).some(w=>noteWords(previous).includes(w)));
+  return reads.length>=2;
+ }
+ function noteDetailCandidate(previous,physical,value){
+  if(!noteDetailEligible(previous,physical)||!value||noteKey(value)===noteKey(previous)||!noteWords(value).length)return false;
+  // Require another unconstrained reading of this *complete* note. Do
+  // not complete truncated words from repetition or a dictionary.
+  if(!physical.some(v=>noteKey(v)===noteKey(value)))return false;
+  const explicit=value=>(noteKey(value).match(/\b(?:yes|no|skip|lb|lbs|kg|rpe|bw|bodyweight|hold)\b|\d+(?:\.\d+)?\s*%|@\s*\d+(?:\.\d+)?|[x×]\s*\d+|:\s*\d+/g)||[]).map(v=>v.replace(/\s+/g,''));
+  const markers=explicit(value);
+  return [previous,...physical].every(v=>explicit(v).every(x=>markers.includes(x)));
+ }
+ function chooseNoteDetail(previous,physical,readings){
+  if(!noteDetailEligible(previous,physical)||readings.length<2)return null;
+  const qualified=readings.filter(r=>r?.score>=75&&r.value);
+  if(qualified.length<2||!qualified.some(r=>r.score>=85)||new Set(qualified.map(r=>noteKey(r.value))).size!==1)return null;
+  const value=qualified[0].value;
+  return noteDetailCandidate(previous,physical,value)?value:null;
+ }
+ function combineDenseReadings(wide,primary,contrast,ink,focused,numeric,rawLine,digitLine,symbolLine,lineReadings,refinedLine,consensusLine,noteLine){
   const sameShape=rows=>Array.isArray(rows)&&rows.length===wide.length&&rows.every((row,i)=>row.length===wide[0].length&&(i===0||row[0]===wide[i][0]));
-  if(!sameShape(primary)||contrast&&!sameShape(contrast)||focused&&!sameShape(focused)||numeric&&!sameShape(numeric)||rawLine&&!sameShape(rawLine)||digitLine&&!sameShape(digitLine)||symbolLine&&!sameShape(symbolLine)||lineReadings&&!sameShape(lineReadings)||refinedLine&&!sameShape(refinedLine)||ink.length!==wide.length-1||ink.some(row=>row.length!==wide[0].length-1))throw Error('The close-up rows do not match the verified grid. Review or crop the original.');
+  if(!sameShape(primary)||contrast&&!sameShape(contrast)||focused&&!sameShape(focused)||numeric&&!sameShape(numeric)||rawLine&&!sameShape(rawLine)||digitLine&&!sameShape(digitLine)||symbolLine&&!sameShape(symbolLine)||lineReadings&&!sameShape(lineReadings)||refinedLine&&!sameShape(refinedLine)||consensusLine&&!sameShape(consensusLine)||noteLine&&!sameShape(noteLine)||ink.length!==wide.length-1||ink.some(row=>row.length!==wide[0].length-1))throw Error('The close-up rows do not match the verified grid. Review or crop the original.');
   const key=value=>clean(value).toLowerCase().replace(/\s+/g,' ').replace(/\s*([,×:])\s*/g,'$1');
   const plausible=value=>clean(value).split(',').every(part=>/^(?:\d+(?:\.\d+)?(?:\s*(?:lb|lbs|kg))?(?:\s*[x×]\s*\d+(?:\s*@\s*\d+(?:\.\d+)?)?)?|:\d{1,3}|skip|no|yes)$/i.test(clean(part)));
   const rows=[wide[0]],issues=[];
@@ -311,7 +337,12 @@
     const lineOption=line&&lines?.candidateKind(symbolProposal,[a,b,f,raw],w,line)?line:'';
     const refined=c>=4?clean(refinedLine?.[r]?.[c]):'';
     const refinedOption=!lineOption&&refined&&lines?.candidateKind(symbolProposal,[a,b,f,raw],w,refined)?refined:'';
-    const proposal=refinedOption||lineOption||symbolProposal;
+    const proof=c>=4?consensusLine?.[r]?.[c]:null;
+    const consensus=clean(typeof proof==='object'?proof?.value:proof);
+    const consensusOption=!lineOption&&!refinedOption&&consensus&&(lines?.candidateKind(symbolProposal,[a,b,f,raw],w,consensus)||typeof proof==='object'&&(lines?.relaxedCandidateKind(symbolProposal,[a,b,f,raw],w,consensus,proof.glyphSupported===true)||proof.wideArtifact===true&&lines?.wideArtifactCandidate(symbolProposal,[a,b,f,raw],w,consensus,proof.glyphSupported===true)))?consensus:'';
+    const reviewedNote=c>=4?clean(noteLine?.[r]?.[c]):'';
+    const noteOption=reviewedNote&&!consensusOption&&!refinedOption&&!lineOption&&noteDetailCandidate(symbolProposal,[a,b,f,raw],reviewedNote)?reviewedNote:'';
+    const proposal=noteOption||consensusOption||refinedOption||lineOption||symbolProposal;
     const rawConflict=!!rawOption&&[a,b,w,f,firstProposal].some(v=>v&&key(v)!==key(rawOption));
     row.push(proposal);
     // A repeated text note may be visibly truncated even when all OCR
@@ -325,9 +356,9 @@
     const wideConflict=c>=4&&w&&plausible(w)&&key(w)!==key(proposal);
     const scores=[primary[r].cellConfidence?.[c],contrast?.[r]?.cellConfidence?.[c]].filter(Number.isFinite);
     const lowConfidence=c>=4&&scores.length>0&&(Math.min(...scores)<45||scores.length===2&&scores.every(v=>v<75));
-    if(mismatch||missing||wideConflict||lowConfidence||focusedConflict||numericConflict||rawConflict||digitOption||symbolOption||lineOption||refinedOption||truncatedNote){
-     const options=[{label:'Cell read',value:a},...(contrast?[{label:'Contrast read',value:b}]:[]),...(w&&![a,b].some(v=>key(v)===key(w))?[{label:'Full image',value:w}]:[]),...(f&&![a,b,w].some(v=>key(v)===key(f))?[{label:'Individual cell',value:f}]:[]),...(numericConflict?[{label:'Numeric detail',value:numericOption}]:[]),...(rawOption&&![a,b,w,f,numericOption].some(v=>key(v)===key(rawOption))?[{label:'Raw weight line',value:rawOption}]:[]),...(digitOption?[{label:'Pixel digit read',value:digitOption}]:[]),...(symbolOption?[{label:'Pixel symbol read',value:symbolOption}]:[]),...(lineOption?[{label:'Pixel line read',value:lineOption}]:[]),...(refinedOption?[{label:'Refined line read',value:refinedOption}]:[])];
-     issues.push({line:r+1,column:c,first:proposal,options,message:wide[0][c]+' · Day '+wide[r][0]+' · '+(primary[r][1]||wide[r][1]||'exercise row '+r)+' (grid line '+(r+1)+'): '+(truncatedNote?'a repeated text note may be cropped; check the original.':missing?'a cell reading is missing; check the original.':mismatch||wideConflict||focusedConflict||numericConflict||rawConflict||digitOption||symbolOption||lineOption||refinedOption?'screenshot readings differ.':'low OCR confidence; check the original.')});
+    if(mismatch||missing||wideConflict||lowConfidence||focusedConflict||numericConflict||rawConflict||digitOption||symbolOption||lineOption||refinedOption||consensusOption||noteOption||truncatedNote){
+     const options=[{label:'Cell read',value:a},...(contrast?[{label:'Contrast read',value:b}]:[]),...(w&&![a,b].some(v=>key(v)===key(w))?[{label:'Full image',value:w}]:[]),...(f&&![a,b,w].some(v=>key(v)===key(f))?[{label:'Individual cell',value:f}]:[]),...(numericConflict?[{label:'Numeric detail',value:numericOption}]:[]),...(rawOption&&![a,b,w,f,numericOption].some(v=>key(v)===key(rawOption))?[{label:'Raw weight line',value:rawOption}]:[]),...(digitOption?[{label:'Pixel digit read',value:digitOption}]:[]),...(symbolOption?[{label:'Pixel symbol read',value:symbolOption}]:[]),...(lineOption?[{label:'Pixel line read',value:lineOption}]:[]),...(refinedOption?[{label:'Refined line read',value:refinedOption}]:[]),...(consensusOption?[{label:'Consensus detail read',value:consensusOption}]:[]),...(noteOption?[{label:'Text detail read',value:noteOption}]:[])];
+     issues.push({line:r+1,column:c,first:proposal,options,message:wide[0][c]+' · Day '+wide[r][0]+' · '+(primary[r][1]||wide[r][1]||'exercise row '+r)+' (grid line '+(r+1)+'): '+(truncatedNote?'a repeated text note may be cropped; check the original.':missing?'a cell reading is missing; check the original.':mismatch||wideConflict||focusedConflict||numericConflict||rawConflict||digitOption||symbolOption||lineOption||refinedOption||consensusOption||noteOption?'screenshot readings differ.':'low OCR confidence; check the original.')});
     }
    }
    rows.push(row);
@@ -729,5 +760,5 @@
   if(results.length>(mode==='history'?3000:1500))throw Error('Too many sets. Import a smaller grid at a time.');
   return {value:results.length?csv([fields,...results]):'',count:results.length,groups,warnings,issues,weekReview,continued};
  }
- return {prepare,maxText,readNameMemory,nameMemorySuggestion,saveNameMemory,forgetNameMemory,readGrid,readGridTiles,combineDenseReadings,numericDetailEligible,preferRawNumericLine,numericReviewParts,compareGridReadings,gridReadCoverage,correctEntries,applyActualReps,applyGridCorrections,checkGridNames,correctGridNames,reviewKey,gridTemplate,gridText,convertGrid,fullDays:Object.freeze(fullDays)};
+ return {prepare,maxText,readNameMemory,nameMemorySuggestion,saveNameMemory,forgetNameMemory,readGrid,readGridTiles,combineDenseReadings,noteDetailEligible,noteDetailCandidate,chooseNoteDetail,numericDetailEligible,preferRawNumericLine,numericReviewParts,compareGridReadings,gridReadCoverage,correctEntries,applyActualReps,applyGridCorrections,checkGridNames,correctGridNames,reviewKey,gridTemplate,gridText,convertGrid,fullDays:Object.freeze(fullDays)};
 });
