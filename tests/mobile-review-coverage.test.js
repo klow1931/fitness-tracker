@@ -2,22 +2,30 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
 const {spawnSync}=require('node:child_process');
 const root=path.resolve(__dirname,'..');
 const projects=['mobile-chromium','mobile-webkit'];
-const files=['v64-verified-history.spec.js','v4-adaptive-loop.spec.js','v41-evidence-integrity.spec.js','v42-next-session-context.spec.js'];
+const files=['v61-live-history.spec.js','v64-verified-history.spec.js','v4-adaptive-loop.spec.js','v41-evidence-integrity.spec.js','v42-next-session-context.spec.js'];
 const listed=spawnSync(process.execPath,[path.join(path.dirname(require.resolve('playwright/package.json')),'cli.js'),'test','--config=playwright.mobile-review.config.js','--list','--reporter=json'],{cwd:root,encoding:'utf8',maxBuffer:8*1024*1024});
 assert.equal(listed.status,0,listed.stderr||listed.stdout);
 const report=JSON.parse(listed.stdout),selected=[];
 function visit(suites){for(const suite of suites||[]){for(const spec of suite.specs||[])for(const test of spec.tests)selected.push({file:path.basename(spec.file),project:test.projectName,title:spec.title});visit(suite.suites);}}
 visit(report.suites);
 for(const project of projects)for(const file of files)assert(selected.some(test=>test.file===file&&test.project===project),project+' must actually discover '+file);
-const importCoverage={
+const journeyCoverage={
  'Screenshot import review':['screenshot-import.spec.js'],
  'Completed workout imports':['workout-history-import.spec.js'],
  'Reviewed program imports':['custom-program.spec.js'],
  'Coach and research':['coach-clarity.spec.js'],
+ 'Workout logging and rest':['v67-draft-checkpoint-health.spec.js'],
+ 'Exercise graphs and goal journeys':['v741-coach-progress.spec.js'],
 };
-for(const project of projects)for(const [area,areaFiles] of Object.entries(importCoverage))for(const file of areaFiles)
+for(const project of projects)for(const [area,areaFiles] of Object.entries(journeyCoverage))for(const file of areaFiles)
  assert(selected.some(test=>test.file===file&&test.project===project),project+' must actually discover '+file+' for '+area);
-const requiredImportJourneys=[
+const requiredJourneys=[
+ 'decimal pounds and effort survive recovery without writing history before confirmation',
+ 'v6.7 recovery-only checkpoint is accurately reported and reload restores checked sets',
+ 'v6.7 primary-only checkpoint is recoverable and retry repairs redundancy',
+ 'v6.7 when both writes fail warn about unsaved work and allow retry',
+ 'v6.1 last time uses saved kg-to-lb evidence, separate from checked draft performance',
+ 'early Progress opens exact saved session and protects an unfinished workout',
  'reads a local screenshot into reviewed workout history without guessing effort or overwriting history',
  'reads a screenshot into Program Studio without scheduling, preserving a correction and allowing cancel',
  'autosave keeps import pagination targets stable with enlarged text false',
@@ -28,11 +36,11 @@ const requiredImportJourneys=[
  'spreadsheet design asks for an unknown unit before reviewing explicit sets',
  'offline Coach explains spreadsheet notation and separates split from periodization without writing training',
 ];
-for(const project of projects)for(const title of requiredImportJourneys)
+for(const project of projects)for(const title of requiredJourneys)
  assert(selected.some(test=>test.project===project&&test.title===title),project+' must discover the integrity journey: '+title);
 const config=require('../playwright.mobile-review.config');
 const [,options]=config.reporter.find(([name])=>name.includes('mobile-review-reporter'));
-for(const [area,areaFiles] of Object.entries(importCoverage))for(const file of areaFiles)
+for(const [area,areaFiles] of Object.entries(journeyCoverage))for(const file of areaFiles)
  assert(options.areas[area]?.includes(file),'Grouped report must map '+file+' to '+area);
 const workflow=fs.readFileSync(path.join(root,'.github/workflows/mobile-review.yml'),'utf8');
 assert(workflow.split('steps:')[0].includes('LOADNOTE_SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}'),'All regular and repeated PR reviews must receive source identity separately from tested checkout');
@@ -44,7 +52,7 @@ assert(options.areas['Exercise graphs and goal journeys'].includes('v78-exercise
 // must remain visible per profile, rather than looking like completed coverage.
 const Reporter=require('../scripts/mobile-review-reporter');
 const outcomes=['expected','flaky','unexpected','skipped'];
-const reportAreas=[area,...Object.keys(importCoverage)];
+const reportAreas=[area,...Object.keys(journeyCoverage)];
 const tests=projects.flatMap(project=>reportAreas.flatMap(currentArea=>outcomes.map((outcome,index)=>({
  title:'Synthetic '+currentArea+' '+index,location:{file:options.areas[currentArea][index%options.areas[currentArea].length],line:1},parent:{project:()=>({name:project})},
  outcome:()=>outcome,expectedStatus:'passed',

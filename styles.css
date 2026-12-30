@@ -1462,6 +1462,14 @@ body.gym-mode #workout-log-card .logger-set [data-workout-action="remove-set"]{m
 }
 
 
+/* At the narrow end of each set layout, leave room for decimal loads
+   and native number controls without shrinking type or tap targets. */
+@media (max-width:359px), (min-width:601px) and (max-width:680px){
+ #workout-log-card .logger-set input.input:is(.set-reps,.set-duration,.set-weight,.set-rpe){
+  padding-inline:4px;
+ }
+}
+
 /* v2.69.2 — current program workout viewer */
 .calendar-days .cal-cell.has-planned{
  border-color:#38bdf8;

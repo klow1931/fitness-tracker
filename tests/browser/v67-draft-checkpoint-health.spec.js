@@ -81,3 +81,33 @@ test('v6.7 when both writes fail warn about unsaved work and allow retry',async(
  await page.evaluate(()=>showTab('workouts'));
  await expect(page.locator('#exercise-rows .set-weight').first()).toHaveValue('110');
 });
+
+test('decimal pounds and effort survive recovery without writing history before confirmation',async({page})=>{
+ await page.evaluate(()=>setUnit('lb'));
+ const row=page.locator('#exercise-rows .logger-set').first();
+ await blockSlot(page,'primary');
+ await row.locator('.set-weight').fill('22.5');
+ await row.locator('.set-rpe').fill('7.5');
+ await row.locator('.set-done-check').check();
+ await expect.poll(()=>page.evaluate(()=>window.LoadnoteDraftSaveHealth)).toBe('degraded');
+ await page.reload();
+ await page.evaluate(()=>showTab('workouts'));
+ expect(await page.evaluate(()=>currentUnit())).toBe('lb');
+ await expect(row.locator('.set-weight')).toHaveValue('22.5');
+ await expect(row.locator('.set-reps')).toHaveValue('5');
+ await expect(row.locator('.set-rpe')).toHaveValue('7.5');
+ await expect(row.locator('.set-done-check')).toBeChecked();
+ await page.locator('[data-cockpit-review]').click();
+ await expect(page.locator('#workout-review-content')).toContainText('22.5lb');
+ expect(await page.evaluate(()=>data.workouts.length)).toBe(0);
+ await page.locator('#confirm-workout-save').click();
+ await expect.poll(()=>page.evaluate(()=>data.workouts.length)).toBe(1);
+ await page.reload();
+ await expect(page.locator('.ex-name').first()).toBeAttached();
+ const history=await page.evaluate(()=>data.workouts);
+ expect(history).toHaveLength(1);
+ const sets=history[0].exercises[0].sets;
+ expect(sets).toHaveLength(1);
+ expect(sets[0]).toMatchObject({reps:5,rpe:7.5,done:true});
+ expect(sets[0].weight).toBeCloseTo(22.5/2.2046226218,2);
+});

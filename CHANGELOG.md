@@ -1,3 +1,7 @@
+# v7.57.0 — Readable decimal loads and draft recovery checks
+
+See [7.57.0](docs/releases-v7.57.md) for behavior and validation.
+
 # v7.56.0 — Multi-import training history and precise weekly evidence
 
 See [7.56.0](docs/releases-v7.56.md) for behavior and validation.
