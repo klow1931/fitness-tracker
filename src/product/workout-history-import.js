@@ -180,10 +180,14 @@
   const accepted=duplicates(workouts,review.candidates,catalog).novel;
   if(JSON.stringify(accepted)!==JSON.stringify(review.novel))throw Error('Workout history changed. Preview the spreadsheet again.');
   const ids=new Set(workouts.map(w=>String(w.id)));
+  let batchId=null;
   for(const w of accepted){
    let id;for(let tries=0;tries<25;tries++){const candidate=str(createId());if(candidate&&!ids.has(candidate)){id=candidate;break;}}
    if(!id)throw Error('Could not allocate a unique workout ID.');
    ids.add(id);const entry=clone(w);entry.id=id;entry.createdAt=now;entry.updatedAt=now;
+   // Each confirmed import is one distinct batch, even if two saves share a timestamp.
+   if(batchId===null)batchId=id;
+   entry.historyImport={...entry.historyImport,batchId,importedAt:now};
    for(const e of entry.exercises){
     const match=matchIdentity(catalog,e.name);
     if(match){if(e.exerciseId&&String(e.exerciseId)!==String(match.id))throw Error('A lift mapping changed. Preview again.');e.exerciseId=String(match.id);continue;}
