@@ -1355,3 +1355,76 @@ for(const kind of ['ruling','tail','unit','notation']){
   expect(await counts(page)).toEqual([0,0,0]);await d.getByRole('button',{name:'Cancel',exact:true}).click();expect(await counts(page)).toEqual([0,0,0]);
  });
 }
+
+test('withholds whole substitution cells, parks unresolved loads locally and answers exact variation history offline',async({page,context,baseURL})=>{
+ const remote=[];
+ await context.route('**/*',r=>{if(new URL(r.request().url()).origin===new URL(baseURL).origin)return r.continue();remote.push(r.request().url());return r.abort();});
+ await page.locator('#tab-workouts:visible,#mobile-nav [data-tab="workouts"]:visible').click();
+ await page.getByRole('button',{name:'Workout history',exact:true}).click();
+ const openHistory=()=>page.getByRole('button',{name:'Import completed workouts',exact:true}).click();
+ await openHistory();
+ const history=page.getByRole('dialog',{name:'Import completed workouts',exact:true});
+ await history.getByRole('button',{name:'Paste spreadsheet grid',exact:true}).click();
+ let d=page.getByRole('dialog',{name:'Paste spreadsheet grid',exact:true});
+ const grid=['Day|Lift|Rep Scheme|Starting Weight|Week 1|Week 2',
+  '1|Cable Fly|3x10|RPE 8|Different row machine 75,80,85|35x10',
+  '1|Barbell Conventional Deadlift|1x5,2x3|RPE 7|125 kg,265,245x2|',
+  '1|Sumo Deadlift|1x1|RPE 8|200x1|'].join('\n');
+ await d.getByLabel('Review spreadsheet grid').fill(grid);
+ await d.getByLabel('Training week starts on').selectOption({label:'Monday'});
+ await d.getByLabel('Training weekdays in Day order').fill('Mon');
+ await d.getByLabel('Default load unit').selectOption('lb');
+ await d.getByLabel('Monday of Week 1').fill('2025-11-03');
+ await d.getByRole('button',{name:'Preview spreadsheet',exact:true}).click();
+ await expect(d).toContainText('whole cell withheld');
+ await expect(d).toContainText('3 import rows across 2 sessions');
+ await expect(d).toContainText('5 unreadable or incompatible entries omitted');
+ await expect(d.getByText('Saved unresolved evidence · 0',{exact:true})).toBeVisible();
+ await d.getByRole('button',{name:'Save unresolved evidence on this device'}).click();
+ await expect(d).toContainText('Saved for review only. No workout was saved.');
+ await expect(d.getByText('Saved unresolved evidence · 1',{exact:true})).toBeVisible();
+ await d.getByRole('button',{name:'Save unresolved evidence on this device'}).click();
+ expect(await page.evaluate(()=>LoadnoteScreenshotImport.readUnresolvedEvidence(localStorage).length)).toBe(1);
+ expect(await counts(page)).toEqual([0,0,0]);
+ await d.getByLabel(/I checked the exercises/).check();
+ await expect(d.getByRole('button',{name:'Continue to import review'})).toBeDisabled();
+ await d.getByLabel(/I explicitly approve excluding 5 unreadable/).check();
+ await d.getByRole('button',{name:'Continue to import review'}).click();
+ await history.getByRole('button',{name:'Preview completed workouts'}).click();
+ await expect(history).toContainText('2 new workout(s)');
+ await history.getByLabel(/I checked these are completed workouts/).check();
+ await history.getByRole('button',{name:'Add 2 workouts'}).click();
+ await expect.poll(()=>counts(page)).toEqual([2,0,0]);
+ const saved=await page.evaluate(()=>data.workouts.flatMap(w=>w.exercises.flatMap(e=>e.sets.map(s=>[e.name,s.reps,Math.round(s.weight*2.2046226218),s.rpe??null]))));
+ expect(saved.sort()).toEqual([['Barbell Conventional Deadlift',2,245,null],['Cable Fly',10,35,null],['Sumo Deadlift',1,200,null]].sort());
+ await page.reload();await expect(page.locator('.ex-name')).toHaveCount(1);
+ await page.locator('#tab-workouts:visible,#mobile-nav [data-tab="workouts"]:visible').click();
+ await page.getByRole('button',{name:'Workout history',exact:true}).click();
+ await openHistory();
+ await history.getByRole('button',{name:'Paste spreadsheet grid',exact:true}).click();
+ d=page.getByRole('dialog',{name:'Paste spreadsheet grid',exact:true});
+ await d.getByText('Saved unresolved evidence · 1',{exact:true}).click();
+ await d.getByText(/Completed workout review · .* · 2 cell\(s\)/).click();
+ await expect(d).toContainText('Different row machine 75,80,85');
+ await expect(d).toContainText('set 1: 125 kg (reps unconfirmed)');
+ await expect(d).toContainText('set 2: 265 lb (reps unconfirmed)');
+ await d.getByRole('button',{name:'Remove saved review'}).click();
+ await expect(d.getByText('Saved unresolved evidence · 0',{exact:true})).toBeVisible();
+ await d.getByRole('button',{name:'Cancel',exact:true}).click();
+ await history.getByRole('button',{name:'Close',exact:true}).click();
+ const before=await page.evaluate(()=>{
+  const sumo=data.exerciseCatalog.find(e=>e.name==='Sumo Deadlift');
+  data.exerciseRoles=LoadnoteReadiness.replace([],[{exerciseId:sumo.id,role:'competition',competitionLift:'deadlift'}],{now:'2025-11-01T00:00:00.000Z'});setUnit('lb');
+  showTab('coach');showSubTab('coach','co-chat');return JSON.stringify(data.workouts);
+ });
+ await context.setOffline(true);
+ await page.locator('#chat-input').fill('How did my Barbell Conventional Deadlift change over my last workouts?');
+ await page.locator('#chat-send-btn').click();
+ const response=page.locator('#chat-messages .assistant').last();
+ await expect(response).toContainText('Barbell Conventional Deadlift');
+ await expect(response).toContainText('245 lb');
+ await expect(response).not.toContainText('Sumo Deadlift');
+ await expect(response).not.toContainText('265 lb');
+ expect(await page.evaluate(()=>JSON.stringify(data.workouts))).toBe(before);
+ expect(remote.filter(url=>/api\/coach|ocr-worker|traineddata/.test(url))).toEqual([]);
+});

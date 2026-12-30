@@ -55,6 +55,41 @@
   if(/^competition\s/i.test(row.name)||(state.exerciseRoles||[]).some(e=>String(e.exerciseId)===String(row.id)&&e.role==='competition'&&e.competitionLift))return null;
   return {exerciseId:String(row.id),name:row.name,aliases:[row.name,...(row.aliases||[])],follow:continuation};
  }
+ // Prefer a literal, specific saved movement over generic competition-lift
+ // words. A longest matched PHRASE (including aliases), not the longest
+ // catalog label, wins only when the shorter phrase is wholly nested in it.
+ // Two identities with the same alias remain ambiguous.
+ function exactNamed(state,q){
+  const hits=(state.exerciseCatalog||[]).filter(e=>e?.id!=null&&e.name).flatMap(e=>[e.name,...(Array.isArray(e.aliases)?e.aliases:[])].filter(n=>n&&phrase(q,n)).map(n=>({row:e,label:normalize(n)})));
+  const distinct=hits.filter(h=>!hits.some(other=>other.label!==h.label&&phrase(other.label,h.label)));
+  return [...new Map(distinct.map(h=>[String(h.row.id),h])).values()];
+ }
+ const namedLiftLabel=name=>/\b(?:squat|bench|deadlift|rdl|press)\b/i.test(name)&&name.split(' ').length>1;
+ const exactHistoryQuestion=q=>historyQuestion(q)&&!/\b(?:volume|tonnage|workload|training max|1rm|one.rep max|estimated capacity|readiness|approved|should i|can i|do i|add weight|increase|decrease|reduce|prescri(?:be|ption)|build|create|draft|write|generate|schedule|cancel|delete|replace|swap)\b/i.test(q);
+ const exactFollow=q=>/^(?:what about (?:it|that|last time|the previous (?:one|workout|session))|and (?:last time|previous workout)|how did (?:it|that) go|compare (?:those|them))\??$/i.test(q);
+ const variantRequest=q=>/\brdl\b|\b(?:conventional|sumo|romanian|close[- ]grip|wide[- ]grip|paused?|tempo|spoto|larsen|incline|decline|front|safety[- ]bar|box|dumbbell|deficit)\b(?:[\s:()-]+[\p{L}\d.]+){0,3}[\s:()-]+(?:squat|bench|deadlift|press)\b|\bblock[- ](?:press|deadlift|squat)\b/iu.test(q);
+ function resolveExact(state,question,history=[]){
+  const q=clean(question);
+  if(!q||Support.health(String(question||'')))return null;
+  let asked=q,hits=exactNamed(state,q);
+  if(exactFollow(q)&&!hits.length){
+   const prior=(Array.isArray(history)?history:[]).filter(h=>h.role==='user').slice(-8).reverse().find(h=>!exactFollow(clean(h.content)));
+   if(!prior||Support.health(prior.content)||!exactHistoryQuestion(clean(prior.content)))return null;
+   asked=clean(prior.content);hits=exactNamed(state,asked);
+  }else if(!exactHistoryQuestion(q))return null;
+  // Ordinary short lift labels retain the confirmed competition mapping
+  // path. Specific named variants get a read-only history, never a mapping.
+  const specific=hits.filter(h=>namedLiftLabel(h.label));
+  if(!specific.length){
+   if(variantRequest(asked))return {clarification:'Name the exact saved exercise for this variation. I will not substitute a different lift or its competition mapping.'};
+   return null;
+  }
+  if(hits.length!==1)return {clarification:'Which exact exercise should I review: '+hits.slice(0,5).map(h=>h.row.name).join(', ')+'?'};
+  const row=specific[0].row;
+  const duplicates=(state.exerciseCatalog||[]).filter(e=>e.id!=null&&String(e.id)!==String(row.id)&&normalize(e.name)===normalize(row.name));
+  if(duplicates.length)return {clarification:'Multiple saved exercises share the name '+row.name+'. Review their names in Exercises before comparing recorded work.'};
+  return {exerciseId:String(row.id),name:row.name,aliases:[row.name,...(row.aliases||[])],follow:exactFollow(q)};
+ }
  const done=set=>set&&!set.skipped&&!set.warmup&&set.type!=='warmup'&&set.done!==false&&set.completed!==false;
  const formatWeight=(kg,unit)=>kg==null||kg===''||!Number.isFinite(Number(kg))||Number(kg)<0?'load not recorded':(Math.round(Number(kg)*(unit==='lb'?2.2046226218:1)*10)/10)+' '+unit;
  function inspect(state,selection,{asOf,unit='kg',withSetEvidence=false}={}){
@@ -90,8 +125,8 @@
   return rows.map((r,i)=>({kind:'history-record',label:'Review saved workout · '+r.date+
    (rows.filter(other=>other.date===r.date).length>1?' · record '+(i+1):''),workoutId:r.sessionId,date:r.date}));
  }
- function answer(state,question,{asOf,unit='kg',history=[]}={}){
-  const selected=resolve(state,question,history);
+ function answer(state,question,{asOf,unit='kg',history=[],exact=false}={}){
+  const selected=exact?resolveExact(state,question,history):resolve(state,question,history);
   if(!selected)return null;
   if(selected.clarification)return {text:selected.clarification,source:'Recorded exercise history · clarification',readOnly:true,evidence:[],intent:{topic:'exercise-history'}};
   let review;try{review=inspect(state,selected,{asOf,unit});}
@@ -114,10 +149,11 @@
   if(weeks<1||weeks>52)return reply('Choose a history window between 1 and 52 weeks.');
   const end=new Date(asOf+'T12:00:00Z');if(!Number.isFinite(end.getTime()))return null;
   const start=new Date(end.getTime()-(weeks*7-1)*86400000).toISOString().slice(0,10);
-  const named=matches(state,q).filter((row,_,all)=>!all.some(other=>other!==row&&normalize(other.name)!==normalize(row.name)&&phrase(other.name,row.name)));
+  const namedHits=exactNamed(state,q),named=namedHits.map(h=>h.row);
+  if(variantRequest(q)&&!namedHits.some(h=>namedLiftLabel(h.label)))return reply('Use the exact saved exercise name for that variation. I will not substitute a competition lift.');
   if(!named.length&&(/\b(?:squat|bench|deadlift)\b/i.test(q)||/\bhow did my (?!training\b|workouts?\b|history\b)/i.test(q)))return reply('Use the exact saved exercise name for a 1-to-52-week lift review. I will not substitute a different lift.');
   if(named.length>3)return reply('Name up to three exact saved lifts, or ask for a whole-log training summary.');
-  if(named.some(row=>(state.exerciseCatalog||[]).some(other=>String(other.id)!==String(row.id)&&normalize(other.name)===normalize(row.name))))return reply('Multiple saved exercises share a name in this request. Confirm the exercise identity before comparing.');
+  if(namedHits.some((h,i)=>namedHits.some((other,j)=>j!==i&&other.label===h.label))||named.some(row=>(state.exerciseCatalog||[]).some(other=>String(other.id)!==String(row.id)&&normalize(other.name)===normalize(row.name))))return reply('Multiple saved exercises share a name in this request. Confirm the exercise identity before comparing.');
   const workouts=Readiness.workoutsAt(state,asOf,null,true).workouts.filter(w=>w.date>=start);
   function review(selection){
    const ids=new Set(),dates=new Set(),rows=[];let skipped=0,imported=0;
@@ -275,7 +311,9 @@
    title='Completed training weeks: '+ranges[0]+' to '+ranges[1]+' vs. '+ranges[2]+' to '+ranges[3]+'. The current partial week is excluded.';
   }
   const keyOf=e=>e?.id!=null?String(e.id):null;
-  const named=matches(state,request.focus).filter((row,_,all)=>!all.some(other=>other!==row&&normalize(other.name)!==normalize(row.name)&&phrase(other.name,row.name)));
+  const namedHits=exactNamed(state,request.focus),named=namedHits.map(h=>h.row);
+  if(variantRequest(request.focus)&&!namedHits.some(h=>namedLiftLabel(h.label)))return result(title+' Use the exact saved exercise name for that variation. I will not substitute a competition lift.');
+  if(namedHits.some((h,i)=>namedHits.some((other,j)=>j!==i&&other.label===h.label)))return result(title+' Multiple saved identities share this exercise name or alias. Confirm which exercise to review.');
   const groups=new Map();
   const roleById=new Map(mappings.map(r=>[String(r.exerciseId),r]));
   const eligible=w=>w.date>=ranges[0]&&w.date<=ranges.at(-1);
@@ -413,5 +451,5 @@
   if(!/^(?:what is my|show(?: me)? my|review my|what are my|show(?: me)?) (?:latest |recent |weekly )?training insights?[?!.]*$/i.test(clean(question))||Support.health(question))return null;
   const r=insight(state,opts);return {text:r?r.title+'. '+r.dates+'. '+r.text+' No workout or program changed.':'No completed-week strength evidence is available yet. Log actual workouts or review a recovery check-in. No training changed.',source:'Offline Coach · personal training insight',readOnly:true,evidence:r?[r.evidence]:[],actions:r?[r.action]:[],intent:{topic:'training-insight'}};
  }
- return {resolve,inspect,answer,answerPeriod,answerVolume,navigationActions,insight,answerInsight,volumeReviewContext};
+ return {resolve,resolveExact,inspect,answer,answerPeriod,answerVolume,navigationActions,insight,answerInsight,volumeReviewContext};
 });

@@ -73,3 +73,43 @@ assert.deepEqual(fromCoach.actions.map(a=>[a.kind,a.workoutId,a.date]),[['histor
 const sameDate=Tool.navigationActions([{sessionId:'1',date:'2026-09-20'},{sessionId:'2',date:'2026-09-20'}]);
 assert.notEqual(sameDate[0].label,sameDate[1].label);
 assert.deepEqual(sameDate.map(a=>a.workoutId),['1','2']);
+
+// Exact named exercise evidence must precede broad competition-lift mapping.
+const R=require('../src/product/decision-readiness');
+const identity={exerciseCatalog:[
+ {id:'sumo',name:'Sumo Deadlift',aliases:['Deadlift']},
+ {id:'conv',name:'Barbell Conventional Deadlift',aliases:['Conventional Deadlift']},
+ {id:'close',name:'Barbell Close Grip Bench Press',aliases:['Close Grip Bench Press']},
+ {id:'sq',name:'Barbell Squat'}],workouts:[
+ {id:'conventional',date:'2026-09-10',exercises:[{exerciseId:'conv',name:'Barbell Conventional Deadlift',sets:[{weight:123,reps:5,done:true},{weight:999,reps:5,done:false}]}]},
+ {id:'sumo',date:'2026-09-20',exercises:[{exerciseId:'sumo',name:'Sumo Deadlift',sets:[{weight:231,reps:1,done:true}]}]},
+ {id:'close',date:'2026-09-20',exercises:[{exerciseId:'close',name:'Barbell Close Grip Bench Press',sets:[{weight:101,reps:5,done:true}]}]},
+ {id:'squat',date:'2026-09-22',exercises:[{exerciseId:'sq',name:'Barbell Squat',sets:[{weight:185,reps:1,done:true}]}]},
+ {id:'future',date:'2026-10-01',exercises:[{exerciseId:'conv',name:'Barbell Conventional Deadlift',sets:[{weight:555,reps:5,done:true}]}]}
+],exerciseRoles:R.replace([],[{exerciseId:'sumo',role:'competition',competitionLift:'deadlift'},{exerciseId:'conv',role:'close-variation',competitionLift:'deadlift'},{exerciseId:'close',role:'close-variation',competitionLift:'bench'}],{now:'2026-09-01T00:00:00.000Z'})};
+const snapshot=JSON.stringify(identity),kgOpts={asOf:'2026-09-24',unit:'kg'};
+const explicit='How did my Barbell Conventional Deadlift change over my last workouts?';
+let exact=Conversation.answer(identity,explicit,kgOpts);
+assert.equal(exact.source,'Recorded exercise history');
+assert.match(exact.text,/123 kg/);assert.doesNotMatch(exact.text,/231 kg|999|555|Sumo Deadlift/);
+assert.equal(exact.actions[0].workoutId,'conventional');
+exact=Conversation.answer(identity,'How did my Barbell Close Grip Bench Press change over my last workouts?',kgOpts);
+assert.match(exact.text,/101 kg/);assert.doesNotMatch(exact.text,/Confirm one competition bench mapping/);
+exact=Conversation.answer(identity,'How did my Barbell Squat change over my last workouts?',kgOpts);
+assert.match(exact.text,/185 kg/);assert.doesNotMatch(exact.text,/Confirm one competition squat mapping/);
+exact=Conversation.answer(identity,'What about last time?',{...kgOpts,history:[{role:'user',content:explicit},{role:'assistant',content:'wrong'}]});
+assert.match(exact.text,/123 kg/);assert.doesNotMatch(exact.text,/231 kg/);
+exact=Conversation.answer(identity,'How did my deficit deadlift change over my last workouts?',kgOpts);
+assert.match(exact.text,/exact saved exercise/);assert.doesNotMatch(exact.text,/231 kg/);
+exact=Conversation.answer(identity,'How did my Barbell Conventional Deadlift progress over the last 3 weeks?',kgOpts);
+assert.match(exact.text,/615 kg load × reps/);assert.doesNotMatch(exact.text,/Sumo Deadlift/);
+exact=Conversation.answer(identity,'Review my deficit deadlift volume',kgOpts);
+assert.match(exact.text,/exact saved exercise/);assert.doesNotMatch(exact.text,/231 kg/);
+exact=Conversation.answer(identity,'How did my deadlift training change across my last three workouts?',kgOpts);
+assert.match(exact.text,/231 kg/);
+const ambiguous={...identity,exerciseCatalog:[...identity.exerciseCatalog,{id:'duplicate',name:'Other Deadlift',aliases:['Conventional Deadlift']}]};
+exact=Conversation.answer(ambiguous,'How did my Conventional Deadlift change over my last workouts?',kgOpts);
+assert.match(exact.text,/Which exact exercise/);assert.equal(exact.evidence.length,0);
+assert.match(Conversation.answer(identity,'My conventional deadlift hurts and my foot is numb',kgOpts).text,/cannot diagnose/);
+assert.equal(JSON.stringify(identity),snapshot);
+console.log('v7.55 exact named history does not silently substitute a mapped competition exercise');

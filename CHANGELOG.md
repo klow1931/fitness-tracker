@@ -1,3 +1,7 @@
+# v7.55.0 — Trustworthy imported training evidence and exact exercise history
+
+See [7.55.0](docs/releases-v7.55.md) for behavior and validation.
+
 # v7.54.0 — Dotted ruling, note, unit and notation recognition
 
 See [7.54.0](docs/releases-v7.54.md) for behavior and validation.

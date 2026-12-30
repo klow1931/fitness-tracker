@@ -211,11 +211,12 @@ test('weekly review counts source entries before target compaction and exposes e
  const opts={weekStart:'2026-11-02',dayMap:'Mon,Thu',unit:'lb'};
  for(const mode of ['history','program']){
   const r=convertGrid(grid,mode,opts);
-  assert.equal(r.count,mode==='history'?4:3);
+  // Unexplained text can change the entire cell's identity; neither adjacent set is accepted.
+  assert.equal(r.count,mode==='history'?3:2);
   assert.deepEqual(r.weekReview,[
    {week:1,sessions:1,included:2,skippedCells:1,skippedEntries:0,blankCells:0,omitted:0,firstIssue:null},
    {week:2,sessions:0,included:0,skippedCells:1,skippedEntries:0,blankCells:1,omitted:0,firstIssue:{line:2,column:5}},
-   {week:3,sessions:2,included:2,skippedCells:0,skippedEntries:0,blankCells:0,omitted:1,firstIssue:{line:2,column:6}}
+   {week:3,sessions:1,included:1,skippedCells:0,skippedEntries:0,blankCells:0,omitted:2,firstIssue:{line:2,column:6}}
   ]);
  }
  const mixed=convertGrid('Day|Lift|Rep Scheme|Starting Weight|Week 1\n1|Row|2x6||60x6,:30','history',{...opts,dayMap:'Mon'});
@@ -953,4 +954,70 @@ test('new ruling, note, unit and notation proposals are review-only, scoped to o
  assert.equal(rows.rows[1][4],v);assert.equal(rows.rows[1][5],b[5]);assert.equal(rows.rows[1][6],b[6]);
  assert.equal(rows.rows[1][7],v);assert.equal(rows.rows[1][8],'');assert.equal(rows.rows[1][9],'No');
  for(const label of ['Ruling detail read','Note number detail','Unit number detail','Notation detail read'])assert.ok(rows.issues.some(i=>i.options.some(o=>o.label===label)));
+});
+
+test('an unresolved substitution or tempo label withholds the complete physical week cell, not just its first fragment',()=>{
+ const F=require('../src/product/screenshot-import');
+ const prefix='Day|Lift|Rep Scheme|Starting Weight|Week 1|Week 2|Week 3\n';
+ const opts={weekStart:'2026-11-02',dayMap:'Mon',unit:'lb',useScheme:true};
+ const grid=prefix+'1|Cable Fly|3x12|RPE 8|Different row machine 75, 80, 85|40,40,40|\n1|Bench Press|3x5|RPE 7|3 sec tempo 115, 125, 135|120x5,125x5,130x5|';
+ for(const mode of ['history','program']){
+  const r=F.convertGrid(grid,mode,opts);
+  assert.equal(r.count,mode==='history'?6:4);
+  assert.equal(r.weekReview[0].omitted,6);
+  assert.equal(r.weekReview[0].included,0);
+  assert.equal(r.weekReview[2].blankCells,2);
+  assert.equal(r.reviewEvidence.length,2);
+  assert.equal(r.reviewEvidence[0].sourceCell,'Different row machine 75, 80, 85');
+  assert.equal(r.reviewEvidence[0].sourceExercise,'Cable Fly');
+  assert.deepEqual(r.reviewEvidence[0].readableLoads,[]);
+  assert.ok(r.issues.every(x=>x.contextual));
+  assert.doesNotMatch(r.value,/"80"|"85"|"115"|"135"/);
+ }
+ // A label anywhere in the list is a whole-cell question, including after
+ // valid explicit performed reps. This does not change adjacent weeks.
+ for(const cell of ['75x12, Different machine 80, 85x12','75x12,80x12,band assisted','75x12,80x12,drop set 65x12','Machine80,75x12,85x12']){
+  const r=F.convertGrid(prefix+'1|Cable Fly|3x12||'+cell+'|40x12|','history',opts);
+  assert.equal(r.count,1);
+  assert.equal(r.weekReview[0].included,0);
+  assert.equal(r.weekReview[0].omitted,3);
+ }
+ // Valid mixed explicit units, holds, actual effort and isolated numeric
+ // corruption keep their existing independent-set pathways.
+ const good=F.convertGrid(prefix+'1|Cable Fly|3x12||40 kg x 12, 75 lb x 12 RPE 8, 8O x 12, 13Sx5||\n1|Side Plank|2x:30||30sec, :25||','history',opts);
+ assert.equal(good.count,4);
+ assert.equal(good.weekReview[0].omitted,2);
+ assert.ok(!good.issues.some(i=>i.contextual));
+});
+
+test('park readable unresolved loads with source units and set indices, never as completed history',()=>{
+ const F=require('../src/product/screenshot-import');
+ const grid='Day|Lift|Rep Scheme|Starting Weight|Week 1|Week 2\n1|Barbell Squat|3x5|RPE 6|125 kg RPE 8, 250, 245x2|';
+ const opts={weekStart:'2026-11-02',dayMap:'Mon',unit:'lb'};
+ const draft=F.convertGrid(grid,'history',opts);
+ assert.equal(draft.count,1);
+ assert.equal(draft.reviewEvidence.length,1);
+ const item=draft.reviewEvidence[0];
+ assert.deepEqual(item.readableLoads,[{set:1,weight:'125',unit:'kg'},{set:2,weight:'250',unit:'lb'}]);
+ assert.equal(item.plannedTarget,'RPE 6');
+ assert.equal(item.sourceCell,'125 kg RPE 8, 250, 245x2');
+ assert.equal(item.date,'2026-11-02');
+ assert.doesNotMatch(draft.value,/"125"|"250"|"8"/);
+ const values=new Map(),storage={getItem:key=>values.get(key)||null,setItem:(key,value)=>values.set(key,value)};
+ assert.deepEqual(F.readUnresolvedEvidence(storage),[]);
+ const saved=F.saveUnresolvedEvidence(storage,'history',draft.reviewEvidence,'2026-11-03T00:00:00.000Z');
+ assert.equal(F.saveUnresolvedEvidence(storage,'history',draft.reviewEvidence,'2026-11-04T00:00:00.000Z').id,saved.id);
+ assert.deepEqual(F.readUnresolvedEvidence(storage),[saved]);
+ // Reading a draft does not create/import a workout; later explicit
+ // completion uses the exact cell and keeps actual target effort separate.
+ const fixed=grid.replace('125 kg RPE 8, 250, 245x2','125 kg x 4 RPE 8, 250x3, 245x2');
+ const reviewed=F.convertGrid(fixed,'history',opts);
+ assert.equal(reviewed.count,3);
+ assert.equal(reviewed.reviewEvidence.length,0);
+ assert.deepEqual(H.textTable(reviewed.value).slice(1).map(r=>r.slice(2,6)),[['4','125','kg','8'],['3','250','lb',''],['2','245','lb','']]);
+ F.removeUnresolvedEvidence(storage,saved.id);
+ assert.deepEqual(F.readUnresolvedEvidence(storage),[]);
+ values.set('loadnote-screenshot-unresolved-evidence-v1','{corrupt');
+ assert.throws(()=>F.saveUnresolvedEvidence(storage,'history',draft.reviewEvidence),/Could not read/);
+ assert.equal(values.get('loadnote-screenshot-unresolved-evidence-v1'),'{corrupt');
 });

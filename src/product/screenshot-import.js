@@ -632,6 +632,53 @@
   const parsed=(shorthand[1]+' RPE '+shorthand[2]).match(load);
   return parsed?.[3]&&Number(parsed[5])>=1&&Number(parsed[5])<=10?parsed:null;
  }
+ // An unexplained label can change the identity or execution of every set
+ // in that week cell (substitution, different machine, tempo, band, drop set).
+ // Do not split such a cell into a rejected label and apparently valid loads.
+ // Numeric OCR mistakes such as 2O5x4 remain individual corrections; units,
+ // actual-effort markers and timed notation are not identity labels.
+ function contextualFragment(fragment){
+  if(!fragment||skipped(fragment)||historyLoad(fragment)||holdPattern.test(fragment)||/^(\d{1,4})\s*(?:min|minutes)$/i.test(fragment))return false;
+  // OCR glyph substitutions next to the x separator are numeric damage,
+  // not a contextual note (e.g. 13Sx5). Only allow a number-led shape.
+  const glyphNumber='[0-9OIlSsBb]+(?:\\.[0-9OIlSsBb]+)?',unitShape='(?:lbs?|kg)';
+  const numericShape=new RegExp('^'+glyphNumber+'(?:\\s*'+unitShape+')?(?:\\s*[xX×]\\s*'+glyphNumber+')?(?:\\s*'+unitShape+')?(?:\\s*(?:RPE|@)\\s*'+glyphNumber+')?$','i');
+  if(/^(?:\d|[OIlSsBb](?=\d))/.test(fragment)&&numericShape.test(fragment))return false;
+  const words=fragment.replace(/\b(?:lbs?|kg|rpe|secs?|seconds?|mins?|minutes?)\b/gi,'').match(/\p{L}{2,}/gu);
+  return !!words?.length;
+ }
+ // Review-only evidence is deliberately separate from CSV/workout history.
+ // Neither a numeric value without confirmed reps nor a note can become a
+ // completed set just because the athlete parks it for later review.
+ const evidenceKey='loadnote-screenshot-unresolved-evidence-v1',evidenceLimit=20;
+ function readUnresolvedEvidence(storage){
+  try{
+   const raw=storage.getItem(evidenceKey);
+   if(!raw)return [];
+   if(raw.length>1200000)throw Error('Saved evidence is too large.');
+   const rows=JSON.parse(raw);
+   if(!Array.isArray(rows)||rows.length>evidenceLimit||rows.some(row=>!row||typeof row.id!=='string'||typeof row.savedAt!=='string'||!['history','program'].includes(row.mode)||!Array.isArray(row.cells)||row.cells.length>6720||row.cells.some(c=>!c||typeof c.sourceExercise!=='string'||typeof c.sourceCell!=='string'||typeof c.reason!=='string'||!Number.isInteger(c.week)||!Number.isInteger(c.day)||!Array.isArray(c.readableLoads)||c.readableLoads.some(x=>!x||!Number.isInteger(x.set)||typeof x.weight!=='string'||!['lb','kg'].includes(x.unit)))))throw Error('Saved evidence is invalid.');
+   return rows;
+  }catch(e){throw Error('Could not read saved unresolved evidence. No evidence was changed.');}
+ }
+ function saveUnresolvedEvidence(storage,mode,cells,now=new Date().toISOString()){
+  if(!['history','program'].includes(mode)||!Array.isArray(cells)||!cells.length||cells.length>6720)throw Error('Preview at least one unresolved cell first.');
+  const rows=readUnresolvedEvidence(storage),signature=JSON.stringify([mode,cells]);
+  const existing=rows.find(row=>JSON.stringify([row.mode,row.cells])===signature);
+  if(existing)return existing;
+  if(rows.length>=evidenceLimit)throw Error('Saved evidence is full. Download or remove an older review before saving another.');
+  let suffix=rows.length;while(rows.some(row=>row.id==='review-'+now+'-'+suffix))suffix++;
+  const id='review-'+now+'-'+suffix;
+  const item={id,savedAt:now,mode,cells};
+  const next=JSON.stringify([...rows,item]);
+  if(next.length>1200000)throw Error('Saved evidence is full. Download or remove an older review before saving another.');
+  storage.setItem(evidenceKey,next);
+  return item;
+ }
+ function removeUnresolvedEvidence(storage,id){
+  const rows=readUnresolvedEvidence(storage);
+  storage.setItem(evidenceKey,JSON.stringify(rows.filter(row=>row.id!==id)));
+ }
  const holdPattern=/^(?::\s*(\d{1,3})|(\d{1,2}):\s*(\d{2})|(\d{1,4})\s*(?:s|sec|seconds))$/i;
  function expandScheme(text){
   const groups=text.replace(/\s+(?:ea\.?|each)$/i,'').split(',').map(v=>v.trim().match(/^(\d{1,2})\s*[x×]\s*(\d{1,2})$/i));
@@ -659,7 +706,7 @@
    if(!/^\d{4}-\d{2}-\d{2}$/.test(weekStart)||!Number.isFinite(+start)||start.toISOString().slice(0,10)!==weekStart||(start.getUTCDay()+6)%7!==weekStartsOn)throw Error('Enter the '+fullDays[weekStartsOn]+' date of Week 1.');
   }
   const fields=mode==='history'?['Date','Exercise','Actual reps','Actual weight','Unit','Actual RPE','Type','Actual hold sec','Cardio minutes']:['Week','Day','Exercise','Sets','Reps','Weight','Unit','RPE','Type','Minutes'];
-  const results=[],groups=[],warnings=[],issues=[],weekReview=[],previousLoads=new Map(),previousUnits=new Map();
+  const results=[],groups=[],warnings=[],issues=[],weekReview=[],reviewEvidence=[],previousLoads=new Map(),previousUnits=new Map();
   for(let w=0;w<head.length-4;w++){
    const summary={week:w+1,sessions:0,included:0,skippedCells:0,skippedEntries:0,blankCells:0,omitted:0,firstIssue:null};
    weekReview.push(summary);
@@ -693,6 +740,17 @@
      // A bare number alongside explicit holds, or in a timed prescription,
      // is ambiguous. Preserve good holds without inventing a missing colon.
      const timedContext=mode==='history'&&(fragments.some(v=>holdPattern.test(v))||/(:\s*\d|\b\d+\s*(?:s|sec|seconds)\b)/i.test(scheme));
+     const park=(reason,loads=[])=>reviewEvidence.push({date:date||null,week:w+1,day,sourceExercise:name,sourceCell:cell,repScheme:scheme,plannedTarget:target,defaultUnit:unit,reason,readableLoads:loads});
+     if(fragments.some(contextualFragment)){
+      const omitted=fragments.filter(v=>!skipped(v)).length;
+      summary.skippedEntries+=fragments.filter(skipped).length;
+      summary.omitted+=omitted;
+      // Keep all original fragments together, including otherwise valid
+      // numeric tokens. Identity/tempo cannot be inferred from the row.
+      warn('whole cell withheld: possible exercise substitution, execution note or unrecognized text. Review the entire cell; if the movement changed, move only this week to a separate correctly named exercise row.',{omitted,contextual:true});
+      park('Exercise or execution needs review');
+      continue;
+     }
      const plannedRpe=target.match(/^RPE\s*(\d{1,2}(?:\.\d)?)\s*(?:\(All Sets\))?$/i)?.[1]||'';
      for(const [i,fragment] of fragments.entries()){
       if(skipped(fragment)){summary.skippedEntries++;continue;}
@@ -723,10 +781,12 @@
       sets.push({kind:'strength',reps,weight:numeric[1],unit:u,rpe});
      }
      for(const set of sets){if(kind&&kind!==set.kind){kind='mixed';break;}kind=set.kind;}
-     if(kind==='mixed'){const omitted=fragments.filter(v=>!skipped(v)).length;summary.omitted+=omitted;warn('mixed activity types; nothing imported for this cell',{omitted});continue;}
+     if(kind==='mixed'){const omitted=fragments.filter(v=>!skipped(v)).length;summary.omitted+=omitted;warn('mixed activity types; nothing imported for this cell',{omitted});park('Mixed activity types');continue;}
      summary.omitted+=unclear.length;
      summary.included+=sets.length;
      if(unclear.length){
+      if(missingReps.length)park('Readable loads; actual reps not confirmed',missingReps.map(x=>({set:x.index+1,weight:x.weight,unit:x.unit})));
+      else park('Unresolved result');
       const repsOnly=new Set(missingReps.map(m=>m.index));
       warn(unclear.length+' unclear entr'+(unclear.length===1?'y':'ies')+' omitted; '+(mode==='history'?'enter actual results':'check planned targets')+' to include them',
        {missingReps,unclear:unclear.filter(entry=>!repsOnly.has(entry.index)),omitted:unclear.length});
@@ -778,7 +838,7 @@
    }
   }
   if(results.length>(mode==='history'?3000:1500))throw Error('Too many sets. Import a smaller grid at a time.');
-  return {value:results.length?csv([fields,...results]):'',count:results.length,groups,warnings,issues,weekReview,continued};
+  return {value:results.length?csv([fields,...results]):'',count:results.length,groups,warnings,issues,weekReview,continued,reviewEvidence};
  }
- return {prepare,maxText,readNameMemory,nameMemorySuggestion,saveNameMemory,forgetNameMemory,readGrid,readGridTiles,combineDenseReadings,noteDetailEligible,noteDetailCandidate,chooseNoteDetail,numericDetailEligible,preferRawNumericLine,numericReviewParts,compareGridReadings,gridReadCoverage,correctEntries,applyActualReps,applyGridCorrections,checkGridNames,correctGridNames,reviewKey,gridTemplate,gridText,convertGrid,fullDays:Object.freeze(fullDays)};
+ return {prepare,maxText,readNameMemory,nameMemorySuggestion,saveNameMemory,forgetNameMemory,readGrid,readGridTiles,combineDenseReadings,noteDetailEligible,noteDetailCandidate,chooseNoteDetail,numericDetailEligible,preferRawNumericLine,numericReviewParts,compareGridReadings,gridReadCoverage,correctEntries,applyActualReps,applyGridCorrections,checkGridNames,correctGridNames,reviewKey,gridTemplate,gridText,convertGrid,readUnresolvedEvidence,saveUnresolvedEvidence,removeUnresolvedEvidence,fullDays:Object.freeze(fullDays)};
 });
