@@ -52,7 +52,7 @@
   for(let y=0;y<outH;y++)for(let x=0;x<outW;x++)out[y*outW+x]=Math.round(ys[y].reduce((sum,[j,v])=>sum+htmp[j*outW+x]*v,0))/255;
   return out;
  }
- function prepare(cell){
+ function prepare(cell,maxWidth=MAX_W){
   if(!model||!cell?.ink||cell.w<3||cell.w>340||cell.h<5||cell.h>28||cell.gray?.length!==cell.w*cell.h)return null;
   const w=cell.w,h=cell.h,source=Float32Array.from(cell.gray,v=>(255-v)/255);
   // Discard dark vertical table borders when they occupy an entire edge.
@@ -65,7 +65,7 @@
   if(r<=l||b-t<4||b-t>20)return null;
   const shades=[];for(let y=t;y<b;y++)for(let x=l;x<r;x++)if(source[y*w+x]>.18)shades.push(source[y*w+x]);
   const peak=Math.max(.2,percentile(shades,.92)),iw=r-l,ih=b-t,ow=Math.round(iw*H/ih);
-  if(ow<2||ow>MAX_W-4)return null;
+  if(ow<2||ow>maxWidth-4)return null;
   const crop=new Uint8Array(iw*ih);
   for(let y=t;y<b;y++)for(let x=l;x<r;x++)crop[(y-t)*iw+x-l]=Math.floor(Math.min(1,source[y*w+x]/peak)*255);
   const pixels=resize(crop,iw,ih,ow,H),out=new Float32Array((ow+4)*H);
@@ -127,14 +127,14 @@
   }
   return beam.filter(x=>x.text).map((x,i)=>({text:x.text,score:x.score,confidence:Math.exp(x.score/x.text.length),margin:i===0?x.score-(beam[1]?.score??x.score-10):0}));
  }
- function read(cell,layers=model){const p=prepare(cell);if(!p||!layers)return null;const frames=infer(p,layers);return frames?decode(frames):null;}
+ function read(cell,layers=model,maxWidth=MAX_W){const p=prepare(cell,maxWidth);if(!p||!layers)return null;const frames=infer(p,layers);return frames?decode(frames):null;}
 
  // Several bounded contrast views of the same physical ink. These are
  // not independent evidence: each accepted view must still agree with
  // a distinct glyph path or unconstrained OCR. If qualified reads
  // disagree, retain the earlier proposal instead.
- function readViews(cell,layers=model){
-  const base=read(cell,layers);if(!base)return [];
+ function readViews(cell,layers=model,maxWidth=MAX_W){
+  const base=read(cell,layers,maxWidth);if(!base)return [];
   const {w,h,gray}=cell,ink=Array.from(gray,v=>(255-v)/255);
   const grayFrom=fn=>ink.map((v,i)=>Math.round(255*(1-Math.max(0,Math.min(1,fn(v,i))))));
   const sharp=grayFrom((v,i)=>{
@@ -143,7 +143,7 @@
    return v+.45*(v-total/n);
   });
   const darker=grayFrom(v=>v**.80),lighter=grayFrom(v=>v**1.25);
-  return [base,read({...cell,gray:sharp},layers),read({...cell,gray:darker},layers),read({...cell,gray:lighter},layers)].filter(p=>p?.length);
+  return [base,read({...cell,gray:sharp},layers,maxWidth),read({...cell,gray:darker},layers,maxWidth),read({...cell,gray:lighter},layers,maxWidth)].filter(p=>p?.length);
  }
  function chooseViews(previous,physical,wide,views,glyphPaths){
   const choices=new Set(views.map(p=>choose(previous,physical,wide,p,glyphPaths)).filter(Boolean));
@@ -196,6 +196,90 @@
  // can corroborate exact aligned set tokens even when the full beams
  // contain different mistakes. Never infer a missing set or delimiter.
  function readWideViews(cell){return wideModel?readViews(cell,wideModel):[];}
+ function readLongViews(cell){return [model,refinedModel,wideModel].map(m=>m?readViews(cell,m,720):[]);}
+ // A faint, unbroken worksheet rule along the first/last two rows or
+ // columns can distort the aspect of the entire physical line. Remove
+ // only strips with broadly distributed ink, never internal marks.
+ function isolate(cell){
+  if(!cell?.ink||cell.w<6||cell.h<6||cell.gray?.length!==cell.w*cell.h)return null;
+  const {w,h,gray}=cell;let l=0,r=w,t=0,b=h;
+  const edge=(n,at)=>{let dark=0;for(let i=0;i<n;i++)if(255-at(i)>=28)dark++;return dark/n>.69;};
+  for(let k=0;k<2;k++){
+   if(t<h-5&&w>=12&&edge(w,x=>gray[t*w+x]))t++;
+   if(b>t+5&&w>=12&&edge(w,x=>gray[(b-1)*w+x]))b--;
+   if(l<w-5&&edge(b-t,y=>gray[(t+y)*w+l]))l++;
+   if(r>l+5&&edge(b-t,y=>gray[(t+y)*w+r-1]))r--;
+  }
+  const data=[];for(let y=t;y<b;y++)for(let x=l;x<r;x++)data.push(gray[y*w+x]);
+  return {cell:{ink:true,w:r-l,h:b-t,gray:data},changed:l>0||r<w||t>0||b<h};
+ }
+ const withoutRule=value=>normalize(String(value||'').replace(/^\s*[|¦]\s*/,''));
+ const textual=value=>/\b(?:yes|no|skip|lb|lbs|kg|rpe|bw|bodyweight|hold|amrap)\b|\d\s*[@%]|[a-z]{3,}/i.test(String(value||''));
+ const typedMarker=value=>String(value||'').match(/\b(?:yes|no|skip|lb|lbs|kg|rpe|rir|bw|bodyweight|hold|amrap|sec|secs|min|mins)\b|%|@\s*\d+(?:\.\d+)?|\d\s*[-/]\s*\d/gi)||[];
+ const plainCount=v=>{const text=String(v||'').trim().replace(/^\s*[|¦]\s*/,'');return text.split(',').filter(p=>p.trim()).length;};
+ const timeHint=scheme=>scheme?.filter(v=>/^\s*\d+\s*[x×]\s*:\s*(?:max|\d{1,3})\s*$/i.test(String(v||''))).length>=2;
+ function isolatedCandidate(previous,physical,wide,value,proof,scheme,numeric){
+  if(!valid(value)||!previous||normalize(previous)===normalize(value)||!proof?.families)return false;
+  const clean=normalize(value),all=[previous,...physical];
+  // Never discard units, effort, percentages or a recognized note. A
+  // single garbled OCR word can be an artifact but matching notes are not.
+  if(all.some(v=>typedMarker(v).length)||textual(previous))return false;
+  if(physical.filter(textual).length>=2)return false;
+  if(/\b(?:yes|no|skip|lb|lbs|kg|rpe|bw|bodyweight|hold|amrap)\b|@\s*\d/i.test(String(wide||'')))return false;
+  if((String(wide||'').match(/\d+(?:\.\d+)?\s*%/g)||[]).some(p=>all.some(v=>(String(v||'').match(/\d+(?:\.\d+)?/g)||[]).includes(p.replace(/\s*%/,'')))))return false;
+  const m=markers(clean);
+  if(markers(previous).some(ch=>!m.includes(ch))||physical.some(v=>explicit(v).some(ch=>!m.includes(ch))))return false;
+  if(m.some(ch=>!physical.some(v=>markers(v).includes(ch)))){if(!(m.length===1&&m[0]===':'&&/^:\d{1,3}(?:,:\d{1,3})+$/.test(clean)&&timeHint(scheme)&&proof.glyph))return false;}
+  const shape=valid(previous)&&punctuation(previous)===punctuation(clean);
+  const direct=physical.some(v=>withoutRule(v)===clean);
+  if(valid(previous)&&(normalize(previous).match(/\./g)||[]).length!==(clean.match(/\./g)||[]).length&&!(direct&&proof.glyph))return false;
+  const aligned=physical.filter(v=>plainCount(v)===plainCount(clean)&&/\d/.test(v||'')).length>=2;
+  // A geometry repair requires an independent physical reading or three
+  // strong concordant models with the previously observed token structure.
+  // A malformed prior may have lost commas entirely. Only the
+  // *same* observed digit stream in two unconstrained OCR renderings
+  // plus a separate glyph sequence with matching token boundaries can
+  // corroborate the newly isolated punctuation. No digits are invented.
+  const stream=v=>String(v||'').replace(/[^0-9]/g,'');
+  const recoveredSeparators=!valid(previous)&&/^\d+(?:,\d+)+$/.test(clean)&&
+   physical.filter(v=>/^[\d.,\s]+$/.test(String(v||''))&&stream(v)===stream(clean)).length>=2&&proof.separators;
+  if(proof.geometry)return !!(direct||proof.glyph||proof.unanimous&&(aligned||recoveredSeparators));
+  // No geometry change: permit stronger corroboration only when the
+  // independent glyph/raw OCR agrees or the existing numeric option does.
+  return !!(direct||proof.glyph||proof.unanimous&&shape&&aligned&&proof.numeric&&normalize(numeric)===clean);
+ }
+ function chooseIsolated(previous,physical,wide,families,glyph,geometry,numeric,scheme){
+  if(families.length!==3||families.some(v=>!v?.length))return null;
+  const maps=families.map(v=>votesFor(v,t=>normalize(t),.89,.5)),choices=[];
+  for(const value of new Set(maps.flatMap(m=>[...m.keys()]))){
+   const hits=maps.map(m=>m.get(value));
+   const independent=!!glyph?.slice(0,5).some(g=>g.text===value&&g.mean>=.85&&g.quality>=-.5);
+   const direct=physical.some(v=>withoutRule(v)===value);
+   const repeat=hits.filter(x=>x?.count>=2).length;
+   const decisive=hits.filter(x=>x?.peak>=.94&&x.margin>=.75).length;
+   // When a repaired rule leaves one weak rendering, two strong
+   // independently trained models plus an exact glyph path may
+   // corroborate a third model's lower-confidence leading sequence.
+   const thirdLeader=families.every(f=>f.some(p=>p[0]?.text===value&&p[0].confidence>=.90));
+   if(decisive<2||!(hits.every(Boolean)&&repeat>=2||geometry&&direct&&hits.every(Boolean)&&repeat>=1||geometry&&independent&&repeat>=2&&thirdLeader))continue;
+   const rival=new Set(maps.flatMap(m=>[...m.keys()]));rival.delete(value);
+   if([...rival].some(v=>maps.filter(m=>strong(m.get(v)||{peak:0,margin:0})&&m.get(v).count>=2).length>=2))continue;
+   const unanimous=hits.every(h=>h?.count>=2&&h.peak>=.94&&h.margin>=.75);
+   const separators=!!glyph?.slice(0,5).some(g=>g.mean>=.85&&g.quality>=-.5&&g.text.replace(/[.]/g,',')===value);
+   const proof={value,families:true,geometry:!!geometry,glyph:independent,unanimous,separators,numeric:normalize(numeric)===value};
+   if(isolatedCandidate(previous,physical,wide,value,proof,scheme,numeric))choices.push(proof);
+  }
+  return choices.length===1?choices[0]:null;
+ }
+ function readIsolated(cell,previous,physical,wide,numeric){
+  const isolated=isolate(cell);if(!isolated)return null;
+  const long=!prepare(isolated.cell)&&!!prepare(isolated.cell,720);
+  if(!isolated.changed&&!long&&(!numeric||normalize(numeric)===normalize(previous)))return null;
+  if(!previous||textual(previous)||[previous,...physical].some(v=>typedMarker(v).length)||physical.filter(textual).length>=2)return null;
+  const families=readLongViews(isolated.cell);
+  return {families,cell:isolated.cell,geometry:isolated.changed||long};
+ }
+
  const split=value=>valid(value)?normalize(value).split(','):null;
  const votesFor=(views,project,minimum=.78,margin=.18)=>{
   const out=new Map();
@@ -338,5 +422,5 @@
   const value=result.join(',');
   return candidateKind(previous,physical,wide,value)?value:null;
  }
- return {read,readViews,readRefinedViews,chooseRefined,readWideViews,chooseConsensus,relaxedCandidateKind,wideArtifactEligible,wideArtifactCandidate,normalize,prepare,infer,decode,eligible,candidateKind,choose,chooseViews};
+ return {read,readViews,readLongViews,isolate,readIsolated,chooseIsolated,isolatedCandidate,readRefinedViews,chooseRefined,readWideViews,chooseConsensus,relaxedCandidateKind,wideArtifactEligible,wideArtifactCandidate,normalize,prepare,infer,decode,eligible,candidateKind,choose,chooseViews};
 });

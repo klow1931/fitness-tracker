@@ -787,3 +787,67 @@ test('wide line model recovers independent synthetic cells without changing genu
   assert.equal(L.chooseConsensus(cell.text,[cell.text,cell.text,cell.prior,cell.prior],'',base,extra,third,glyph),null);
  }
 });
+
+test('isolated physical edge handling removes only perimeter rules and leaves source pixels intact',()=>{
+ const L=require('../src/product/screenshot-line-reader');
+ const w=40,h=12,gray=Array(w*h).fill(255);
+ for(let x=0;x<w;x++)gray[x]=155;
+ for(let y=0;y<h;y++)gray[y*w]=170;
+ for(let y=3;y<9;y++)for(let x=15;x<19;x++)gray[y*w+x]=45;
+ const cell={w,h,gray,ink:true},original=gray.slice(),repaired=L.isolate(cell);
+ assert.equal(repaired.changed,true);
+ assert.equal(repaired.cell.w,w-1);assert.equal(repaired.cell.h,h-1);
+ assert.equal(repaired.cell.gray.filter(v=>v===45).length,24);
+ assert.deepEqual(cell.gray,original);
+ assert.equal(L.isolate({...cell,ink:false}),null);
+ assert.equal(L.isolate({w:10,h:10,gray:Array(100).fill(255),ink:true}).changed,false);
+});
+
+test('isolated detail requires strong corroborated model evidence and preserves notes and notation',()=>{
+ const L=require('../src/product/screenshot-line-reader');
+ const paths=value=>Array.from({length:4},()=>[{text:value,confidence:.98,margin:2}]);
+ const prior='68,38,20',value='60,30,20',physical=[prior,prior,value,''];
+ const p=L.chooseIsolated(prior,physical,'',[paths(value),paths(value),paths(value)],[{text:value,mean:.97,quality:-.3}],true,'',[]);
+ assert.equal(p.value,value);
+ assert.equal(L.chooseIsolated(value,[value,value,prior,''],'',[paths(value),paths(value),paths(value)],[],true,'',[]),null);
+ assert.equal(L.chooseIsolated(prior,[prior,'No',value,''],'',[paths(value),paths(value),paths(value)],[],true,'',[]),null);
+ assert.equal(L.chooseIsolated('68%,38,20',[prior,prior,value,''],'',[paths(value),paths(value),paths(value)],[],true,'',[]),null);
+ assert.equal(L.chooseIsolated(prior,[prior,prior,value,''],'68%',[paths(value),paths(value),paths(value)],[],true,'',[]),null);
+ assert.equal(L.chooseIsolated('68 kg,38,20',[prior,prior,value,''],'',[paths(value),paths(value),paths(value)],[],true,'',[]),null);
+ assert.equal(L.chooseIsolated('68,38,20 @ 8',[prior,prior,value,''],'',[paths(value),paths(value),paths(value)],[],true,'',[]),null);
+ assert.equal(L.chooseIsolated('68x3,38,20',[prior,prior,value,''],'',[paths(value),paths(value),paths(value)],[],true,'',[]),null);
+ assert.equal(L.chooseIsolated('68-70,38,20',[prior,prior,value,''],'',[paths(value),paths(value),paths(value)],[],true,'',[]),null);
+ assert.equal(L.chooseIsolated('68/70,38,20',[prior,prior,value,''],'',[paths(value),paths(value),paths(value)],[],true,'',[]),null);
+ assert.equal(L.chooseIsolated('68.5,38,20',[prior,prior,value,''],'',[paths(value),paths(value),paths(value)],[],true,'',[]),null);
+ assert.equal(L.chooseIsolated(prior,physical,'',[paths(value),paths(value),paths(prior)],[],true,'',[]),null);
+ assert.equal(L.chooseIsolated(prior,physical,'',[paths(value),paths(value),paths(value)],[],false,'',[]).value,value);
+ const separated='60,30,20',r=['60,3020','60.30.20','',''];
+ const proof=L.chooseIsolated('6O,3O2O',r,'',[paths(separated),paths(separated),paths(separated)],[{text:'60.30,20',mean:.91,quality:-.4}],true,'',[]);
+ assert.equal(proof.value,separated);
+ assert.equal(L.chooseIsolated('6O,3O2O',['60,3020','60.31.20','',''],'',[paths(separated),paths(separated),paths(separated)],[{text:'60.30,20',mean:.91,quality:-.4}],true,'',[]),null);
+});
+
+test('isolated detail stays in mandatory review and cannot populate a blank or replace a timed note',()=>{
+ const L=require('../src/product/screenshot-line-reader'),F=require('../src/product/screenshot-import');
+ const h=['Day','Lift','Rep Scheme','Starting Weight','Week 1','Week 2','Week 3'],prior='68,38,20',value='60,30,20';
+ const paths=v=>Array.from({length:4},()=>[{text:v,confidence:.98,margin:2}]);const proof=L.chooseIsolated(prior,[prior,value,prior,''],'',[paths(value),paths(value),paths(value)],[],true,'',[]);
+ const a=['1','Curl','3x6','',prior,'',':45'],b=['1','Curl','3x6','',value,'',':45'];
+ const out=F.combineDenseReadings([h,a],[h,a],[h,b],[[true,true,false,true,false,true]],null,null,null,null,null,null,null,null,null,[h,['1','','','',proof,proof,proof]]);
+ assert.deepEqual(out.rows[1],['1','Curl','3x6','',value,'',':45']);
+ const review=out.issues.find(i=>i.column===4);
+ assert.ok(review.options.some(o=>o.label==='Isolated detail read'&&o.value===value));
+ assert.ok(review.options.some(o=>o.label==='Cell read'&&o.value===prior));
+ assert.throws(()=>F.combineDenseReadings([h,a],[h,a],[h,b],[[true,true,false,true,false,true]],null,null,null,null,null,null,null,null,null,[h]),/match/);
+});
+
+test('actual isolated and extended-width readers recover independent synthetic rasters, not prior correct values',()=>{
+ const L=require('../src/product/screenshot-line-reader'),G=require('../src/product/screenshot-symbol-reader');
+ for(const cell of require('./fixtures/screenshot-isolated-synthetic.json')){
+  const physical=Array(4).fill(cell.prior);
+  const z=L.readIsolated(cell,cell.prior,physical,'',cell.prior);
+  assert.equal(z.geometry,true);
+  const glyph=G.recognize(z.cell);
+  assert.equal(L.chooseIsolated(cell.prior,physical,'',z.families,glyph,z.geometry,cell.prior).value,cell.text);
+  assert.equal(L.chooseIsolated(cell.text,[cell.text,cell.text,cell.prior,cell.prior],'',z.families,glyph,z.geometry,cell.prior),null);
+ }
+});

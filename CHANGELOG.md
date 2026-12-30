@@ -1,3 +1,7 @@
+# v7.53.0 — Isolated worksheet border and long-list recognition
+
+See [7.53.0](docs/releases-v7.53.md) for behavior and validation.
+
 # v7.52.0 — Corroborated individual set and text reading
 
 See [7.52.0](docs/releases-v7.52.md) for behavior and validation.
