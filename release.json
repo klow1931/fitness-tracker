@@ -1,8 +1,8 @@
 {
-  "version": "7.55.0",
-  "buildNumber": 40258,
+  "version": "7.57.0",
+  "buildNumber": 40260,
   "assets": {
-    "./": "b04ea18894afefe02c388c7412c1acd72a5ed2c0c4d4c0ef35a644e25e32e4c3",
+    "./": "c081402af1cd1e4f49cf3cab33a5de5fbe2d72d235cf528b1c3e222bdc0056f2",
     "./app.js": "ef10e774855ecb03009c3416ba117d2677b476e64a48e0cd81f68aee0f589ec7",
     "./appearance.css": "87df25307342fc067b78444bcd1090878749e1aafc98ab44d81e88b81c7e38f5",
     "./apple-touch-icon.png": "31ef27e6dc357259c7830bc70c98f1d9e549463c282fede7b8a3a5e9cdac0298",
@@ -21,11 +21,11 @@
     "./energy.css": "9d89774f28417aab96ee3ab53f6ebf8120e8787721cb436a71575c48e82b3892",
     "./icon-192.png": "721422a6ac708c6a221fbac82a0ac591dc6f6b522367c363c591affa17710d85",
     "./icon-512.png": "c3b3beb18338028add264ba40fdc1b69dd98ebba521685378dde1d2394d4144b",
-    "./index.html": "b04ea18894afefe02c388c7412c1acd72a5ed2c0c4d4c0ef35a644e25e32e4c3",
+    "./index.html": "c081402af1cd1e4f49cf3cab33a5de5fbe2d72d235cf528b1c3e222bdc0056f2",
     "./manifest.webmanifest": "9ce25a6a821c597fc4df12c4fe4cb5c3264dcdc57dc859f6494b294571385722",
     "./privacy.html": "ef308fdd6f19c3f1f2335db669242176b757484aba39c1398ee4aa40d54e460c",
     "./src/coach/coach-engine.js": "8b9bc98dec09cfbf781801e68501118cb1c398c24ad6aedbd11e1626ca1de353",
-    "./src/core/loadnote-core.js": "05d4aef5fc8a426358e8c11d7796c376ec599dd49a47b897dd80feaad656810a",
+    "./src/core/loadnote-core.js": "43a0627d8d186cc76749d99634303f74b56ae4fe07bb82465c85517e2dff0170",
     "./src/core/ui-utils.js": "268699808033eb3abea0cd3f1cdb60d06a5016280005dd631e7d274cf66990d7",
     "./src/local-ai/coach-worker.mjs": "052a05b460ee6d19f436671433f139b6341cee837e19e3f5d8b0f2c76a01eeb4",
     "./src/product/accessory-follow-up-ui.js": "ea29c8037e9e7f2929e3494f00e8305f154cbb6028f332948a3ae24bf5b1746a",
@@ -195,7 +195,7 @@
     "./src/product/muscle-workload-review-ui.js": "88e53f108e007a7e0b13c4ff22239da0eda2707a12fb5eadaba06319fcd4c506",
     "./src/product/muscle-workload-review.js": "1fc2cc5eee60ecaf237a17db330bb512e3698404cb14dd86f6932779df108e5f",
     "./src/product/native-backup.js": "6b1caf8f60adfc95238be3b80f4c003c79e48d78c1ce6d0f1ba27ec481738fcd",
-    "./src/product/navigation.js": "e1086e2ff4ff5214f2aa3ea5226757824c21d59fa2672afff9acd0988a82925f",
+    "./src/product/navigation.js": "c3e26cf670a41d08aace35ae2f1f74fa956b681cdd0e57baaffa18a2088ff60f",
     "./src/product/next-block-handoff-ui.js": "9ac18971082f69fde8df9c1080f2e38227af509d1c869e466867499cffa48599",
     "./src/product/next-block-handoff.js": "30b8a1ce851e297fd9884a44664d125e5772256b11037662b7e9ea12453d324f",
     "./src/product/nutrition-forms.js": "4ca8c5fa12fb6d0bfa6e4774206d98ba41d2db52831ddc98e855298db43fa42f",
@@ -341,14 +341,14 @@
     "./src/programming-adaptive.js": "04b77fe3d8ac098592ecf2318a072052d751bd0d0aa96d140e50255ea33dbd28",
     "./src/programming-athlete.js": "b45009db5f2ece531060a62b394617fc3f3472cfe22258dcf583ca30ee4209da",
     "./src/programming-mesocycle.js": "d1c056e1847388f29ccc98b260c9efe05cb35db61e4dc667ec4146a60fabeaf9",
-    "./src/release.js": "e1c4dc885baa8ef00e58e84c1aa8ed89312f6a784c9f5addd48047c9ad6975ef",
+    "./src/release.js": "f11fdda027af7f05ea15421d2496cf612e035bf43b736858e7f825e49b0d076f",
     "./src/training/adaptive.js": "31d9fafe56f1dea6fb13ccca789f07a84ad4066b3f4806464d4902ac2257ede8",
     "./src/training/analytics.js": "d54d971278c6b405ecaf039ba7c00f6c0a77d074cd46e8f090f3cf3ca5efad86",
     "./src/training/exercises.js": "f5f8ab5214ce2216491d58c953bfc2fc89bf0f0b34a193a27d26dff23963310d",
     "./src/training/fatigue.js": "465a865c6a433655e338c2fcfb60124416b93503b592ed5e714722c2385dd85f",
     "./src/training/progression.js": "d9a2f08bbfc2d4abc5f86fa48cf9c34b5f9a12660a7b2ab1be88326d02bec6c5",
-    "./styles.css": "81ddc68226b4f73b71272a98ae2d5269541caf3cda82886074c2663b93509002",
+    "./styles.css": "8db5ca81121c60b7e4ea65ea80c4177225a2cb77c703060d452e906c439beeaf",
     "./support.html": "e9f34126deb96ec4a2cf061359011e5a4b8a5b69b9895725fe07d245e94deb52",
-    "./sw.js": "e9ee8b787939154ae6dd1cecd4a163b6a6708a4e7ebcc871b6eada341138c066"
+    "./sw.js": "2b9b29f3fa3bd686b99b617fdea62faa4428b2eca1bb9c0753180bf56205e4b8"
   }
 }

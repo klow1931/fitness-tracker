@@ -1,3 +1,7 @@
+# v7.57.0 — Readable decimal loads and draft recovery checks
+
+See [7.57.0](docs/releases-v7.57.md) for behavior and validation.
+
 # v7.55.0 — Trustworthy imported training evidence and exact exercise history
 
 See [7.55.0](docs/releases-v7.55.md) for behavior and validation.
