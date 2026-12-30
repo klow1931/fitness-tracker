@@ -103,3 +103,41 @@ test('a full 23-week spreadsheet becomes dated training evidence for offline Coa
  expect(result.deadlift).toContain('Same reps and logged RPE example');
  expect(result.deadlift).toContain('2026-06-24 180 lb → 2026-11-25 202 lb');
 });
+
+test('offline Coach summarizes three distinct imports and exact training-week windows without counting planned or unknown sets',async({page,context})=>{
+ await page.clock.install({time:new Date('2026-12-29T15:00:00Z')});
+ await visit(page);
+ const inputs=[
+  ['2026-12-13,AM,Barbell Squat,5,100,kg,8,,Completed','2026-12-13,PM,Barbell Squat,3,220,lb,,,Completed'],
+  ['2026-12-20,AM,Barbell Conventional Deadlift,4,150,kg,7,,Completed','2026-12-26,AM,Plank,,0,kg,,45,Completed','2026-12-26,AM,Barbell Squat,5,110,kg,,,Planned'],
+  ['2026-12-27,AM,Sumo Deadlift,1,200,kg,,,Completed','2026-12-28,AM,Barbell Squat,1,110,kg,,,Completed']
+ ];
+ for(let i=0;i<inputs.length;i++){
+  await page.clock.setSystemTime(new Date(Date.UTC(2026,11,29,15,i)));
+  const d=await open(page);
+  await d.getByLabel('Or paste spreadsheet cells').fill(['Date,Workout ID,Exercise,Actual reps,Actual weight,Unit,Actual RPE,Actual hold sec,Status',...inputs[i]].join('\n'));
+  await d.getByRole('button',{name:'Preview completed workouts'}).click();
+  await expect(d).toContainText('2 new workout(s)');
+  await d.getByRole('checkbox').check();
+  await d.getByRole('button',{name:'Add 2 workouts'}).click();
+  await expect(d).not.toBeVisible();
+ }
+ await page.evaluate(()=>{LoadnoteWeekStart.set(6);showTab('coach');showSubTab('coach','co-chat');});
+ const snapshot=await page.evaluate(()=>JSON.stringify([data.workouts,data.scheduledSessions,data.customPrograms]));
+ await context.setOffline(true);
+ const ask=async(q,expected)=>{
+  await page.locator('#chat-input').fill(q);
+  await page.locator('#chat-send-btn').click();
+  await expect(page.locator('#chat-messages .assistant').last()).toContainText(expected);
+ };
+ await ask('Review all three imports together','5 completed strength set(s)');
+ await expect(page.locator('#chat-messages .assistant').last()).toContainText('1 timed hold(s)');
+ await ask('Review my latest import','2 completed strength set(s)');
+ await ask('What about the previous block?','1 timed hold(s)');
+ await ask('How many sets did I complete last week?','2026-12-20 to 2026-12-26');
+ await expect(page.locator('#chat-messages .assistant').last()).toContainText('1 completed strength set(s)');
+ await ask('How many sets did I complete this week?','2 completed strength set(s)');
+ await ask('Did I complete my imported program?','cannot certify program adherence');
+ expect(await page.evaluate(()=>JSON.stringify([data.workouts,data.scheduledSessions,data.customPrograms]))).toEqual(snapshot);
+ expect(await page.evaluate(()=>new Set(data.workouts.map(w=>w.historyImport.batchId)).size)).toBe(3);
+});
