@@ -460,6 +460,43 @@
     }
    }
    renderMemory();
+   // An explicit local archive keeps withheld values inspectable after the
+   // import dialog closes. It is never read by the workout importer or Coach.
+   // No snapshots/photos, automatic saves, or replay into Workout History.
+   const archive=document.createElement('details'),archiveTitle=document.createElement('summary'),archiveBody=document.createElement('div');
+   archive.className='more-details';archive.append(archiveTitle,archiveBody);gridButton.before(archive);
+   function evidenceDownload(item){
+    const link=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify({kind:'loadnote-review-only-evidence',version:1,review:item},null,2)],{type:'application/json'}));
+    link.href=url;link.download='loadnote-unresolved-review.json';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+   }
+   function renderArchive(){
+    archiveBody.replaceChildren();
+    const note=document.createElement('p');
+    note.className='more-hint';note.textContent='Review-only entries stay on this device, outside Workout History, Coach calculations and training backups. Download a copy before clearing website data. When resolving a value later, check existing saved workouts to avoid duplicate entries.';
+    archiveBody.append(note);
+    let entries;
+    try{entries=format.readUnresolvedEvidence(window.localStorage);}
+    catch(e){archiveTitle.textContent='Saved unresolved evidence unavailable';const p=document.createElement('p');p.textContent=e.message;archiveBody.append(p);return;}
+    archiveTitle.textContent='Saved unresolved evidence · '+entries.length;
+    for(const item of entries.slice().reverse()){
+     const detail=document.createElement('details'),label=document.createElement('summary');
+     label.textContent=(item.mode==='history'?'Completed workout review':'Program review')+' · '+item.savedAt.slice(0,10)+' · '+item.cells.length+' cell(s)';
+     detail.append(label);
+     const list=document.createElement('ul');
+     for(const cell of item.cells){
+      const li=document.createElement('li');
+      li.textContent=(cell.date||'Week '+cell.week+' · Day '+cell.day)+' · source row: '+cell.sourceExercise+' · '+cell.sourceCell+' · '+cell.reason+(cell.defaultUnit?' · source default unit '+cell.defaultUnit:'')+
+       (cell.readableLoads.length?' · '+cell.readableLoads.map(x=>'set '+x.set+': '+x.weight+' '+x.unit+' (reps unconfirmed)').join('; '):'');
+      list.append(li);
+     }
+     detail.append(list);
+     const download=document.createElement('button');download.type='button';download.className='btn-secondary';download.textContent='Download saved review';download.onclick=()=>evidenceDownload(item);
+     const remove=document.createElement('button');remove.type='button';remove.className='btn-secondary';remove.textContent='Remove saved review';
+     remove.onclick=()=>{try{format.removeUnresolvedEvidence(window.localStorage,item.id);renderArchive();archiveTitle.focus();}catch(e){error.textContent=e.message;}};
+     detail.append(download,remove);archiveBody.append(detail);
+    }
+   }
+   renderArchive();
    const conflictReview=document.createElement('div');
    gridButton.before(conflictReview);
    const destination=document.createElement('p');
@@ -865,6 +902,17 @@
       list.append(item);
      }
      breakdown.append(list);review.append(breakdown);
+     if(result.reviewEvidence.length){
+      const panel=document.createElement('div'),message=document.createElement('p'),saveEvidence=document.createElement('button'),download=document.createElement('button'),savedStatus=document.createElement('p');
+      message.className='more-hint';message.textContent=result.reviewEvidence.length+' unresolved cell(s) can be kept for later review, without counting their loads as completed sets. Save or download before continuing if you want to keep them.';
+      saveEvidence.type='button';saveEvidence.className='btn-secondary';saveEvidence.textContent='Save unresolved evidence on this device';
+      download.type='button';download.className='btn-secondary';download.textContent='Download unresolved evidence';
+      savedStatus.setAttribute('aria-live','polite');
+      const current=()=>requireCurrentReview()&&!pendingChanges().length;
+      saveEvidence.onclick=()=>{if(!current())return;try{format.saveUnresolvedEvidence(window.localStorage,mode,result.reviewEvidence);savedStatus.textContent='Saved for review only. No workout was saved.';renderArchive();}catch(e){savedStatus.textContent=e.message;}};
+      download.onclick=()=>{if(current())evidenceDownload({savedAt:new Date().toISOString(),mode,cells:result.reviewEvidence});};
+      panel.append(message,saveEvidence,download,savedStatus);review.append(panel);
+     }
      showIssues(result.issues,false);
      for(const group of result.groups){
       const session=document.createElement('details'),heading=document.createElement('summary'),list=document.createElement('ul');

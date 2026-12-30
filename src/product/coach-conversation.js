@@ -65,6 +65,9 @@
   const insight=(typeof module==='object'&&module.exports?require('./coach-training-history'):globalThis.LoadnoteCoachTrainingHistory)?.answerInsight(state,question,{asOf,unit});if(insight)return insight;
   const volume=(typeof module==='object'&&module.exports?require('./coach-training-history'):globalThis.LoadnoteCoachTrainingHistory)?.answerVolume(state,question,{asOf,unit,history});if(volume)return volume;
   const dateRange=(typeof module==='object'&&module.exports?require('./coach-training-history'):globalThis.LoadnoteCoachTrainingHistory)?.answerPeriod(state,question,{asOf,unit});if(dateRange)return dateRange;
+  // Exact saved exercise history takes priority over a generic competition
+  // word or a logger follow-up. This is observational, not a role assignment.
+  const exactHistory=(typeof module==='object'&&module.exports?require('./coach-training-history'):globalThis.LoadnoteCoachTrainingHistory)?.answer(state,question,{asOf,unit,history,exact:true});if(exactHistory)return exactHistory;
   // An explicitly opened reflection workspace can discuss everyday topics.
   // Direct factual/training requests exit it inside the dialogue module.
   const reflection=OpenDialogue?.answer(question,{history});if(reflection)return reflection;
