@@ -258,7 +258,7 @@
    return {positions,columns:1,dayNumbers:positions.map(()=>1),pieces:pieces.map(({r,c,part})=>({r,c,part}))};
   }
   render(false);
-  return {canvas,render,renderSingle,renderNumeric,readPixelDigits:(r,c,proposal)=>window.LoadnoteScreenshotDigits?.read(kept[r]?.cells[c],proposal),readPixelSymbols:(r,c)=>window.LoadnoteScreenshotSymbols?.recognize(kept[r]?.cells[c]),readPixelLine:(r,c)=>window.LoadnoteScreenshotLines?.readViews(kept[r]?.cells[c]),readRefinedLine:(r,c)=>window.LoadnoteScreenshotLines?.readRefinedViews(kept[r]?.cells[c]),readWideLine:(r,c)=>window.LoadnoteScreenshotLines?.readWideViews(kept[r]?.cells[c]),readIsolatedLine:(r,c,previous,physical,wide,numeric)=>window.LoadnoteScreenshotLines?.readIsolated(kept[r]?.cells[c],previous,physical,wide,numeric),dayNumbers:kept.map(r=>r.row.day),positions,columns:cols,layout:kept.map(r=>r.row),ink:kept.map(r=>r.cells.map(c=>c.ink)),edges,width:Math.round(bitmap.width*scale),height:Math.round(bitmap.height*scale),dense:true,trailingCrop:!!layout.trailingCrop};
+  return {canvas,render,renderSingle,renderNumeric,readPixelDigits:(r,c,proposal)=>window.LoadnoteScreenshotDigits?.read(kept[r]?.cells[c],proposal),readPixelSymbols:(r,c)=>window.LoadnoteScreenshotSymbols?.recognize(kept[r]?.cells[c]),readPixelLine:(r,c)=>window.LoadnoteScreenshotLines?.readViews(kept[r]?.cells[c]),readRefinedLine:(r,c)=>window.LoadnoteScreenshotLines?.readRefinedViews(kept[r]?.cells[c]),readWideLine:(r,c)=>window.LoadnoteScreenshotLines?.readWideViews(kept[r]?.cells[c]),readIsolatedLine:(r,c,previous,physical,wide,numeric)=>window.LoadnoteScreenshotLines?.readIsolated(kept[r]?.cells[c],previous,physical,wide,numeric),readRuling:(r,c)=>window.LoadnoteScreenshotLines?.isolateRuling(kept[r]?.cells[c]),readNoteTail:(r,c,previous,physical)=>window.LoadnoteScreenshotLines?.noteTailCrops(kept[r]?.cells[c],previous,physical),readUnitCrops:(r,c,previous,physical)=>window.LoadnoteScreenshotLines?.unitCrops(kept[r]?.cells[c],previous,physical),dayNumbers:kept.map(r=>r.row.day),positions,columns:cols,layout:kept.map(r=>r.row),ink:kept.map(r=>r.cells.map(c=>c.ink)),edges,width:Math.round(bitmap.width*scale),height:Math.round(bitmap.height*scale),dense:true,trailingCrop:!!layout.trailingCrop};
  }
  // Suppress worksheet ruling and tinted cell backgrounds so the OCR can
  // detect words independently. Keep the untouched image for human review.
@@ -1088,7 +1088,7 @@
         // Work in verified physical cells; do not use training history,
         // upload anything or fill missing values. Yield and cap runtime.
         const digitReader=window.LoadnoteScreenshotDigits;
-        let digitLine,symbolLine,completeLine,refinedLine,consensusLine,noteLine;
+        let digitLine,symbolLine,completeLine,refinedLine,consensusLine,noteLine,isolatedLine,rulingLine,tailLine,unitLine,notationLine;
         const symbolPaths=new Map();
         if(digitReader&&tiles.readPixelDigits){
          digitLine=gridRows.map((row,r)=>r===0?row:[row[0],...row.slice(1).map(()=> '')]);
@@ -1263,7 +1263,7 @@
         // reads only for unresolved, physically detected week cells.
         // No prior crop, notes, actual settings or grid order is changed.
         if(lineReader?.chooseIsolated&&tiles.readIsolatedLine){
-         const isolatedLine=gridRows.map((row,r)=>r===0?row:[row[0],...row.slice(1).map(()=> '')]);
+         isolatedLine=gridRows.map((row,r)=>r===0?row:[row[0],...row.slice(1).map(()=> '')]);
          const flagged=new Set(combined.issues.map(i=>(i.line-1)+','+i.column)),end=performance.now()+35000;
          let examined=0,changed=0;
          status.textContent='Separating faint worksheet borders from individual numbers…';
@@ -1285,6 +1285,116 @@
          }
          if(!active())return;
          if(changed)combined=format.combineDenseReadings(gridRows,cells,other,tiles.ink,focused,numeric,rawLine,digitLine,symbolLine,completeLine,refinedLine,consensusLine,noteLine,isolatedLine);
+        }
+        // Dotted and inset ruling can survive the perimeter pass.
+        // Re-read only unresolved cells with a detected physical rule;
+        // retain every earlier proposal and original crop for review.
+        if(lineReader?.chooseIsolated&&tiles.readRuling){
+         rulingLine=gridRows.map((row,r)=>r===0?row:[row[0],...row.slice(1).map(()=> '')]);
+         const flagged=new Set(combined.issues.map(i=>(i.line-1)+','+i.column)),end=performance.now()+14000;
+         let examined=0,changed=0;
+         status.textContent='Checking interrupted and inset worksheet rules…';
+         for(const {r,c} of candidates){
+          if(!active())return;
+          if(examined>=60||performance.now()>=end)break;
+          const j=r+1,k=c+1,proposal=combined.rows[j][k],wide=gridRows[j][k];
+          if(!flagged.has(j+','+k)||isolatedLine?.[j]?.[k])continue;
+          const physical=[cells[j][k],other?.[j]?.[k],focused[j][k],rawLine[j][k]];
+          try{
+           const isolated=tiles.readRuling(r,c);if(!isolated?.dotted)continue;
+           examined++;
+           const glyph=window.LoadnoteScreenshotSymbols?.recognize(isolated.cell)||[];
+           const proof=lineReader.chooseIsolated(proposal,physical,wide,lineReader.readLongViews(isolated.cell),glyph,true,numeric[j][k],[cells[j][2],other?.[j]?.[2]]);
+           if(proof){rulingLine[j][k]=proof;changed++;}
+          }catch(e){/* preserve earlier review */}
+          if(examined%2===0)await new Promise(resolve=>setTimeout(resolve,0));
+         }
+         if(!active())return;
+         if(changed)combined=format.combineDenseReadings(gridRows,cells,other,tiles.ink,focused,numeric,rawLine,digitLine,symbolLine,completeLine,refinedLine,consensusLine,noteLine,isolatedLine,rulingLine);
+        }
+        // Preserve the note exactly as directly read by two OCR views.
+        // Separate the physical numeric suffix at a whitespace gap and
+        // require a unique crop consistent with the existing token shape.
+        if(lineReader?.chooseTail&&tiles.readNoteTail){
+         tailLine=gridRows.map((row,r)=>r===0?row:[row[0],...row.slice(1).map(()=> '')]);
+         const flagged=new Set(combined.issues.map(i=>(i.line-1)+','+i.column)),end=performance.now()+20000;
+         let examined=0,changed=0;
+         status.textContent='Checking numbers following existing notes…';
+         for(const {r,c} of candidates){
+          if(!active())return;
+          if(examined>=18||performance.now()>=end)break;
+          const j=r+1,k=c+1,proposal=combined.rows[j][k],wide=gridRows[j][k];
+          if(!flagged.has(j+','+k)||isolatedLine?.[j]?.[k]||rulingLine?.[j]?.[k])continue;
+          const physical=[cells[j][k],other?.[j]?.[k],focused[j][k],rawLine[j][k]];
+          try{
+           const crops=tiles.readNoteTail(r,c,proposal,physical);if(!crops?.length)continue;
+           examined++;
+           const parts=[];
+           for(const crop of crops){
+            if(performance.now()>=end||!active())break;
+            parts.push({families:lineReader.readLongViews(crop.cell),glyph:window.LoadnoteScreenshotSymbols?.recognize(crop.cell)||[]});
+           }
+           if(parts.length!==crops.length)break;
+           const full=[tiles.readPixelLine(r,c),tiles.readRefinedLine(r,c),tiles.readWideLine(r,c)];
+           const proof=lineReader.chooseTail(proposal,physical,wide,parts,full);
+           if(proof){tailLine[j][k]=proof;changed++;}
+          }catch(e){/* retain earlier proposal */}
+          await new Promise(resolve=>setTimeout(resolve,0));
+         }
+         if(!active())return;
+         if(changed)combined=format.combineDenseReadings(gridRows,cells,other,tiles.ink,focused,numeric,rawLine,digitLine,symbolLine,completeLine,refinedLine,consensusLine,noteLine,isolatedLine,rulingLine,tailLine);
+        }
+        // Unit-bearing candidates must already exist as a complete
+        // direct OCR alternative; confirm each physical numeric group.
+        if(lineReader?.chooseUnit&&tiles.readUnitCrops){
+         unitLine=gridRows.map((row,r)=>r===0?row:[row[0],...row.slice(1).map(()=> '')]);
+         const flagged=new Set(combined.issues.map(i=>(i.line-1)+','+i.column)),end=performance.now()+12000;
+         let examined=0,changed=0;
+         status.textContent='Checking numbers alongside visible weight units…';
+         for(const {r,c} of candidates){
+          if(!active())return;
+          if(examined>=20||performance.now()>=end)break;
+          const j=r+1,k=c+1,proposal=combined.rows[j][k],wide=gridRows[j][k];
+          if(!flagged.has(j+','+k)||isolatedLine?.[j]?.[k]||rulingLine?.[j]?.[k]||tailLine?.[j]?.[k])continue;
+          const physical=[cells[j][k],other?.[j]?.[k],focused[j][k],rawLine[j][k]];
+          try{
+           const crops=tiles.readUnitCrops(r,c,proposal,physical);if(!crops?.length)continue;
+           examined++;
+           const proof=lineReader.chooseUnit(proposal,physical,wide,crops.map(c=>lineReader.readLongViews(c)));
+           if(proof){unitLine[j][k]=proof;changed++;}
+          }catch(e){/* retain earlier proposal */}
+          await new Promise(resolve=>setTimeout(resolve,0));
+         }
+         if(!active())return;
+         if(changed)combined=format.combineDenseReadings(gridRows,cells,other,tiles.ink,focused,numeric,rawLine,digitLine,symbolLine,completeLine,refinedLine,consensusLine,noteLine,isolatedLine,rulingLine,tailLine,unitLine);
+        }
+        // A separately trained letter/notation reader explicitly sees
+        // percent signs and colon glyphs instead of treating them as
+        // numeric noise. Only conflicted timing or percent cells qualify.
+        if(lineReader?.chooseNotation&&tiles.readRuling){
+         notationLine=gridRows.map((row,r)=>r===0?row:[row[0],...row.slice(1).map(()=> '')]);
+         const flagged=new Set(combined.issues.map(i=>(i.line-1)+','+i.column)),end=performance.now()+23000;
+         let examined=0,changed=0;
+         status.textContent='Cross-checking uncertain timing and percentage marks…';
+         for(const {r,c} of candidates){
+          if(!active())return;
+          if(examined>=45||performance.now()>=end)break;
+          const j=r+1,k=c+1,proposal=combined.rows[j][k],wide=gridRows[j][k];
+          if(!flagged.has(j+','+k)||isolatedLine?.[j]?.[k]||rulingLine?.[j]?.[k]||tailLine?.[j]?.[k]||unitLine?.[j]?.[k])continue;
+          const physical=[cells[j][k],other?.[j]?.[k],focused[j][k],rawLine[j][k]],scheme=[cells[j][2],other?.[j]?.[2]];
+          if(!lineReader.notationEligible(proposal,physical,scheme)||!([proposal,...physical].some(v=>String(v||'').includes('%')||/(?:^|[,\s]):\d/.test(v||''))||scheme.filter(v=>/max\s*time|x\s*:/i.test(v||'')).length>=2))continue;
+          try{
+           const crop=tiles.readRuling(r,c);if(!crop)continue;
+           examined++;
+           const views=lineReader.readNotationViews(crop.cell);if(!views?.length)continue;
+           const full=lineReader.readLongViews(crop.cell),glyph=window.LoadnoteScreenshotSymbols?.recognize(crop.cell)||[];
+           const proof=lineReader.chooseNotation(proposal,physical,wide,views,full,glyph,scheme);
+           if(proof){notationLine[j][k]=proof;changed++;}
+          }catch(e){/* retain earlier proposal */}
+          if(examined%2===0)await new Promise(resolve=>setTimeout(resolve,0));
+         }
+         if(!active())return;
+         if(changed)combined=format.combineDenseReadings(gridRows,cells,other,tiles.ink,focused,numeric,rawLine,digitLine,symbolLine,completeLine,refinedLine,consensusLine,noteLine,isolatedLine,rulingLine,tailLine,unitLine,notationLine);
         }
         gridRows=combined.rows;checkedCloseup=true;
         conflicts=combined.issues.map(issue=>{
