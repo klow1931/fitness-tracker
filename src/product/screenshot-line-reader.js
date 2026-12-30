@@ -1,9 +1,9 @@
 /* Bounded local numeric-line recognition. All training examples synthetic.
  * Reads actual cell pixels in order; cannot verify or write a performed set. */
 (function(root,factory){
- if(typeof module==='object'&&module.exports)module.exports=factory(require('./screenshot-line-model'));
- else root.LoadnoteScreenshotLines=factory(root.LoadnoteScreenshotLineModel);
-})(globalThis,function(model){
+ if(typeof module==='object'&&module.exports)module.exports=factory(require('./screenshot-line-model'),require('./screenshot-refined-line-model'));
+ else root.LoadnoteScreenshotLines=factory(root.LoadnoteScreenshotLineModel,root.LoadnoteScreenshotRefinedLineModel);
+})(globalThis,function(model,refinedModel){
  'use strict';
  const LABELS='0123456789,.:x+&@/-',H=16,MAX_W=320,BEAM=12;
  const normalize=value=>String(value??'').trim().toLowerCase().replace(/×/g,'x').replace(/\s+/g,'').replace(/,+$/,'');
@@ -72,10 +72,10 @@
   for(let y=0;y<H;y++)out.set(pixels.subarray(y*ow,(y+1)*ow),y*(ow+4)+2);
   return {data:out,w:ow+4,h:H};
  }
- function infer(prepared){
+ function infer(prepared,layers=model){
   let {data,w,h}=prepared;
-  for(let k=0;k<model.length;k++){
-   const {input,output,kh,kw,sh,sw,ph,pw,weights,bias}=model[k];
+  for(let k=0;k<layers.length;k++){
+   const {input,output,kh,kw,sh,sw,ph,pw,weights,bias}=layers[k];
    const nh=Math.floor((h+2*ph-kh)/sh)+1,nw=Math.floor((w+2*pw-kw)/sw)+1,plane=nh*nw,priorPlane=h*w;
    const out=new Float32Array(output*plane);
    for(let oc=0;oc<output;oc++){
@@ -90,7 +90,7 @@
      }
     }
    }
-   if(k<model.length-1)for(let j=0;j<out.length;j++)if(out[j]<0)out[j]=0;
+   if(k<layers.length-1)for(let j=0;j<out.length;j++)if(out[j]<0)out[j]=0;
    data=out;w=nw;h=nh;
   }
   if(h!==1)return null;
@@ -127,14 +127,14 @@
   }
   return beam.filter(x=>x.text).map((x,i)=>({text:x.text,score:x.score,confidence:Math.exp(x.score/x.text.length),margin:i===0?x.score-(beam[1]?.score??x.score-10):0}));
  }
- function read(cell){const p=prepare(cell);if(!p)return null;const frames=infer(p);return frames?decode(frames):null;}
+ function read(cell,layers=model){const p=prepare(cell);if(!p||!layers)return null;const frames=infer(p,layers);return frames?decode(frames):null;}
 
  // Several bounded contrast views of the same physical ink. These are
  // not independent evidence: each accepted view must still agree with
  // a distinct glyph path or unconstrained OCR. If qualified reads
  // disagree, retain the earlier proposal instead.
- function readViews(cell){
-  const base=read(cell);if(!base)return [];
+ function readViews(cell,layers=model){
+  const base=read(cell,layers);if(!base)return [];
   const {w,h,gray}=cell,ink=Array.from(gray,v=>(255-v)/255);
   const grayFrom=fn=>ink.map((v,i)=>Math.round(255*(1-Math.max(0,Math.min(1,fn(v,i))))));
   const sharp=grayFrom((v,i)=>{
@@ -143,11 +143,54 @@
    return v+.45*(v-total/n);
   });
   const darker=grayFrom(v=>v**.80),lighter=grayFrom(v=>v**1.25);
-  return [base,read({...cell,gray:sharp}),read({...cell,gray:darker}),read({...cell,gray:lighter})].filter(p=>p?.length);
+  return [base,read({...cell,gray:sharp},layers),read({...cell,gray:darker},layers),read({...cell,gray:lighter},layers)].filter(p=>p?.length);
  }
  function chooseViews(previous,physical,wide,views,glyphPaths){
   const choices=new Set(views.map(p=>choose(previous,physical,wide,p,glyphPaths)).filter(Boolean));
   return choices.size===1?[...choices][0]:null;
  }
- return {read,readViews,normalize,prepare,infer,decode,eligible,candidateKind,choose,chooseViews};
+ // A separately initialized, harder-rendered synthetic model may recover
+ // uncertain numeric lines. Both model families must support the exact
+ // same sequence, with one strong leader and no rival strong leader.
+ // Prior accepted line proposals are never replaced by this second pass.
+ function readRefinedViews(cell){return refinedModel?readViews(cell,refinedModel):[];}
+ function chooseRefinedStrong(previous,physical,wide,base,refined,glyphPaths){
+  if(!eligible(previous,physical,wide)||!base?.length||!refined?.length)return null;
+  const leaders=views=>views.map(p=>p[0]).filter(p=>p&&p.confidence>=.88&&p.margin>=.55);
+  const a=leaders(base),b=leaders(refined);
+  const strong=p=>p.confidence>=.94&&p.margin>=1;
+  const texts=new Set([...a,...b].filter(strong).map(p=>p.text));
+  if(texts.size!==1)return null;
+  const value=[...texts][0],kind=candidateKind(previous,physical,wide,value);
+  if(!kind)return null;
+  if(a.some(p=>p.text!==value)||b.some(p=>p.text!==value))return null;
+  const both=a.some(p=>p.text===value)&&b.some(p=>p.text===value);
+  const corroborated=kind==='ocr'||glyphPaths?.slice(0,5).some(p=>p.text===value);
+  const supports=views=>views.some(p=>p.slice(0,3).some(v=>v.text===value&&v.confidence>=.80));
+  return both||corroborated&&supports(base)&&supports(refined)?value:null;
+ }
+ // A second route requires consistent support over three contrast
+ // renderings from each independently trained model. A separate OCR
+ // or glyph reading can corroborate a lower-count match. One clear
+ // competing shared sequence blocks promotion, including the prior.
+ function chooseRefined(previous,physical,wide,base,refined,glyphPaths){
+  const strong=chooseRefinedStrong(previous,physical,wide,base,refined,glyphPaths);
+  if(strong)return strong;
+  if(!eligible(previous,physical,wide)||!base?.length||!refined?.length)return null;
+  const votes=views=>{
+   const m=new Map();
+   for(const path of views){const p=path[0];if(!p||p.confidence<.8||p.margin<.2)continue;
+    const v=m.get(p.text)||{count:0,peak:0,margin:0};
+    v.count++;v.peak=Math.max(v.peak,p.confidence);v.margin=Math.max(v.margin,p.margin);m.set(p.text,v);
+   }
+   return m;
+  };
+  const a=votes(base),b=votes(refined),options=[];
+  for(const [text,p] of a){const q=b.get(text);if(!q)continue;
+   const kind=candidateKind(previous,physical,wide,text),cor=kind==='ocr'||glyphPaths?.slice(0,5).some(v=>v.text===text);
+   if((p.count>=3&&q.count>=3||cor&&p.count>=1&&q.count>=1)&&Math.max(p.peak,q.peak)>=.9&&Math.max(p.margin,q.margin)>=.5)options.push({text,kind});
+  }
+  return options.length===1&&options[0].kind?options[0].text:null;
+ }
+ return {read,readViews,readRefinedViews,chooseRefined,normalize,prepare,infer,decode,eligible,candidateKind,choose,chooseViews};
 });

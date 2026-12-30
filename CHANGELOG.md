@@ -1,3 +1,7 @@
+# v7.51.0 — Corroborated compressed numeric-line recognition
+
+See [7.51.0](docs/releases-v7.51.md) for behavior and validation.
+
 # v7.50.0 — Complete numeric-line recognition
 
 See [7.50.0](docs/releases-v7.50.md) for behavior and validation.

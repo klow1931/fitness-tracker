@@ -225,6 +225,9 @@ test('shows conflicting OCR values and the original cell, then asks for only mis
   const rows=()=>[head,['1','Box Squat','1x5, 2x5','','301','','125 kg x 4','No'],['1','Chin Up','3x6','','No','','No','No'],
    ['2','Side Plank','3xMax','','No','','No','No'],['2','Bench Press','3x6','','No','','No','No']];
   // Geometry and crop are real; OCR outputs are injected to force a known digit conflict.
+  // Exercise the raw OCR fallback when the optional second model abstains.
+  // The dedicated refined-line test below uses actual fixed pixels and both models.
+  window.LoadnoteScreenshotLines.chooseRefined=()=>null;
   let workers=0;
   window.Tesseract={createWorker:async()=>{
    const ordinal=++workers;let mode='',reads=0;
@@ -274,6 +277,7 @@ test('shows conflicting OCR values and the original cell, then asks for only mis
  await expect(dialog.getByRole('button',{name:'Full image: 301'})).toBeVisible();
  await expect(dialog.getByRole('button',{name:'Numeric detail: 303'})).toBeVisible();
  await expect(dialog.getByRole('button',{name:'Raw weight line: 305'})).toBeVisible();
+ await expect(dialog.getByRole('button',{name:'Refined line read: 303'})).toHaveCount(0);
  await expect(dialog.getByLabel('Corrected cell value').first()).toHaveValue('305');
  await dialog.getByRole('button',{name:'Read this cell again',exact:true}).click();
  await expect(dialog.getByRole('button',{name:'Focused cell: 304'})).toBeVisible();
@@ -1097,6 +1101,58 @@ test('pixel line review restores independent whole-line evidence while preservin
  const before=await grid.inputValue(),option=d.getByRole('button',{name:'Pixel line read: 58,85,55,88',exact:true});
  await expect(option).toBeVisible();
  await expect(d.getByRole('button',{name:'Cell read: 88,88,88,88',exact:true}).first()).toBeVisible();
+ await expect(d.getByRole('button',{name:'Preview spreadsheet'})).toBeDisabled();
+ await option.click();await expect(grid).toHaveValue(before);
+ await expect(d.getByRole('button',{name:'Continue to import review'})).toBeDisabled();
+ expect(await counts(page)).toEqual([0,0,0]);
+ await d.getByRole('button',{name:'Cancel',exact:true}).click();
+ expect(await counts(page)).toEqual([0,0,0]);
+});
+
+test('refined line review uses second bundled model and keeps earlier read before saving',async({page})=>{
+ await page.evaluate(()=>{
+  const format=window.LoadnoteScreenshotImport,head=['Day','Lift','Rep Scheme','Starting Weight','Week 1','Week 2','Week 3','Week 4'];
+  const prior='882,472';
+  const rows=()=>{const result=[head,['1','Cable Curl','4x8','',prior,'','125 kg x 4','No'],['1','Chin Up','3x6','','No','','No','No'],['2','Side Plank','3xMax','','No','','No','No'],['2','Bench Press','3x6','','No','','No','No']];Object.defineProperty(result[1],'cellConfidence',{value:[100,100,100,100,40,100,100,100]});return result;};
+  let mode='';
+  window.Tesseract={createWorker:async()=>({setParameters:async p=>{if(p.tessedit_pageseg_mode)mode=p.tessedit_pageseg_mode;},
+   recognize:async()=>mode==='7'||mode==='13'?{data:{text:prior,confidence:95}}:{data:{blocks:[{}],text:prior}},terminate:async()=>{}})};
+  format.readGrid=()=>{const grid=rows();Object.defineProperty(grid,'physicalLayout',{value:true});return grid;};
+  format.readGridTiles=(blocks,layout)=>layout.pieces?[['Day','Numeric detail'],...layout.pieces.map(()=>['1',prior])]:rows();
+ });
+ await page.getByRole('button',{name:/Import training/}).click();
+ await page.locator('#home-import-choice [data-import-choice=program]').click();
+ const d=await open(page),glyph=require('../fixtures/screenshot-refined-line-synthetic.json')[2];
+ const photo=await page.evaluate(glyph=>{
+  const canvas=document.createElement('canvas');canvas.width=1600;canvas.height=158;
+  const ctx=canvas.getContext('2d'),left=75,edges=[0,200,400,600,800,1000,1200,1400];
+  ctx.fillStyle='white';ctx.fillRect(0,0,1600,158);
+  const row=(y,values)=>{
+   ctx.fillStyle='#111';for(const x of edges)ctx.fillRect(left+x,y,2,20);
+   ctx.font='12px monospace';ctx.textAlign='center';values.forEach((v,i)=>ctx.fillText(v,left+edges[i]+100,y+14));
+  };
+  for(const base of [16,96]){
+   ctx.fillStyle='#00e4ef';ctx.fillRect(left,base,1400,20);
+   ctx.fillStyle='#111';ctx.fillRect(left,base,2,20);ctx.fillRect(left+1400,base,2,20);
+  }
+  row(36,['Lifts','Rep Scheme','Starting Weight','Week 1','Week 2','Week 3','Week 4']);
+  row(56,['Cable Curl','4x8','','','','125 kg x 4','No']);
+  const image=ctx.createImageData(glyph.w,glyph.h);
+  for(let i=0;i<glyph.gray.length;i++){const v=glyph.gray[i],k=4*i;image.data[k]=image.data[k+1]=image.data[k+2]=v;image.data[k+3]=255;}
+  ctx.putImageData(image,left+edges[3]+100-Math.floor(glyph.w/2),59);
+  row(76,['Chin Up','3x6','','No','','No','No']);
+  row(116,['Side Plank','3xMax','','No','','No','No']);
+  row(136,['Bench Press','3x6','','No','','No','No']);
+  return canvas.toDataURL('image/png').split(',')[1];
+ },glyph);
+ await d.getByLabel('Screenshot layout').selectOption('grid');
+ await d.getByLabel('Choose screenshot').setInputFiles({name:'synthetic-refined-grid.png',mimeType:'image/png',buffer:Buffer.from(photo,'base64')});
+ await expect(d.getByRole('status')).toContainText('Grid ready',{timeout:55000});
+ const grid=d.getByLabel('Review spreadsheet grid');
+ await expect(grid).toHaveValue(/1\tCable Curl\t4x8\t\t552,472\t\t125 kg x 4\tNo/);
+ const before=await grid.inputValue(),option=d.getByRole('button',{name:'Refined line read: 552,472',exact:true});
+ await expect(option).toBeVisible();
+ await expect(d.getByRole('button',{name:'Cell read: 882,472',exact:true}).first()).toBeVisible();
  await expect(d.getByRole('button',{name:'Preview spreadsheet'})).toBeDisabled();
  await option.click();await expect(grid).toHaveValue(before);
  await expect(d.getByRole('button',{name:'Continue to import review'})).toBeDisabled();
