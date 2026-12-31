@@ -410,3 +410,43 @@ test('next-block recommendations keep target-only effort unknown and follow exac
  msg=await ask('What about bench?');await expect(msg).toContainText('Competition Bench');await expect(msg).toContainText('0/1 actual RPE');await expect(msg).not.toContainText('Competition Squat');
  expect(await page.evaluate(()=>JSON.stringify([data.workouts,data.scheduledSessions,data.customPrograms]))).toBe(before);
 });
+
+test('v7.64 current program recap agrees with Calendar after a program transition offline',async({page,context})=>{
+ const {transition}=require('../fixtures/coach-training-context');
+ await page.clock.install({time:new Date('2026-10-18T21:00:00Z')});
+ await page.goto('/');await expect(page.locator('#coach-companion-launcher')).toBeVisible();
+ await page.evaluate(async state=>{data=normalizeDataShape({...data,...state});await persistNow(data);},transition());
+ await page.reload();await expect(page.locator('#coach-companion-launcher')).toBeVisible();
+ const home=await page.evaluate(()=>LoadnoteTodayTraining.inspect(data,{day:today()}));
+ expect(JSON.stringify(home)).toContain('Current strength block');
+ const before=await page.evaluate(()=>JSON.stringify(data));
+ await context.setOffline(true);
+ await page.evaluate(()=>{showTab('coach');showSubTab('coach','co-chat');});
+ await page.locator('#chat-input').fill('How was my training this week?');
+ await page.locator('#chat-send-btn').click();const msg=page.locator('#chat-messages .assistant').last();
+ await expect(msg).toContainText('Current strength block');
+ await expect(msg).toContainText('4/4 scheduled sessions completed');
+ await expect(msg).toContainText('2 older session(s) outside this program remain unresolved');
+ await expect(msg).not.toContainText('Old personal program');
+ await msg.getByRole('button',{name:'Review plan and logged results',exact:true}).click();
+ const dialog=page.locator('#coach-followthrough-dialog');await expect(dialog.locator('h3')).toHaveText('Current strength block');
+ await expect(dialog).toContainText('4/4 scheduled sessions completed');
+ expect(await page.evaluate(()=>JSON.stringify(data))).toBe(before);
+});
+
+test('v7.64 natural next-block questions use all 22 verified RPE pairs offline',async({page,context})=>{
+ const {finalBlock}=require('../fixtures/coach-training-context');
+ await page.clock.install({time:new Date('2026-12-28T21:00:00Z')});
+ await page.goto('/');await expect(page.locator('#coach-companion-launcher')).toBeVisible();
+ await page.evaluate(async state=>{data=normalizeDataShape({...data,...state});await persistNow(data);},finalBlock());
+ await page.reload();await expect(page.locator('#coach-companion-launcher')).toBeVisible();
+ const before=await page.evaluate(()=>JSON.stringify(data));await context.setOffline(true);
+ await page.evaluate(()=>{showTab('coach');showSubTab('coach','co-chat');});
+ for(const [q,expected] of [['Should I add a set to my squat next block?','22/22 prescribed sets paired'],['Should I do fewer sumo deadlift sets next block?','Competition Sumo Deadlift'],['Should I keep bench press volume the same next block?','33/33 prescribed sets paired']]){
+  await page.locator('#chat-input').fill(q);await page.locator('#chat-send-btn').click();
+  const msg=page.locator('#chat-messages .assistant').last();
+  await expect(msg).toContainText(expected);await expect(msg).toContainText('next-block recommendations');await expect(msg).toContainText('No workout or program changed');
+  await expect(page.locator('#chat-send-btn')).toBeEnabled();
+ }
+ expect(await page.evaluate(()=>JSON.stringify(data))).toBe(before);
+});
