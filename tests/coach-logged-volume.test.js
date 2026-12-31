@@ -45,7 +45,7 @@ const fakeLater={id:'current',date:asOf,exercises:[ex('s',[set(999,5,7)])]};
 assert.doesNotMatch(H.answerVolume({...state,workouts:[...workouts,fakeLater]},'Review my squat tonnage',opts).text,/999/);
 assert.equal(Understanding.classify('Are my squat numbers moving forward').intent,'progress');
 assert.equal(Understanding.classify('My bench improvement has flatlined').intent,'plateau');
-const table='Date,Exercise,Reps,Weight,Unit,RPE,Status\n2026-09-06,Competition Squat,5,100,kg,8,Completed\n2026-09-13,Competition Squat,5,231.4854,lb,8,Completed\n2026-09-06,Competition Bench,5,60,kg,,Completed\n2026-09-13,Competition Bench,5,65,kg,,Completed';
+const table='Date,Exercise,Reps,Weight,Unit,Actual RPE,Status\n2026-09-06,Competition Squat,5,100,kg,8,Completed\n2026-09-13,Competition Squat,5,231.4854,lb,8,Completed\n2026-09-06,Competition Bench,5,60,kg,,Completed\n2026-09-13,Competition Bench,5,65,kg,,Completed';
 const review=Importer.preview(Importer.textTable(table),{workouts:[],exerciseCatalog:cat},{screenshot:true,today:asOf});
 assert.equal(review.kind,'review',JSON.stringify(review));
 let index=0;

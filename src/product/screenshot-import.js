@@ -35,7 +35,7 @@
    return set?[match[1],set[1],i+1,set[2],set[3],set[4],set[5]||'']:[match[1],loadFirst[1],i+1,loadFirst[4],loadFirst[2],loadFirst[3],loadFirst[5]||''];
   });
   if(!sets.length)throw Error('Add at least one performed set.');
-  return csv([['Date','Exercise','Set index','Reps','Weight','Unit','RPE'],...sets]);
+  return csv([['Date','Exercise','Set index','Reps','Weight','Unit','Actual RPE'],...sets]);
  }
  // Read the OCR word positions, not its plain-text reading order. An
  // unlabeled/partial grid needs manual correction, not fabricated week labels.

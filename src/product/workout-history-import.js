@@ -35,7 +35,7 @@
   date:['date','workout date','training date','performed date'],session:['session','session id','workout id','workout','workout name','session name'],
   exercise:['exercise','exercise name','movement','lift'],type:['type','exercise type','tracking type'],index:['set','set index','set number'],
   reps:['actual reps','performed reps','completed reps','reps completed','reps','repetitions'],hold:['actual hold sec','hold sec','hold seconds'],
-  rpe:['actual rpe','performed rpe','completed rpe','rpe'],prescribedRpe:['prescribed rpe','prescribed rpe not actual','target rpe','planned rpe'],unit:['unit','units','weight unit','load unit'],duration:['duration min','duration minutes','cardio min','cardio minutes'],
+  rpe:['actual rpe','performed rpe','completed rpe'],prescribedRpe:['prescribed rpe','prescribed rpe not actual','target rpe','planned rpe'],unit:['unit','units','weight unit','load unit'],duration:['duration min','duration minutes','cardio min','cardio minutes'],
   distance:['distance'],distanceUnit:['distance unit'],avgHr:['avg hr','average hr','average heart rate'],status:['status','completed','performed','done'],notes:['notes','workout notes','session notes']
  };
  const headers=Object.fromEntries(Object.entries(aliases).flatMap(([key,names])=>names.map(name=>[name,key])));
@@ -43,24 +43,40 @@
   const label=cleanHeader(v);
   const match=label.match(/^((?:actual|performed|completed) )?(?:weight|load)(?: (lb|lbs|kg))?$/);
   if(match)return {key:'weight',unit:unit(match[2]),actual:!!match[1],label};
-  const key=Object.hasOwn(headers,label)?headers[label]:null;
+  const key=label==='rpe'?'bareRpe':Object.hasOwn(headers,label)?headers[label]:null;
   return {key,label,actual:/^(actual|performed|completed) | completed$/.test(label)};
  }
- function selection(table){
+ // A legacy bare RPE column has no reliable semantics in a mixed
+ // prescription/history sheet. Only the current review can assign it.
+ function bareRpeColumns(table){
+  if(!Array.isArray(table)||!Array.isArray(table[0]))return [];
+  return table[0].map((v,i)=>cleanHeader(v)==='rpe'&&table.slice(1).some(row=>Array.isArray(row)&&str(row[i]))?i:-1).filter(i=>i>=0);
+ }
+ function selection(table,rpeMeaning=''){
   if(!Array.isArray(table)||!table.length)throw Error('Add a spreadsheet with headers and at least one workout row.');
   if(table.length>MAX_ROWS+1)throw Error('Import up to '+MAX_ROWS+' set or cardio rows at a time.');
   if(!Array.isArray(table[0])||table[0].length>64)throw Error('The sheet must have at most 64 columns.');
-  const cols=Array.from(table[0],column),chosen={},ignored=[];
+  const cols=Array.from(table[0],column),chosen={},ignored=[],bare=bareRpeColumns(table);
+  if(bare.length>1)throw Error('More than one populated RPE column. Label each one Actual RPE or Prescribed RPE, or remove the extra column.');
+  if(bare.length&&!['actual','prescribed','ignore'].includes(rpeMeaning))throw Error('Choose what the unlabelled RPE column means: actual effort, prescribed target, or ignore it. No workouts have been imported.');
   cols.forEach((c,i)=>{
+   if(c.key==='bareRpe')return;
    if(!c.key){if(c.label)ignored.push(c.label);return;}
    const prev=Object.hasOwn(chosen,c.key)?cols[chosen[c.key]]:null;
    if(prev&&prev.actual===c.actual)throw Error('More than one column matches '+c.key+'. Keep one unambiguous column.');
    if(!prev||c.actual)chosen[c.key]=i;
   });
+  if(bare.length){
+   const key=rpeMeaning==='actual'?'rpe':rpeMeaning==='prescribed'?'prescribedRpe':null;
+   if(key){
+    if(Object.hasOwn(chosen,key))throw Error('An explicit '+(key==='rpe'?'Actual RPE':'Prescribed RPE')+' column already exists. Choose Ignore for the unlabelled RPE column or correct your spreadsheet.');
+    chosen[key]=bare[0];
+   }else ignored.push('rpe (explicitly ignored)');
+  }
   if(!['date','exercise'].every(k=>Object.hasOwn(chosen,k)))throw Error('Headers must include Date and Exercise. A week/day program is not completed workout history.');
   if(!Object.hasOwn(chosen,'weight')&&!Object.hasOwn(chosen,'duration')&&!Object.hasOwn(chosen,'distance'))throw Error('Add an actual Weight (or actual cardio duration/distance) column. Planned or target columns are not imported.');
   if(!Object.hasOwn(chosen,'reps')&&!Object.hasOwn(chosen,'hold')&&!Object.hasOwn(chosen,'duration')&&!Object.hasOwn(chosen,'distance'))throw Error('Add actual Reps, Hold sec, or cardio minutes/distance. Planned or target columns are not imported.');
-  return {chosen,cols,ignored};
+  return {chosen,cols,ignored,rpeMeaning:bare.length?rpeMeaning:null};
  }
  function num(raw,label,{min=0,max=1000,integer=false,optional=false}={}){
   const text=str(raw);
@@ -82,7 +98,7 @@
   if(ids.length>1)throw Error('“'+label+'” matches more than one saved lift. Use an unambiguous exercise name.');
   return then[0]||null;
  }
- function signature(w,catalog){
+ function signature(w,catalog,{workOnly=false}={}){
   const exKey=e=>{
    if(e.exerciseId!=null)return 'id:'+String(e.exerciseId);
    try{const match=matchIdentity(catalog,e.name);if(match)return 'id:'+String(match.id);}catch{}
@@ -90,22 +106,46 @@
   };
   const ex=(w.exercises||[]).map(e=>[exKey(e),e.type==='cardio'?'cardio':(e.trackBy==='duration'||(e.sets||[]).some(s=>s.duration>0&&!(s.reps>0)))?'duration':'strength',
     Number(e.duration)||0,Number(e.distance)||0,Number(e.distance)>0?norm(e.distanceUnit||'km'):'',Number(e.avgHr)||null,
-    (e.sets||[]).map(s=>[Number(s.reps)||0,Number(s.duration)||0,Number(s.weight)||0,s.rpe==null||s.rpe===''?null:Number(s.rpe)])]);
-  return JSON.stringify([w.date,str(w.notes),ex]);
+    (e.sets||[]).map(s=>[Number(s.reps)||0,Number(s.duration)||0,Number(s.weight)||0,...(workOnly?[]:[s.rpe==null||s.rpe===''?null:Number(s.rpe)])])]);
+  if(workOnly){
+   for(const row of ex)row[6].sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)));
+   ex.sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)));
+  }
+  return JSON.stringify([w.date,workOnly?'':str(w.notes),ex]);
  }
+ const sameSession=(a,b)=>!a.historyImport?.session||!b.historyImport?.session||norm(a.historyImport.session)===norm(b.historyImport.session);
+ function effortCounts(w){
+  const sets=(w.exercises||[]).flatMap(e=>e.sets||[]);
+  return {sets:sets.length,actual:sets.filter(s=>s.rpe!=null&&s.rpe!=='').length,prescribed:sets.filter(s=>s.prescribedRpe!=null&&s.prescribedRpe!=='').length};
+ }
+ function setEffort(e){return (e.sets||[]).map(s=>[s.rpe==null||s.rpe===''?null:Number(s.rpe),s.prescribedRpe==null||s.prescribedRpe===''?null:Number(s.prescribedRpe)]);}
+ function effortValues(w){return (w.exercises||[]).map(setEffort);}
  function duplicates(existing,candidates,catalog){
   const keys=new Map(),novel=[],skipped=[];
   for(const record of existing||[]){const key=signature(record,catalog),list=keys.get(key)||[];list.push(record);keys.set(key,list);}
   for(const record of candidates){
    const key=signature(record,catalog),list=keys.get(key)||[];
-   if(list.some(other=>!other.historyImport?.session||!record.historyImport?.session||norm(other.historyImport.session)===norm(record.historyImport.session))){skipped.push(record);continue;}
+   if(list.some(other=>sameSession(other,record))){skipped.push(record);continue;}
    list.push(record);keys.set(key,list);novel.push(record);
   }
-  return {novel,duplicates:skipped};
+  // Same actual load, reps, movement, tracking and date, but a changed
+  // effort label or notes, is not an exact duplicate. Flag it for a
+  // separate-session decision instead of silently adding a second workout.
+  const workKeys=new Map();
+  for(const record of existing||[]){
+   const key=signature(record,catalog,{workOnly:true}),list=workKeys.get(key)||[];list.push(record);workKeys.set(key,list);
+  }
+  const possibleDuplicates=[];
+  novel.forEach((record,index)=>{
+   const key=signature(record,catalog,{workOnly:true}),matches=(workKeys.get(key)||[]).filter(other=>sameSession(other,record));
+   if(matches.length)possibleDuplicates.push({index,date:record.date,session:record.historyImport?.session||null,
+    incoming:effortCounts(record),matches:matches.map(other=>({id:String(other.id),session:other.historyImport?.session||null,effort:effortCounts(other),values:(other.exercises||[]).map(e=>({name:e.name,sets:setEffort(e)})),effortDiffers:JSON.stringify(effortValues(other))!==JSON.stringify(effortValues(record)),fingerprint:signature(other,catalog)}))});
+  });
+  return {novel,duplicates:skipped,possibleDuplicates};
  }
- function preview(table,state,{today,dateOrder='',defaultUnit='',excel=false,date1904=false,screenshot=false}={}){
+ function preview(table,state,{today,dateOrder='',defaultUnit='',excel=false,date1904=false,screenshot=false,rpeMeaning=''}={}){
   if(!validDate(today))throw Error('The app could not determine today’s date.');
-  const {chosen,cols,ignored}=selection(table),catalog=state.exerciseCatalog||[],groups=new Map(),errors=[],matches=new Map();
+  const {chosen,cols,ignored,rpeMeaning:interpretedRpe}=selection(table,rpeMeaning),catalog=state.exerciseCatalog||[],groups=new Map(),errors=[],matches=new Map();
   const fallback=unit(defaultUnit);
   if(fallback&&!['lb','kg'].includes(fallback))throw Error('Choose pounds or kilograms for rows with no unit.');
   const headerUnit=cols[chosen.weight]?.unit||'';
@@ -173,15 +213,18 @@
   // Targets are context, not part of the performed-work signature. Existing
   // duplicates stay untouched, even if a new sheet adds different targets.
   const result=duplicates(state.workouts,candidates,catalog);
-  return {kind:'review',candidates,...result,performed,skipped,defaults,missingRpe,prescribedRpeSets,matches:[...matches],ignored,
+  return {kind:'review',candidates,...result,performed,skipped,defaults,missingRpe,prescribedRpeSets,matches:[...matches],ignored,rpeMeaning:interpretedRpe,
    sameDate:[...new Set(result.novel.filter(w=>(state.workouts||[]).some(x=>x.date===w.date)).map(w=>w.date))]};
  }
- function apply(state,review,{confirmed=false,createId,estimate,now=new Date().toISOString()}={}){
+ function apply(state,review,{confirmed=false,separateSessions=[],createId,estimate,now=new Date().toISOString()}={}){
   if(!confirmed||review?.kind!=='review')throw Error('Confirm the reviewed completed workouts before importing.');
   if(typeof createId!=='function'||typeof estimate!=='function')throw Error('Workout identifier or PR service is unavailable.');
   const next=clone(state),catalog=next.exerciseCatalog||=[],workouts=next.workouts||=[];
-  const accepted=duplicates(workouts,review.candidates,catalog).novel;
-  if(JSON.stringify(accepted)!==JSON.stringify(review.novel))throw Error('Workout history changed. Preview the spreadsheet again.');
+  const fresh=duplicates(workouts,review.candidates,catalog);
+  if(JSON.stringify(fresh.novel)!==JSON.stringify(review.novel)||JSON.stringify(fresh.possibleDuplicates)!==JSON.stringify(review.possibleDuplicates))throw Error('Workout history changed. Preview the spreadsheet again.');
+  const flagged=new Set(fresh.possibleDuplicates.map(x=>x.index));
+  if(!Array.isArray(separateSessions)||separateSessions.some(index=>!Number.isInteger(index)||!flagged.has(index)))throw Error('Review the possible duplicate workouts again.');
+  const approved=new Set(separateSessions),accepted=fresh.novel.filter((_,index)=>!flagged.has(index)||approved.has(index));
   const ids=new Set(workouts.map(w=>String(w.id)));
   let batchId=null;
   for(const w of accepted){
@@ -206,8 +249,8 @@
    next.exerciseCatalog=catalog;
    next.prs=Session.reconcilePRs(next.prs,next.workouts,estimate,createId);
   }
-  return {state:next,added:accepted.length,duplicates:review.duplicates.length};
+  return {state:next,added:accepted.length,duplicates:review.duplicates.length,possibleDuplicatesSkipped:flagged.size-approved.size};
  }
- const sample='Date,Workout ID,Exercise,Set index,Reps,Weight,Unit,RPE,Status\n2026-11-09,Session A,Competition Bench,1,5,185,lb,8,Completed\n2026-11-09,Session A,Competition Bench,2,5,185,lb,,Completed\n';
- return {date,textTable,preview,apply,sample};
+ const sample='Date,Workout ID,Exercise,Set index,Reps,Weight,Unit,Actual RPE,Prescribed RPE,Status\n2026-11-09,Session A,Competition Bench,1,5,185,lb,8,7.5,Completed\n2026-11-09,Session A,Competition Bench,2,5,185,lb,,7.5,Completed\n';
+ return {date,textTable,preview,apply,sample,bareRpeColumns};
 });

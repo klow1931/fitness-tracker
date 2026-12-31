@@ -153,7 +153,7 @@ test('spreadsheet history survives a JSON backup and a clean offline restore', a
   const app = await isolatedOrigin();
   const destination = await browser.newContext({ viewport, isMobile, hasTouch, serviceWorkers: 'allow', timezoneId: 'UTC' });
   const past = '2025-11-09';
-  const sheet = 'Date,Workout ID,Exercise,Reps,Weight,Unit,RPE,Status\n'+past+',Session A,Goblet Squat,8,22.5,lb,7.5,Completed\n';
+  const sheet = 'Date,Workout ID,Exercise,Reps,Weight,Unit,Actual RPE,Status\n'+past+',Session A,Goblet Squat,8,22.5,lb,7.5,Completed\n';
   const openHistory = async p => {
     await p.locator('#tab-workouts:visible, #mobile-nav [data-tab="workouts"]:visible').click();
     await p.getByRole('button', { name: 'Workout history', exact: true }).click();

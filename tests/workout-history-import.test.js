@@ -6,7 +6,7 @@ const today='2026-12-09';
 const base={workouts:[],exerciseCatalog:[{id:'bench',name:'Competition Bench Press',aliases:['Comp Bench']}],prs:[],scheduledSessions:[{id:'leave-me'}],customPrograms:[{id:'also-leave'}]};
 const before=JSON.stringify(base);
 const decode=(text,state=base,opts={})=>Model.preview(Model.textTable(text),state,{today,...opts});
-const good='Date\tWorkout ID\tExercise\tSet index\tReps\tWeight\tUnit\tRPE\tStatus\n2026-12-02\tAM\tComp Bench\t2\t6\t185\tlb\t7.5\tCompleted\n2026-12-02\tAM\tComp Bench\t1\t5\t80\tkg\t\tCompleted\n2026-12-03\tPM\tSquat\t1\t5\t300\tlb\t9\tPlanned';
+const good='Date\tWorkout ID\tExercise\tSet index\tReps\tWeight\tUnit\tActual RPE\tStatus\n2026-12-02\tAM\tComp Bench\t2\t6\t185\tlb\t7.5\tCompleted\n2026-12-02\tAM\tComp Bench\t1\t5\t80\tkg\t\tCompleted\n2026-12-03\tPM\tSquat\t1\t5\t300\tlb\t9\tPlanned';
 const first=decode(good);
 assert.equal(first.kind,'review');
 assert.equal(first.novel.length,1);
@@ -54,7 +54,7 @@ const conflict={...base,workouts:[{id:'collision',date:'2026-12-08',notes:'Exist
 let tries=0;const noOverwrite=apply(conflict,decode('Date,Exercise,Reps,Weight,Unit\n2026-12-08,New,5,20,kg',conflict),()=>tries++===0?'collision':`ok-${tries}`);
 assert.deepEqual(noOverwrite.state.workouts[0],conflict.workouts[0]);
 assert.notEqual(noOverwrite.state.workouts[1].id,'collision');
-const cardio=decode('Date,workout_id,exercise,type,set_index,reps,hold_sec,weight_kg,rpe,duration_min,distance,distance_unit,avg_hr,notes\n2026-12-08,c,Rowing,cardio,,,,,,20,2,km,140,\n2026-12-08,c,Plank,strength,1,,30,0,,,,,,');
+const cardio=decode('Date,workout_id,exercise,type,set_index,reps,hold_sec,weight_kg,actual_rpe,duration_min,distance,distance_unit,avg_hr,notes\n2026-12-08,c,Rowing,cardio,,,,,,20,2,km,140,\n2026-12-08,c,Plank,strength,1,,30,0,,,,,,');
 assert.deepEqual(cardio.novel[0].exercises[0],{name:'Rowing',type:'cardio',sets:[],duration:20,distance:2,distanceUnit:'km',avgHr:140});
 assert.equal(cardio.novel[0].exercises[1].sets[0].duration,30);
 const JSZip=require('jszip'),{DOMParser}=require('@xmldom/xmldom');
@@ -95,3 +95,55 @@ assert.equal(edited.exercises[0].sets[0].prescribedRpe,6.5);
 assert.equal(edited.exercises[0].sets[0].rpe,7);
 assert.equal(Session.fromDraft({...normalized,edit:null},'new').exercises[0].sets[0].prescribedRpe,undefined);
 assert.equal(Session.fromDraft({...normalized,rows:[{...normalized.rows[0],name:'Different movement'}]},targetWorkout.id).exercises[0].sets[0].prescribedRpe,undefined);
+
+// A bare RPE header cannot assign effort silently. Current interpretation
+// must be explicit, explicit headers take precedence, and blanks are unknown.
+const bare='Date,Workout ID,Exercise,Actual Reps,Actual Weight,Unit,RPE,Status\n2026-12-01,A,Comp Bench,5,80,kg,6.5,Completed';
+assert.throws(()=>decode(bare),/Choose what the unlabelled RPE column means/);
+const asActual=decode(bare,base,{rpeMeaning:'actual'}),asTarget=decode(bare,base,{rpeMeaning:'prescribed'}),asIgnored=decode(bare,base,{rpeMeaning:'ignore'});
+assert.equal(asActual.novel[0].exercises[0].sets[0].rpe,6.5);
+assert.equal(asActual.novel[0].exercises[0].sets[0].prescribedRpe,undefined);
+assert.deepEqual(asTarget.novel[0].exercises[0].sets[0],{reps:5,weight:80,prescribedRpe:6.5,done:true});
+assert.equal(asTarget.rpeMeaning,'prescribed');
+assert.deepEqual(asIgnored.novel[0].exercises[0].sets[0],{reps:5,weight:80,done:true});
+assert.equal(decode(bare.replace(',6.5,Completed',',,Completed')).rpeMeaning,null);
+assert.throws(()=>decode(bare.replace('RPE,Status','Actual RPE,RPE,Status').replace('6.5,Completed','8,6.5,Completed'),base,{rpeMeaning:'actual'}),/explicit Actual RPE column already exists/);
+const dual=decode(bare.replace('RPE,Status','Actual RPE,RPE,Status').replace('6.5,Completed','8,6.5,Completed'),base,{rpeMeaning:'prescribed'});
+assert.deepEqual(dual.novel[0].exercises[0].sets[0],{reps:5,weight:80,rpe:8,prescribedRpe:6.5,done:true});
+assert.throws(()=>decode(bare.replace('RPE,Status','RPE,RPE,Status').replace('6.5,Completed','8,6.5,Completed'),base,{rpeMeaning:'actual'}),/More than one populated RPE/);
+
+// Re-importing after correcting the interpretation is not permission to
+// duplicate or overwrite the underlying session. Default skip, explicit
+// distinct-session override, exact duplicate and stale-review guards.
+const bareSaved=apply(base,asActual).state;
+const corrected=decode(bare,bareSaved,{rpeMeaning:'prescribed'});
+assert.equal(corrected.duplicates.length,0);
+assert.equal(corrected.possibleDuplicates.length,1);
+assert.equal(corrected.possibleDuplicates[0].matches[0].effortDiffers,true);
+assert.equal(corrected.possibleDuplicates[0].matches[0].effort.actual,1);
+assert.equal(corrected.possibleDuplicates[0].incoming.prescribed,1);
+const skippedCorrected=apply(bareSaved,corrected);
+assert.equal(skippedCorrected.added,0);
+assert.equal(skippedCorrected.possibleDuplicatesSkipped,1);
+assert.deepEqual(skippedCorrected.state,bareSaved);
+const separately=Model.apply(bareSaved,corrected,{confirmed:true,separateSessions:[0],createId:()=>`separate-${++id}`,estimate:()=>0});
+assert.equal(separately.added,1);
+assert.equal(separately.state.workouts.length,2);
+assert.deepEqual(separately.state.workouts.find(w=>w.id===bareSaved.workouts[0].id),bareSaved.workouts[0]);
+assert.throws(()=>Model.apply(bareSaved,corrected,{confirmed:true,separateSessions:[1],createId:()=>`other-${++id}`,estimate:()=>0}),/Review the possible duplicate/);
+assert.equal(decode(bare.replace('A,Comp Bench','B,Comp Bench'),bareSaved,{rpeMeaning:'prescribed'}).possibleDuplicates.length,0);
+assert.equal(decode(bare.replace('80,kg','82,kg'),bareSaved,{rpeMeaning:'prescribed'}).possibleDuplicates.length,0);
+assert.equal(decode(bare,bareSaved,{rpeMeaning:'actual'}).duplicates.length,1);
+const changed=structuredClone(bareSaved);changed.workouts[0].exercises[0].sets[0].prescribedRpe=8;
+assert.throws(()=>apply(changed,corrected),/Workout history changed/);
+const mixed=decode(bare+'\n2026-12-02,A,Comp Bench,5,80,kg,7,Completed',bareSaved,{rpeMeaning:'prescribed'});
+const mixedSaved=apply(bareSaved,mixed);
+assert.equal(mixedSaved.added,1);assert.equal(mixedSaved.possibleDuplicatesSkipped,1);assert.equal(mixedSaved.state.workouts.length,2);
+const ordered='Date,Workout ID,Exercise,Actual Reps,Actual Weight,Unit,Actual RPE\n2026-12-01,C,Comp Bench,5,80,kg,7\n2026-12-01,C,Comp Bench,3,85,kg,8\n2026-12-01,C,Row,8,40,kg,8';
+const orderedSaved=apply(base,decode(ordered)).state;
+const [h,...lines]=ordered.split('\n');
+const reversed=decode([h,...lines.reverse()].join('\n'),orderedSaved);
+assert.equal(reversed.possibleDuplicates.length,1);
+assert.equal(apply(orderedSaved,reversed).added,0);
+const unnamed=decode(bare.replace('A,Comp Bench',',Comp Bench'),bareSaved,{rpeMeaning:'prescribed'});
+assert.equal(unnamed.possibleDuplicates.length,1);
