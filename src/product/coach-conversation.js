@@ -230,6 +230,8 @@
    const compound=(typeof module==='object'&&module.exports?require('./coach-reasoning'):globalThis.LoadnoteCoachReasoning)?.plan(question,options.history||[]);
    const nextBlock=!compound&&(typeof module==='object'&&module.exports?require('./coach-training-history'):globalThis.LoadnoteCoachTrainingHistory)?.answerNextBlock(state,question,options);
    if(nextBlock)return Communication.present(nextBlock,options.preferences);
+   const current=!compound&&(typeof module==='object'&&module.exports?require('./coach-followthrough'):globalThis.LoadnoteCoachFollowthrough)?.answerContext(state,question,options);
+   if(current)return Communication.present(current,options.preferences);
    const weekly=!compound&&(typeof module==='object'&&module.exports?require('./coach-training-history'):globalThis.LoadnoteCoachTrainingHistory)?.answerWeekly(state,question,options);
    if(weekly)return Communication.present(weekly,options.preferences);
    const performanceFollow=!compound&&(typeof module==='object'&&module.exports?require('./coach-training-history'):globalThis.LoadnoteCoachTrainingHistory)?.answerCoachingFollowthrough(state,question,options);

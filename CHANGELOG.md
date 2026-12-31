@@ -1,3 +1,7 @@
+# v7.64.0 — Training context and verified scheduled effort
+
+See [7.64.0](docs/releases-v7.64.md) for behavior and validation.
+
 # v7.63.0 — Individualized next-block recommendations
 
 See [7.63.0](docs/releases-v7.63.md) for behavior and validation.

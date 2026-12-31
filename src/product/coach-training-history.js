@@ -90,7 +90,7 @@
   if(duplicates.length)return {clarification:'Multiple saved exercises share the name '+row.name+'. Review their names in Exercises before comparing recorded work.'};
   return {exerciseId:String(row.id),name:row.name,aliases:[row.name,...(row.aliases||[])],follow:exactFollow(q)};
  }
- const done=set=>set&&!set.skipped&&!set.warmup&&set.type!=='warmup'&&set.done!==false&&set.completed!==false;
+ const done=set=>set&&!set.skipped&&!set.failed&&!set.warmup&&!set.isWarmup&&set.type!=='warmup'&&!['skipped','failed','warmup','incomplete'].includes(set.status)&&set.done!==false&&set.completed!==false;
  const formatWeight=(kg,unit)=>kg==null||kg===''||!Number.isFinite(Number(kg))||Number(kg)<0?'load not recorded':(Math.round(Number(kg)*(unit==='lb'?2.2046226218:1)*10)/10)+' '+unit;
  function inspect(state,selection,{asOf,unit='kg',withSetEvidence=false}={}){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(asOf||''))throw Error('An explicit analysis date is required.');
@@ -257,6 +257,42 @@
  // Explicitly reviewed import targets are context only, never actual effort.
  const validEffort=v=>Number.isFinite(v)&&v>=1&&v<=10?v:null;
  const importedTarget=(w,s)=>w.historyImport?.kind==='spreadsheet'?validEffort(s.prescribedRpe):null;
+ // Match only an exact, uniquely linked, before-training Calendar revision.
+ // A later edit, missing link, changed set count, duplicate movement, or
+ // non-comparable performed dose does not supply a historical effort target.
+ function targetResolver(state,workouts,asOf){
+  const S=typeof module==='object'&&module.exports?require('./schedule'):globalThis.LoadnoteSchedule;
+  const I=typeof module==='object'&&module.exports?require('./session-intent'):globalThis.LoadnoteIntent;
+  const records=new Map(),linked=new Map(),ids=new Map(),plans=new Map();
+  try{for(const r of S.validate(state.scheduledSessions||[]))records.set(r.id,r);}catch{/* Invalid schedule is not target evidence. */}
+  for(const w of state.workouts||[]){if(w.date>asOf)continue;const id=w.sessionIntent?.schedule?.id;if(id)linked.set(id,(linked.get(id)||0)+1);ids.set(String(w.id),(ids.get(String(w.id))||0)+1);}
+  for(const w of workouts){
+   const intent=w.sessionIntent,link=intent?.schedule;
+   if(!link||linked.get(link.id)!==1||ids.get(String(w.id))!==1)continue;
+   try{
+    const record=records.get(link.id),v=record?.revisions.filter(r=>r.recordedAt<=w.createdAt).at(-1);
+    if(!S.date(w.date)||typeof w.createdAt!=='string'||new Date(w.createdAt).toISOString()!==w.createdAt||w.createdAt<w.date+'T00:00:00.000Z'||
+     !v||v.recordedAt!==link.revisionAt||v.context.date!==w.date||v.context.status!=='scheduled'||
+     JSON.stringify(I.prescription(intent.prescription))!==JSON.stringify(v.context.prescription)||
+     I.planTiming(v.context.prescription,w.date,intent.timing)!=='before-training'||(intent.deviationReason||'none')!=='none')continue;
+    plans.set(String(w.id),v.context.prescription);
+   }catch{/* Preserve actual history; withhold the unverified target. */}
+  }
+  return (w,e,s)=>{
+   const imported=importedTarget(w,s);if(w.historyImport?.kind==='spreadsheet')return {value:imported,origin:imported===null?null:'import',gap:false};
+   if(!w.sessionIntent?.schedule)return {value:null,origin:null,gap:false};
+   const plan=plans.get(String(w.id)),id=e.exerciseId;
+   const actuals=id==null?[]:(w.exercises||[]).filter(x=>x.exerciseId===id),planned=id==null?[]:(plan?.plannedExercises||[]).filter(x=>x.exerciseId===id);
+   const p=planned[0],i=(e.sets||[]).indexOf(s);
+   if(actuals.length!==1||planned.length!==1||p?.type!=='strength'||p.trackBy==='duration'||e.type==='cardio'||e.type==='practice'||e.trackBy==='duration'||
+     (p.loadConvention||'total')!==(e.loadConvention||'total')||p.sets.length!==e.sets?.length||i<0||
+     !done(s)||s.failed||s.isWarmup||['failed','skipped','warmup','incomplete'].includes(s.status)||s.done!==true&&s.completed!==true||
+     !I.sameSet(p.sets[i],s,'reps'))return {value:null,origin:null,gap:true};
+   const value=validEffort(p.sets[i].targetRpe);
+   return {value,origin:value===null?null:'calendar',gap:value===null};
+  };
+ }
+
  function targetEvidence(rows){
   const targets=rows.filter(r=>r.prescribedRpe!=null),paired=targets.filter(r=>r.rpe!=null);
   return {targets:targets.length,paired:paired.length,unknown:targets.length-paired.length,
@@ -431,6 +467,7 @@
   const request=selection||performanceRequest(state,question,history);if(!request)return null;
   const reply=(message,evidence=[],actions=[],followUps=[])=>({text:message,source:'Offline Coach · recorded performance insights',readOnly:true,evidence,actions,followUps,intent:{topic:'recorded-performance'}});
   let workouts=Readiness.workoutsAt(state,asOf,null,true).workouts;
+  const targetsFor=targetResolver(state,workouts,asOf);
   const scope=importScope(request.q),window=historyWindow(request.q,asOf,weekStart);
   if(window?.error)return reply(window.error);
   let label='Saved workout history';
@@ -452,7 +489,8 @@
     const reps=numericEvidence(s.reps),kg=numericEvidence(s.weight),effort=numericEvidence(s.rpe);
     if(!done(s)||!Number.isInteger(reps)||reps<1){group.excluded++;continue;}
     if(s.done!==true&&s.completed!==true){group.unmarked++;continue;}
-    group.rows.push({date:w.date,sessionId:String(w.id),reps,kg:kg!==null&&kg>0?kg:null,rpe:validEffort(effort),prescribedRpe:importedTarget(w,s)});
+    const target=targetsFor(w,e,s);
+    group.rows.push({date:w.date,sessionId:String(w.id),reps,kg:kg!==null&&kg>0?kg:null,rpe:validEffort(effort),prescribedRpe:target.value,targetOrigin:target.origin,targetGap:target.gap});
    }
    groups.set(id,group);
   }
@@ -673,7 +711,7 @@
   const harder=compare(higherEffortRows,()=>true),improved=compare(improvedRows,()=>true);
   const plannedIncrease=higherEffortRows.filter(r=>r.confirmed&&r.prescribedRpe!=null&&r.rpe<=r.prescribedRpe&&
     matches(r,(a,b)=>a.confirmed&&sameLoad(a,b)&&a.prescribedRpe!=null&&a.rpe<=a.prescribedRpe&&b.rpe-a.rpe>=1&&b.prescribedRpe-a.prescribedRpe>=b.rpe-a.rpe));
-  if(recent.some(r=>r.confirmed&&r.prescribedRpe!=null&&r.rpe!=null&&r.rpe>r.prescribedRpe))return {direction:'review',signal:'above-prescribed-effort',reason:'Some recent actual RPE exceeded the imported prescribed target. Review the exact sets, recovery and current phase before changing volume.'};
+  if(recent.some(r=>r.confirmed&&r.prescribedRpe!=null&&r.rpe!=null&&r.rpe>r.prescribedRpe))return {direction:'review',signal:'above-prescribed-effort',reason:'Some recent actual RPE exceeded the verified prescribed target. Review the exact sets, recovery and current phase before changing volume.'};
   if(harder>=2&&plannedIncrease.length===higherEffortRows.length&&!improved)return {direction:'review',signal:'planned-effort-rise',reference:{sessionId:plannedIncrease.at(-1).workoutId,date:plannedIncrease.at(-1).date},reason:'Recorded effort rose alongside explicit prescribed RPE targets on comparable sets and did not exceed them. This may be an intentional effort progression, not evidence to cut volume. Review recovery and the current phase before changing work.'};
   const ref=rows=>({sessionId:rows.at(-1).workoutId,date:rows.at(-1).date});
   const comparableDays=compare(recent,r=>comparable(r)&&matches(r,(a,b)=>sameLoad(a,b)&&Math.abs(a.rpe-b.rpe)<=0.5));
@@ -690,11 +728,14 @@
  function volumeReviewContext(state,{asOf,weekStart=0}){
   const continuity=typeof module==='object'&&module.exports?require('./training-continuity'):globalThis.LoadnoteTrainingContinuity;
   const lifecycle=typeof module==='object'&&module.exports?require('./program-lifecycle'):globalThis.LoadnoteProgramLifecycle;
-  let phase=null,ambiguous=false,protectedPhase=false;
+  let phase=null,ambiguous=false,protectedPhase=false,builderProgram=null;
   try{
+   const Follow=typeof module==='object'&&module.exports?require('./coach-followthrough'):globalThis.LoadnoteCoachFollowthrough;
+   const builders=Follow?.programs?.(state,asOf+'T23:59:59.999Z')?.filter(p=>p.kind==='reviewed-program'&&p.startDate<=asOf&&p.endDate>=asOf)||[];
    const selected=lifecycle.select(state,asOf);
-   ambiguous=selected.status==='ambiguous';
-   if(selected.selection==='active'){
+   ambiguous=selected.status==='ambiguous'||builders.length>1||builders.length===1&&selected.selection==='active';
+   if(builders.length===1&&!ambiguous){const p=builders[0];builderProgram={name:p.name,week:Math.floor((Date.parse(asOf)-Date.parse(p.startDate))/(7*86400000))+1};protectedPhase=builderProgram.week===4;}
+   if(selected.selection==='active'&&!ambiguous){
     const p=selected.program,progress=lifecycle.progress(p,asOf);
     phase={name:p.name,label:progress.phaseLabel};
     protectedPhase=p.kind==='meet-cycle'||['deload','peaking','taper'].includes(progress.phase);
@@ -703,7 +744,7 @@
    const evidence=continuity.priorityEvidence(state,report,{phaseProtected:protectedPhase,ambiguous});
    const c=evidence.checkIn;
    const recovery=evidence.concern?'concern':c&&c.sleep==='adequate'&&c.soreness==='usual'&&c.fatigue==='usual'?'reported':'unknown';
-   return {recovery,checkIn:c,fatigueReports:evidence.recent.fatigueReports.length,phase,protectedPhase,ambiguous};
+   return {recovery,checkIn:c,fatigueReports:evidence.recent.fatigueReports.length,phase,protectedPhase,ambiguous,...(builderProgram?{builderProgram}:{})};
   }catch{return {recovery:'unknown',checkIn:null,fatigueReports:0,phase:null,protectedPhase:false,ambiguous:true};}
  }
  function guardedDirection(candidate,unmarked,context){
@@ -713,7 +754,8 @@
   if(context.recovery==='concern')reasons.push('Recent recovery reports flag poor sleep, soreness or fatigue; review the check-in before changing volume.');
   if(context.protectedPhase||context.ambiguous)reasons.push('Preserve the reviewed phase and event timeline; resolve program context before changing volume.');
   if(candidate.direction==='increase'&&context.recovery==='unknown')reasons.push('Recovery is unknown; a low RPE is not proof of recovery.');
-  if(candidate.direction==='increase'&&!context.phase&&!context.ambiguous)reasons.push('No single current reviewed phase is established.');
+  if(context.builderProgram&&['increase','reduce'].includes(candidate.direction))reasons.push('Use the current four-week program’s dedicated reviewed workflow before changing its dose.');
+  else if(candidate.direction==='increase'&&!context.phase&&!context.ambiguous)reasons.push('No single current reviewed phase is established.');
   if(reasons.length)return {direction:'review',signal:candidate.signal||null,reason:reasons.join(' ')+' Keep the reviewed plan unchanged until the evidence is resolved.'};
   return candidate;
  }
@@ -724,6 +766,7 @@
    evidence,intent:{topic:request.volume?'logged-volume':'imported-progress'},followUps,actions});
   const catalog=state.exerciseCatalog||[], mappings=Readiness.list(state.exerciseRoles||[]);
   let workouts=Readiness.workoutsAt(state,asOf,null,true).workouts;
+  const targetsFor=targetResolver(state,workouts,asOf);
   let ranges,title;
   const explicitWindow=historyWindow(request.q,asOf,weekStart);
   if(explicitWindow?.error)return result(explicitWindow.error);
@@ -772,7 +815,8 @@
     const reps=numeric(s.reps),weight=numeric(s.weight),rpe=numeric(s.rpe);
     if(reps===null&&weight===null)continue;
     const confirmed=s.done===true||s.completed===true;if(!confirmed)group.unmarked++;
-    group.rows.push({date:w.date,workoutId:String(w.id),confirmed,reps:Number.isInteger(reps)&&reps>0?reps:null,weight:weight!==null&&weight>=0?weight:null,rpe:validEffort(rpe),prescribedRpe:importedTarget(w,s)});
+    const target=targetsFor(w,e,s);
+    group.rows.push({date:w.date,workoutId:String(w.id),confirmed,reps:Number.isInteger(reps)&&reps>0?reps:null,weight:weight!==null&&weight>=0?weight:null,rpe:validEffort(rpe),prescribedRpe:target.value,targetOrigin:target.origin,targetGap:target.gap});
    }
    groups.set(key,group);
   }
@@ -899,6 +943,7 @@
   const startOf=day=>shift(day,-(((new Date(day+'T12:00:00Z').getUTCDay()+6)%7-(Number.isInteger(weekStart)&&weekStart>=0&&weekStart<7?weekStart:0)+7)%7));
   const current=startOf(asOf),completedEnd=shift(current,-1);
   let workouts=Readiness.workoutsAt(state,asOf,null,true).workouts,title='Saved workout history';
+  const targetsFor=targetResolver(state,workouts,asOf);
   if(request.scope){const selection=selectImports(workouts,request.scope);if(selection.error)return reply(selection.error);workouts=selection.workouts;title=selection.title;}
   const window=historyWindow(request.q,asOf,weekStart);if(window?.error)return reply(window.error);
   const additionallyCurrent=/\b(?:include|including|through) (?:this|current|the current) (?:training )?week\b/i.test(request.q);
@@ -933,7 +978,8 @@
     if(!done(s))continue;
     const reps=numericEvidence(s.reps),kg=numericEvidence(s.weight);
     if((s.done!==true&&s.completed!==true)||!Number.isInteger(reps)||reps<1){g.excluded.push(w.date);continue;}
-    g.rows.push({date:w.date,workoutId:String(w.id),confirmed:true,reps,weight:kg!==null&&kg>0?kg:null,rpe:validEffort(numericEvidence(s.rpe)),prescribedRpe:importedTarget(w,s)});
+    const target=targetsFor(w,e,s);
+    g.rows.push({date:w.date,workoutId:String(w.id),confirmed:true,reps,weight:kg!==null&&kg>0?kg:null,rpe:validEffort(numericEvidence(s.rpe)),prescribedRpe:target.value,targetOrigin:target.origin,targetGap:target.gap});
    }
    groups.set(id,g);
   }
@@ -981,12 +1027,15 @@
    const weekly=[];let prior=[];
    for(let day=start;day<=end;day=shift(day,7)){
     const last=shift(day,6),stop=last>end?end:last,rows=g.rows.filter(r=>r.date>=day&&r.date<=stop),total=stats(rows),targets=targetEvidence(rows),targetRange=range(rows,'prescribedRpe'),actualRange=range(rows,'rpe'),excluded=g.excluded.filter(d=>d>=day&&d<=stop).length,matched=g.aggregate?null:compare(prior,rows),partial=stop!==last||day===current;
-    const record={start:day,end:stop,partial,total,targets,targetRange,actualRange,missingActual:rows.length-total.rpeSets,missingTarget:rows.length-targets.targets,excluded,matched};weekly.push(record);prior=rows;
+    const calendarTargets=rows.filter(r=>r.targetOrigin==='calendar').length,unverifiedTargets=rows.filter(r=>r.targetGap).length;
+    const record={start:day,end:stop,partial,total,targets,calendarTargets,unverifiedTargets,targetRange,actualRange,missingActual:rows.length-total.rpeSets,missingTarget:rows.length-targets.targets,excluded,matched};weekly.push(record);prior=rows;
     const date=day+' to '+stop+(partial?' (partial)':'');
     if(!rows.length){lines.push(date+': No confirmed strength work recorded; coverage unknown.'+(excluded?' '+excluded+' unconfirmed or missing-rep entries excluded.':''));continue;}
     let line=date+': '+total.sets+' sets / '+total.reps+' reps / '+(total.weightedSets?fmt(total.volumeKg)+' load × reps':'no loaded tonnage')+(total.weightedSets<total.sets?' ('+total.weightedSets+' loaded sets)':'')+'. Target RPE '+rangeText(targetRange)+' ('+targets.targets+'/'+total.sets+'); actual RPE '+rangeText(actualRange)+' ('+total.rpeSets+'/'+total.sets+').';
     if(targets.paired)line+=' Paired: '+targets.below+' below, '+targets.at+' at, '+targets.above+' above target.';
     if(targets.unknown)line+=' '+targets.unknown+' target-only; actual unknown.';
+    if(calendarTargets)line+=' '+calendarTargets+' exact saved Calendar targets.';
+    if(unverifiedTargets)line+=' '+unverifiedTargets+' linked set(s) without verified comparable target; excluded from effort pairing.';
     if(excluded)line+=' '+excluded+' unconfirmed or missing-rep entries excluded.';
     if(matched?.pairs.length)line+=' Same reps and actual RPE vs prior week: '+matched.higher+' heavier, '+matched.same+' unchanged, '+matched.lower+' lighter matched signatures (heaviest recorded set per signature).';
     else if(!g.aggregate&&weekly.length>1)line+=' No like-for-like performance match vs prior week.';
@@ -1003,11 +1052,19 @@
 
  // A next-block review is a decision aid, not a program generator. Reuse
  // the weekly ledger's exact identity, completed-set and import safeguards.
- const nextBlockAnchor=q=>/\b(?:next|upcoming|following)[ -](?:training )?(?:block|cycle)\b/i.test(q)&&/\b(?:recommend\w*|suggest\w*|adjust\w*|change\w*|focus|prioriti[sz]\w*|review)\b/i.test(q);
+ const doseQuestion=q=>/^(?:should|can|could|would) (?:i|we)\b/i.test(q)&&/\b(?:add|drop|cut|reduce|increase|decrease|remove|keep|hold|fewer|more|less|same)\b/i.test(q)&&/\b(?:sets?|volume|workload)\b/i.test(q);
+ const nextBlockAnchor=q=>/\b(?:next|upcoming|following)[ -](?:training )?(?:block|cycle)\b/i.test(q)&&(/\b(?:recommend\w*|suggest\w*|adjust\w*|change\w*|focus|prioriti[sz]\w*|review)\b/i.test(q)||doseQuestion(q));
  function nextBlockRequest(state,question,history){
   const q=clean(question),blocked=s=>Support.health(s)||Support.kind(s)==='urgent-support'||/\b(?:what if|hypothetical|suppose|build|create|generate|schedule|cancel|delete|replace|swap|save|apply|edit|remember|forget|prescribe|today|current set|live workout)\b/i.test(s);
   if(!q||blocked(q))return null;
   const named=s=>exactNamed(state,s).length||/\b(?:squat|bench|deadlift|accessor\w*)\b/i.test(s)||variantRequest(s);
+  const focusName=s=>{
+   if(!variantRequest(s)||exactNamed(state,s).length)return s;
+   // A natural exact variant phrase can refer to the competition-prefixed
+   // saved name, but not to a different variant or multiple matching rows.
+   const hits=(state.exerciseCatalog||[]).filter(e=>/^competition /i.test(e.name||'')&&variantRequest(e.name)&&phrase(s,e.name.replace(/^competition /i,'')));
+   return hits.length===1?s+' '+hits[0].name:s;
+  };
   const defaultFocus='squat bench deadlift accessories';
   const explicit=s=>nextBlockAnchor(s)&&(/\b(?:recommend\w*|suggest\w*)\b/i.test(s)||named(s));
   const scopeFollow=s=>importScope(s)||(/\b(?:previous|prior|first|second|third|latest) block\b/i.test(s)?importScope(s.replace(/\bblock\b/i,'imported block')):null);
@@ -1033,13 +1090,13 @@
    if(!followUp(t))break;pending.push(t);
   }
   if(direct){
-   if(!explicit(q)&&!prior)return null;
-   return {q,focus:named(q)?q:prior?.focus||defaultFocus,scope:importScope(q)||prior?.scope||null};
+   if(!explicit(q)&&!prior&&!(turns.length===0&&/^what should (?:i|we) change (?:for (?:my |the )?)?next (?:training )?(?:block|cycle)[?!.]*$/i.test(q)))return null;
+   return {q,focus:named(q)?focusName(q):prior?.focus||defaultFocus,scope:importScope(q)||prior?.scope||null};
   }
   if(!prior?.next)return null;
   const focus=f[1],scope=scopeFollow(focus);
   if(scope)return {q,focus:prior.focus,scope};
-  return named(focus)?{q,focus,scope:prior.scope}:null;
+  return named(focus)?{q,focus:focusName(focus),scope:prior.scope}:null;
  }
  function answerNextBlock(state,question,opts={}){
   const request=nextBlockRequest(state,question,opts.history||[]);if(!request||!validDay(opts.asOf))return null;
@@ -1053,6 +1110,7 @@
   const contextReasons=[];
   if(historical)contextReasons.push('The requested import ends before the latest completed training week.');
   if(ctx.protectedPhase||ctx.ambiguous)contextReasons.push('Preserve the reviewed phase and event timeline; resolve program context.');
+  else if(ctx.builderProgram)contextReasons.push('Current reviewed program: '+ctx.builderProgram.name+' (week '+ctx.builderProgram.week+'); use its dedicated program review before adjusting workload.');
   else if(!ctx.phase)contextReasons.push('No single active reviewed phase is established.');
   if(ctx.recovery==='concern')contextReasons.push('Recent recovery reports flag poor sleep, soreness or fatigue.');
   else if(ctx.recovery!=='reported')contextReasons.push('Current recovery is unknown.');
@@ -1108,7 +1166,8 @@
     }
    }else{confidence='moderate';reason=raw?.reason||'The completed evidence does not establish a consistent matched performance signal.';next='Keep the reviewed workload and repeat comparable work before changing it.';}
    const decision={direction,confidence,reason,next,exactUpcomingMovement:plannedIds.has(g.id)};
-   const effort=actual+'/'+total+' actual RPE; '+paired+'/'+targets+' prescribed sets paired'+(above?', '+above+' above target in recent weeks':'')+'.';
+   const calendarTargets=g.rows.filter(r=>r.targetOrigin==='calendar').length,unverifiedTargets=g.rows.filter(r=>r.targetGap).length;
+   const effort=actual+'/'+total+' actual RPE; '+paired+'/'+targets+' prescribed sets paired'+(above?', '+above+' above target in recent weeks':'')+'.'+(calendarTargets?' '+calendarTargets+' exact saved Calendar targets.':'')+(unverifiedTargets?' '+unverifiedTargets+' linked set(s) lack a verified comparable scheduled target; excluded from effort pairing.':'');
    const trend=targetRamp?' Target range '+range(first)+' → '+range(last)+'; prescribed progression is not achieved effort.':'';
    const example=weeks.slice().reverse().flatMap(w=>w.matched?.pairs||[])[0];
    const performance=g.aggregate?'':(' Matched signatures: '+matched.higher+' heavier, '+matched.same+' unchanged, '+matched.lower+' lighter'+(!matched.higher&&!matched.same&&!matched.lower?' (no like-for-like match)':'')+'.'+(example?' Example: '+example[0].date+' '+fmt(example[0].weight)+' → '+example[1].date+' '+fmt(example[1].weight)+' '+unit+' for '+example[0].reps+' reps @ actual RPE '+example[0].rpe+'.':''));
@@ -1157,5 +1216,5 @@
   if(!/^(?:what is my|show(?: me)? my|review my|what are my|show(?: me)?) (?:latest |recent |weekly )?training insights?[?!.]*$/i.test(clean(question))||Support.health(question))return null;
   const r=insight(state,opts);return {text:r?r.title+'. '+r.dates+'. '+r.text+' No workout or program changed.':'No completed-week strength evidence is available yet. Log actual workouts or review a recovery check-in. No training changed.',source:'Offline Coach · personal training insight',readOnly:true,evidence:r?[r.evidence]:[],actions:r?[r.action]:[],intent:{topic:'training-insight'}};
  }
- return {resolve,resolveExact,inspect,answer,answerPerformance,answerCoachingFollowthrough,answerScope,answerPeriod,answerVolume,answerWeekly,answerNextBlock,navigationActions,insight,answerInsight,volumeReviewContext};
+ return {targetResolver,resolve,resolveExact,inspect,answer,answerPerformance,answerCoachingFollowthrough,answerScope,answerPeriod,answerVolume,answerWeekly,answerNextBlock,navigationActions,insight,answerInsight,volumeReviewContext};
 });
