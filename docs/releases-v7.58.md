@@ -1,0 +1,10 @@
+# Loadnote v7.58.0 — Recorded performance insights
+
+- Offline Coach can review three imported training blocks, compare squat, bench and deadlift independently, review exact exercise variants, and answer a follow-up about which set information would improve confidence. Existing two-lift trend, program, volume, and date-range routes are preserved.
+- Comparisons use explicitly completed sets from the corrected saved log, in the requested import/date range. They exclude warm-ups, skips, missing reps, unmarked completion, future records and ambiguous identities. Top singles are descriptive only. Same-rep, same-actual-RPE comparisons use the highest matching load per date and report mixed directions, never a tested max or an automatic load change. Actual RPE is not inferred from prescriptions.
+- Exact matched set references open the saved workouts. Competition mapping is not inferred from a variation; multiple possible movement identities are explicitly reported. A capacity estimate requires the existing `capacityEvidence` gate (positive load, actual repetitions, eligible actual RPE, no submaximal single estimate).
+- Synthetic regressions cover matched improvement, missing RPE, supplied target RPE, separate variants, ambiguous movement selection, future/unchecked/warm-up exclusion, date and import scope, bounded follow-ups, historical RPE and read-only state. Browser regressions use the real reviewed history import and offline chat, with synthetic data only.
+- Private local replay of three reviewed screenshot grids tested both explicit-reps-only and user-confirmed prescribed-reps scenarios. Counts and dates were scoped to test fixtures, not a change to the athlete's saved device log. Neither replay contains actual RPE; neither authorizes a strength-gain claim or capacity estimate. No raw user screenshots, dates, values, or identifiers are committed.
+- No schema change, hosted model, download, or automatic program edit. No branded deployment included.
+
+Rollback baseline: v7.57.0 / build 40260. Physical phone acceptance remains unverified.

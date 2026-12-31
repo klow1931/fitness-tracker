@@ -1,3 +1,7 @@
+# v7.58.0 — Recorded performance insights across imported training blocks
+
+See [7.58.0](docs/releases-v7.58.md) for behavior and validation.
+
 # v7.57.0 — Readable decimal loads and draft recovery checks
 
 See [7.57.0](docs/releases-v7.57.md) for behavior and validation.
