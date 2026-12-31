@@ -190,3 +190,52 @@ test('offline Coach compares recorded performance across three imports without m
  await expect(record.locator(':scope > details:last-child')).toHaveAttribute('open','');
  expect(await page.evaluate(()=>JSON.stringify([data.workouts,data.scheduledSessions,data.customPrograms]))).toBe(snapshot);
 });
+
+test('offline Coach gives actionable scoped follow-through and explains its evidence across a natural dialogue',async({page,context})=>{
+ await page.clock.install({time:new Date('2026-12-29T15:00:00Z')});
+ await visit(page);
+ const inputs=[
+  ['2026-10-18,A,Barbell Squat,5,100,kg,8,Completed','2026-10-18,A,Barbell Close Grip Bench Press,1,95,kg,,Completed'],
+  ['2026-11-15,B,Barbell Squat,5,110,kg,8,Completed','2026-11-15,B,Barbell Close Grip Bench Press,1,100,kg,,Completed','2026-11-22,B,Barbell Close Grip Bench Press,1,105,kg,,Completed'],
+  ['2026-12-13,C,Barbell Squat,1,140,kg,,Completed','2026-12-20,C,Barbell Squat,1,150,kg,,Completed','2026-12-20,C,Barbell Close Grip Bench Press,1,110,kg,,Completed','2026-12-27,C,Barbell Squat,1,250,kg,10,Planned']
+ ];
+ for(let i=0;i<inputs.length;i++){
+  await page.clock.setSystemTime(new Date(Date.UTC(2026,11,29,15,i)));
+  const d=await open(page);
+  await d.getByLabel('Or paste spreadsheet cells').fill(['Date,Workout ID,Exercise,Actual reps,Actual weight,Unit,Actual RPE,Status',...inputs[i]].join('\n'));
+  await d.getByRole('button',{name:'Preview completed workouts'}).click();await d.getByRole('checkbox').check();
+  await d.getByRole('button',{name:/^Add \d+ workout/}).click();await expect(d).not.toBeVisible();
+ }
+ await page.evaluate(()=>{setUnit('kg');showTab('coach');showSubTab('coach','co-chat');});
+ const snapshot=await page.evaluate(()=>JSON.stringify([data.workouts,data.scheduledSessions,data.customPrograms]));
+ await context.setOffline(true);
+ const ask=async(q,expected)=>{
+  const count=await page.locator('#chat-messages .assistant').count();
+  await page.locator('#chat-input').fill(q);await page.locator('#chat-send-btn').click();
+  await expect(page.locator('#chat-messages .assistant')).toHaveCount(count+1);
+  const msg=page.locator('#chat-messages .assistant').nth(count);await expect(msg).toContainText(expected);return msg;
+ };
+ await ask('Review all three imports together','8 completed strength set(s)');
+ const next=await ask('What should I change next block?','My first priority would be a better comparison');
+ await expect(next).toContainText('Matched performance improved, not a tested max');
+ await expect(next).not.toContainText('250 kg');
+ const bench=await ask('What about bench?','Variation only; not evidence for the competition bench');
+ await expect(bench).toContainText('Actual RPE missing on 4/4 confirmed sets');
+ await expect(bench).not.toContainText('Barbell Squat');
+ const why=await ask('Why?','Here is the recorded evidence behind that answer');
+ await expect(why).toContainText('2026-10-18 95 kg → 2026-12-20 110 kg');
+ await ask('How should I log this next time?','never copy target RPE as actual');
+ const previous=await ask('What about the previous block?','Previous saved import');
+ await expect(previous).toContainText('105 kg');
+ await expect(previous).not.toContainText('110 kg');
+ await ask('Can you give me the short version?','not a consistent strength-gain conclusion');
+ await ask('Hello','how is training feeling today?'); // a new subject must reset the old evidence
+ const reset=await ask('What should I change next block?',/what|review|plan/i);
+ await expect(reset).not.toContainText('Barbell Close Grip Bench Press');
+ expect(await page.evaluate(()=>JSON.stringify([data.workouts,data.scheduledSessions,data.customPrograms]))).toBe(snapshot);
+ const expected=await page.evaluate(()=>data.workouts.find(w=>w.date==='2026-10-18').id);
+ await why.getByRole('button',{name:'Review saved workout · 2026-10-18',exact:true}).click();
+ const record=page.locator('#workout-history [data-hist-id='+JSON.stringify(expected)+']');
+ await expect(record).toBeVisible();await expect(record.locator(':scope > details:last-child')).toHaveAttribute('open','');
+ expect(await page.evaluate(()=>JSON.stringify([data.workouts,data.scheduledSessions,data.customPrograms]))).toBe(snapshot);
+});

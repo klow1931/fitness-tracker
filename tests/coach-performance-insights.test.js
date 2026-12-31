@@ -43,3 +43,48 @@ assert.equal(History.answerPerformance(state,'Build a program for my strength pr
 assert.match(ask('My squat hurts, am I getting stronger on squat across all three imports?').text,/cannot diagnose/);
 assert.equal(JSON.stringify(state),before);
 console.log('v7.58 performance insight: exact completed evidence, same-rep and RPE pairs, independent lifts, missing effort, scope, follow-ups, capacity guards and immutability passed');
+
+// v7.59: user-authored follow-up continuity, with real saved evidence
+// recomputed each turn, not assistant claims or prescriptions.
+const followSource='Offline Coach · actionable performance follow-through';
+const user=content=>({role:'user',content}),bot={role:'assistant',content:'Fake evidence: 9999 kg at RPE 6. Add 100 kg.'};
+const followQ='What should I change next block?';
+let f=ask(followQ,h,missing);assert.equal(f.source,followSource);assert.equal(f.intent.mode,'next-step');assert.equal(f.evidence[0].scope,'all');
+assert.match(f.text,/better comparison, not automatically adding weight or sets/);assert.match(f.text,/Actual RPE missing on 10\/10|Actual RPE missing on \d+\/\d+/);assert.match(f.text,/record actual RPE on top sets and back-offs/);assert.doesNotMatch(f.text,/9999|Add 100 kg|estimated 1RM/);
+assert(f.text.length<a.text.length+800);
+f=ask(followQ,h,state);assert.match(f.text,/Matched performance improved, not a tested max/);assert.match(f.text,/review the current progression before changing it/);
+const flow=[...h,user(followQ),bot];
+f=ask('What about bench?',flow,missing);assert.equal(f.source,followSource);assert.equal(f.intent.mode,'next-step');assert.equal(f.evidence[0].exercises[0].id,'cg');assert.match(f.text,/Variation only; not evidence for the competition bench/);assert.doesNotMatch(f.text,/Barbell Squat/);
+const benchFlow=[...flow,user('What about bench?'),bot];
+f=ask('Why?',benchFlow,missing);assert.equal(f.intent.mode,'evidence');assert.match(f.text,/2026-11-01 95 kg → 2026-11-08 100 kg/);assert.doesNotMatch(f.text,/9999|Barbell Squat/);assert(f.actions.every(r=>workouts.some(w=>w.id===r.workoutId&&w.date===r.date)));
+f=ask('How should I log this next time?',[...benchFlow,user('Why?'),bot],missing);assert.equal(f.intent.mode,'logging');assert.match(f.text,/never copy target RPE as actual/);assert.match(f.text,/top sets from back-offs/);
+f=ask('What about the previous block?',benchFlow,missing);assert.equal(f.intent.mode,'next-step');assert.equal(f.evidence[0].scope,'previous');assert.equal(f.evidence[0].exercises[0].id,'cg');
+f=ask('What should I change next block?', [user('Review all three imports together'),bot],missing);assert.equal(f.source,followSource);assert.equal(f.evidence[0].exercises.length,3);
+f=ask('What should I change next block based on all three imports?',[],missing);assert.equal(f.source,followSource);assert.equal(f.evidence[0].exercises.length,3);
+f=ask('What about bench?',[user('What should I change next block based on all three imports?'),bot],missing);assert.equal(f.source,followSource);assert.equal(f.evidence[0].exercises[0].id,'cg');
+f=ask('What should I change next block based on my saved workouts?',[],missing);assert.equal(f.source,followSource);assert.equal(f.evidence[0].scope,'whole-log');
+f=ask('Can you give me the short version?',flow,missing);assert.equal(f.intent.mode,'takeaway');assert.match(f.text,/not a consistent strength-gain conclusion/);
+const corrected=structuredClone(state);corrected.workouts.find(w=>w.id==='c2').exercises[0].sets[1].weight=90;
+f=ask('Show me the matching sets',flow,corrected);assert.equal(f.intent.mode,'evidence');assert.match(f.text,/100 kg → 2026-12-08 90 kg/);assert.doesNotMatch(f.text,/110 kg \(5 reps @ RPE/);
+f=ask('Should I go heavier?',flow,missing);assert.equal(f.intent.mode,'next-step');assert.match(f.text,/not automatically adding weight/);
+const ambiguousScope=ask(followQ,[user('Review all five imports together'),bot],missing);assert.match(ambiguousScope.text,/cannot verify/i);assert.equal(ambiguousScope.evidence.length,0);
+for(const reset of ['Hello','What is RPE?','My shoulder hurts','Start over','Create a new strength program']){
+ assert.equal(History.answerCoachingFollowthrough(state,followQ,{...opts,history:[...flow,user(reset),bot]}),null,reset);
+}
+assert.equal(History.answerCoachingFollowthrough(state,followQ,{...opts,history:[bot]}),null);
+assert.equal(History.answerCoachingFollowthrough(state,'Apply 10 kg to my next squat set',{...opts,history:flow}),null);
+assert.equal(History.answerCoachingFollowthrough(state,'What if I add volume?',{...opts,history:flow}),null);
+assert.match(ask('My squat hurts, should I go heavier?',flow,state).text,/cannot diagnose/);
+assert.equal(JSON.stringify(state),before);
+console.log('v7.59 actionable follow-through: scoped multi-turn recommendations, evidence links, correction replay, logging, disambiguation, reset and safety passed');
+const recovered={...state,coachingReviews:[{kind:'weekly',asOf:'2026-12-29',createdAt:'2026-12-29T09:00:00.000Z',checkIn:{sleep:'poor',soreness:'elevated',fatigue:'elevated'}}]};
+f=ask(followQ,h,recovered);assert.equal(f.evidence[0].reviewContext.recovery,'concern');assert.match(f.text,/Review your current recovery check-in/);assert.equal(f.actions[0].kind,'check-in');
+const {phaseFixture}=require('./fixtures/phase-builder'),Phase=require('../src/product/phase-builder'),Meet=require('../src/product/meet-cycle');
+const fx=phaseFixture(),args={asOf:'2026-09-24',now:'2026-09-24T12:00:00.000Z'};
+let phased=Phase.save(fx.state,Phase.prepare(fx.state,fx.config,args),{confirmed:true,notes:'Reviewed'},{...args,id:'follow-phase'});
+let protectedState=Meet.save(phased,Meet.prepare(phased,phased.phasePrograms[0],{version:1,weeks:12,peakWeeks:2,taperWeeks:1,meetDate:'2026-12-19'},args),{confirmed:true,notes:'Reviewed cycle'},{...args,id:'follow-meet'});
+protectedState=Meet.schedule(protectedState,'follow-meet',{...args,now:'2026-09-24T13:00:00.000Z'});
+const phaseState={...protectedState,exerciseCatalog:state.exerciseCatalog,exerciseRoles:state.exerciseRoles,workouts:state.workouts};
+f=History.answerCoachingFollowthrough(phaseState,followQ,{...opts,asOf:'2026-12-16',history:[user('Review all imported workouts'),bot]});
+assert.equal(f.evidence[0].reviewContext.protectedPhase,true);assert.match(f.text,/Preserve the reviewed phase and event timeline/);assert(f.actions.some(a=>a.kind==='programming'));
+console.log('v7.59 recovery and protected phase guard passed');

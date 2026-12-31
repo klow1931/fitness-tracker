@@ -1,3 +1,7 @@
+# v7.59.0 — Actionable offline coaching follow-through
+
+See [7.59.0](docs/releases-v7.59.md) for behavior and validation.
+
 # v7.58.0 — Recorded performance insights across imported training blocks
 
 See [7.58.0](docs/releases-v7.58.md) for behavior and validation.
