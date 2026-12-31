@@ -239,3 +239,51 @@ test('offline Coach gives actionable scoped follow-through and explains its evid
  await expect(record).toBeVisible();await expect(record.locator(':scope > details:last-child')).toHaveAttribute('open','');
  expect(await page.evaluate(()=>JSON.stringify([data.workouts,data.scheduledSessions,data.customPrograms]))).toBe(snapshot);
 });
+
+test('reviewed RPE targets survive save, reload and correction; combined volume uses actual effort only',async({page,context})=>{
+ await page.clock.install({time:new Date('2026-12-29T15:00:00Z')});
+ await visit(page);
+ const d=await open(page);
+ const sheet=['Date,Exercise,Actual Reps,Actual Weight,Unit,Actual RPE,Prescribed RPE,Status',
+  '2026-12-07,Competition Squat,5,100,kg,,6.5,Completed',
+  '2026-12-14,Competition Squat,5,100,kg,7,7,Completed',
+  '2026-12-21,Competition Squat,5,100,kg,,8,Completed',
+  '2026-12-21,Competition Bench,5,70,kg,8,7,Completed',
+  '2026-12-21,Sumo Deadlift,3,130,kg,8,8,Completed',
+  '2026-12-21,Cable Row,10,45,kg,,9,Completed',
+  '2026-12-28,Competition Squat,5,200,kg,,9,Planned'].join('\n');
+ await d.getByLabel('Or paste spreadsheet cells').fill(sheet);
+ await d.getByRole('button',{name:'Preview completed workouts'}).click();
+ await expect(d).toContainText('6 set(s) have a separate prescribed RPE');
+ await expect(d).toContainText('no actual RPE');
+ await expect(d).toContainText('prescribed RPE 6.5');
+ await d.getByRole('checkbox').check();await d.getByRole('button',{name:'Add 3 workouts'}).click();
+ await expect(d).not.toBeVisible();
+ await visit(page);
+ const workout=await page.evaluate(()=>data.workouts.find(w=>w.date==='2026-12-07'));
+ expect(workout.exercises[0].sets[0]).toEqual({reps:5,weight:100,prescribedRpe:6.5,done:true});
+ const card=page.locator('[data-hist-id='+JSON.stringify(workout.id)+']');
+ await card.getByText('View exercises and notes',{exact:true}).click();
+ await expect(card).toContainText('prescribed RPE 6.5, actual unknown');
+ await card.getByRole('button',{name:'Edit',exact:true}).click();
+ await expect(page.locator('.set-rpe')).toHaveValue('');
+ await page.locator('.set-rpe').fill('7');
+ await page.reload();await expect(page.locator('.set-rpe')).toHaveValue('7');
+ await page.evaluate(()=>{showTab('workouts');showSubTab('workouts','wo-log');reviewWorkout();});
+ await page.locator('#confirm-workout-save').click();
+ await expect(page.locator('#workout-review')).not.toBeVisible();
+ expect(await page.evaluate(id=>data.workouts.find(w=>w.id===id).exercises[0].sets[0],workout.id)).toEqual({reps:5,weight:100,rpe:7,prescribedRpe:6.5,done:true});
+ await page.evaluate(()=>{LoadnoteWeekStart.set(6);setUnit('kg');showTab('coach');showSubTab('coach','co-chat');});
+ await context.setOffline(true);
+ const snapshot=await page.evaluate(()=>JSON.stringify(data.workouts));
+ const question='Review my weekly squat, bench, deadlift and accessory volume';
+ await page.locator('#chat-input').fill(question);await page.locator('#chat-send-btn').click();
+ const msg=page.locator('#chat-messages .assistant').last();
+ await expect(msg).toContainText('Completed training weeks: 2026-11-29 to 2026-12-12');
+ for(const text of ['Competition Squat','Competition Bench','Sumo Deadlift','All accessory work','target-only set(s); actual effort unknown'])await expect(msg).toContainText(text);
+ await expect(msg).not.toContainText('200 kg');
+ const evidence=await page.evaluate(q=>LoadnoteCoachConversation.answer(data,q,{asOf:'2026-12-29',unit:'kg',weekStart:6}),question);
+ expect(evidence.source).toBe('Offline Coach · logged training volume and progress');
+ expect(evidence.evidence[0].exercises.find(e=>e.name==='Competition Squat').targetEvidence).toEqual({targets:3,paired:2,unknown:1,below:0,at:1,above:1});
+ expect(await page.evaluate(()=>JSON.stringify(data.workouts))).toBe(snapshot);
+});

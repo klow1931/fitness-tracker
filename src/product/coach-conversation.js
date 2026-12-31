@@ -43,7 +43,7 @@
   const evidenceFollow=explicitTopic==='evidence'&&/\brecent (lift )?evidence\b/i.test(q)&&!explicitLift;
   return {question:q,lift:explicitLift||(follow||evidenceFollow?prior?.lift:null)||null,topic:muscleProgression?'hypertrophy':sportProgression?prior.topic:explicitTopic||(follow?prior?.topic:null)||null,muscles:muscles.length?muscles:(follow||muscleProgression?prior?.muscles||[]:[]),referenceQuestion:follow||sportProgression||muscleProgression?prior?.referenceQuestion||prior?.question||q:q,follow};
  }
- function answerCanonical(state,question,{asOf,unit='kg',history=[],live=null,intelligence=null,now,preferences=null,memory=null}={}){
+ function answerCanonical(state,question,{asOf,unit='kg',weekStart=globalThis.LoadnoteWeekStart?.get?.()??0,history=[],live=null,intelligence=null,now,preferences=null,memory=null}={}){
   // Safety boundaries precede movement clarification, educational routing and AI.
   // Inspect the original question: truncation must not drop a reported symptom.
   const safetyKind=Support?.kind(String(question||''));
@@ -63,7 +63,7 @@
   if(memoryReply)return memoryReply;
   const programmingLanguage=KnowledgeLinks?.programmingLanguage(question);if(programmingLanguage)return programmingLanguage;
   const insight=(typeof module==='object'&&module.exports?require('./coach-training-history'):globalThis.LoadnoteCoachTrainingHistory)?.answerInsight(state,question,{asOf,unit});if(insight)return insight;
-  const volume=(typeof module==='object'&&module.exports?require('./coach-training-history'):globalThis.LoadnoteCoachTrainingHistory)?.answerVolume(state,question,{asOf,unit,history});if(volume)return volume;
+  const volume=(typeof module==='object'&&module.exports?require('./coach-training-history'):globalThis.LoadnoteCoachTrainingHistory)?.answerVolume(state,question,{asOf,unit,history,weekStart});if(volume)return volume;
   const dateRange=(typeof module==='object'&&module.exports?require('./coach-training-history'):globalThis.LoadnoteCoachTrainingHistory)?.answerPeriod(state,question,{asOf,unit});if(dateRange)return dateRange;
   // Exact saved exercise history takes priority over a generic competition
   // word or a logger follow-up. This is observational, not a role assignment.

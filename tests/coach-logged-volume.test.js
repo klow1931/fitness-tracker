@@ -132,3 +132,33 @@ const protectedResult=H.answerVolume(supplement(protectedState,['2026-11-15','20
 assert.equal(protectedResult.evidence[0].reviewContext.protectedPhase,true);
 assert.equal(protectedResult.evidence[0].exercises[0].decision.direction,'review');
 assert.doesNotMatch(protectedResult.text,/Consider increasing/);
+
+// Compare explicit imported efforts without conflating a programmed ramp with fatigue.
+const ramp=structuredClone(state);
+for(const [i,w] of ramp.workouts.entries()){
+ w.historyImport={kind:'spreadsheet',batchId:'ramp',importedAt:'2026-12-19T00:00:00.000Z'};
+ const set=w.exercises[0].sets[0];set.prescribedRpe=set.rpe=i<2?7:8.5;
+}
+const combinedPrompt='Review my weekly squat, bench, deadlift and accessory volume';
+const combined=Coach.answer(ramp,combinedPrompt,opts);
+assert.equal(combined.source,'Offline Coach · logged training volume and progress');
+assert.deepEqual(combined.evidence[0].ranges,overview.evidence[0].ranges);
+for(const name of ['Competition Squat','Competition Bench','Competition Sumo Deadlift','All accessory work'])assert.ok(combined.evidence[0].exercises.some(e=>e.name===name),name);
+const squat=combined.evidence[0].exercises.find(e=>e.name==='Competition Squat');
+assert.equal(squat.decision.signal,'planned-effort-rise');
+assert.equal(squat.decision.direction,'review');
+assert.deepEqual(squat.targetEvidence,{targets:4,paired:4,unknown:0,below:0,at:4,above:0});
+assert.match(combined.text,/intentional effort progression/);
+const noEffort=structuredClone(ramp);for(const w of noEffort.workouts)delete w.exercises[0].sets[0].rpe;
+const noActual=Coach.answer(noEffort,combinedPrompt,opts);
+assert.equal(noActual.evidence[0].exercises.find(e=>e.name==='Competition Squat').decision.direction,'insufficient');
+assert.match(noActual.text,/4 target-only set\(s\); actual effort unknown/);
+const above=structuredClone(ramp);above.workouts.at(-1).exercises[0].sets[0].rpe=9;
+assert.equal(Coach.answer(above,combinedPrompt,opts).evidence[0].exercises.find(e=>e.name==='Competition Squat').decision.signal,'above-prescribed-effort');
+const nonImport=structuredClone(ramp);for(const w of nonImport.workouts)delete w.historyImport;
+assert.equal(Coach.answer(nonImport,combinedPrompt,opts).evidence[0].exercises.find(e=>e.name==='Competition Squat').targetEvidence,undefined);
+const effortReview=Coach.answer(noEffort,'How has my Competition Squat actual RPE changed over the last four weeks?',opts);
+assert.match(effortReview.text,/actual effort unknown/);
+assert.match(effortReview.text,/Actual RPE was not recorded/);
+assert.doesNotMatch(effortReview.text,/Higher loads at the same reps and logged effort/);
+assert.equal(Coach.answer(ramp,'Compare my squat bench deadlift strength progress across my imports',opts).source,'Offline Coach · recorded performance insights');

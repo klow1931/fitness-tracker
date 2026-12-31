@@ -499,12 +499,16 @@
    renderArchive();
    const conflictReview=document.createElement('div');
    gridButton.before(conflictReview);
+   const rpeGridHint=document.createElement('p');
+   rpeGridHint.className='more-hint';
+   rpeGridHint.textContent='Optional: replace a reviewed Starting Weight / RPE cell with RPE by week: 6.5 / 7 / 7.5 / 8 (one target per week; - if unknown). Only completed entries carry the target. A starting RPE alone is not a weekly progression or actual effort.';
+   grid.querySelector('textarea').closest('label').before(rpeGridHint);
    const destination=document.createElement('p');
    destination.className='more-hint';
    file.closest('label').before(destination);
    function updateMode(){
     const history=mode==='history';
-    historyOptions.hidden=!history;programOptions.hidden=history;
+    historyOptions.hidden=!history;programOptions.hidden=history;rpeGridHint.hidden=!history;
     destination.textContent=history
      ?'Completed training goes to Workout History under the dates you actually trained. It can inform Coach and Progress. Review only work you performed.'
      :'A future plan goes to Coach → Your program → Custom Program Studio after review. Saving a plan does not record completed workouts or put it on Calendar.';

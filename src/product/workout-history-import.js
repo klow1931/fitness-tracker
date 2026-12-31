@@ -35,7 +35,7 @@
   date:['date','workout date','training date','performed date'],session:['session','session id','workout id','workout','workout name','session name'],
   exercise:['exercise','exercise name','movement','lift'],type:['type','exercise type','tracking type'],index:['set','set index','set number'],
   reps:['actual reps','performed reps','completed reps','reps completed','reps','repetitions'],hold:['actual hold sec','hold sec','hold seconds'],
-  rpe:['actual rpe','performed rpe','completed rpe','rpe'],unit:['unit','units','weight unit','load unit'],duration:['duration min','duration minutes','cardio min','cardio minutes'],
+  rpe:['actual rpe','performed rpe','completed rpe','rpe'],prescribedRpe:['prescribed rpe','prescribed rpe not actual','target rpe','planned rpe'],unit:['unit','units','weight unit','load unit'],duration:['duration min','duration minutes','cardio min','cardio minutes'],
   distance:['distance'],distanceUnit:['distance unit'],avgHr:['avg hr','average hr','average heart rate'],status:['status','completed','performed','done'],notes:['notes','workout notes','session notes']
  };
  const headers=Object.fromEntries(Object.entries(aliases).flatMap(([key,names])=>names.map(name=>[name,key])));
@@ -109,7 +109,7 @@
   const fallback=unit(defaultUnit);
   if(fallback&&!['lb','kg'].includes(fallback))throw Error('Choose pounds or kilograms for rows with no unit.');
   const headerUnit=cols[chosen.weight]?.unit||'';
-  let performed=0,skipped=0,defaults=0,missingRpe=0;
+  let performed=0,skipped=0,defaults=0,missingRpe=0,prescribedRpeSets=0;
   for(let i=1;i<table.length;i++){
    const cells=table[i];if(!Array.isArray(cells)||!cells.some(x=>str(x)))continue;
    const v=key=>str(cells[chosen[key]]);
@@ -135,7 +135,7 @@
     const e=g.exercises.get(key)||{name:label,type:type==='cardio'?'cardio':'strength',...(identity?{exerciseId:String(identity)}:{}),...(type==='cardio'?{}:{trackBy:tracking}),sets:[],indices:[]};
     if(type==='cardio'){
      if(g.exercises.has(key))throw Error('A workout has more than one row for this cardio activity. Give each session a distinct Workout ID or activity name.');
-     if(v('reps')||v('hold')||v('weight'))throw Error('Cardio rows cannot also contain strength targets.');
+     if(v('reps')||v('hold')||v('weight')||v('prescribedRpe'))throw Error('Cardio rows cannot also contain strength targets.');
      const duration=num(v('duration'),'Cardio minutes',{max:1440,optional:true}),distance=num(v('distance'),'Distance',{max:1000,optional:true}),distanceUnit=norm(v('distanceUnit'));
      if(!(duration>0||distance>0))throw Error('Enter actual cardio minutes or distance.');
      if(distance>0&&!['km','mi','m'].includes(distanceUnit))throw Error('Use km, mi or m for cardio distance.');
@@ -152,13 +152,14 @@
      if(weight>0&&!chosenUnit)throw Error('Specify lb or kg in the row, header, or default-unit selector.');
      const kg=Math.round(weight/(chosenUnit==='lb'?LB:1)*100)/100;
      if(kg>1000||weight>0&&kg===0)throw Error('The weight is outside the supported nonzero load range.');
-     const rpe=num(v('rpe'),'RPE',{min:1,max:10,optional:true});
+     const rpe=num(v('rpe'),'Actual RPE',{min:1,max:10,optional:true});
+     const prescribedRpe=num(v('prescribedRpe'),'Prescribed RPE',{min:1,max:10,optional:true});
      const ix=num(v('index'),'Set index',{min:1,max:MAX_ROWS,integer:true,optional:true});
      if(ix!=null&&e.indices.includes(ix))throw Error('This lift repeats a set index in the same workout. Use unique set indexes or separate Workout IDs.');
      if(e.indices.length&&((e.indices[0]===null)!==(ix===null)))throw Error('Set indexes must be supplied for every row of a lift or left blank throughout.');
      e.indices.push(ix);
-     e.sets.push({[tracking==='duration'?'duration':'reps']:amount,weight:kg,...(rpe==null?{}:{rpe}),done:true});
-     if(rpe==null)missingRpe++;if(!explicit&&!headerUnit&&fallback&&weight>0)defaults++;
+     e.sets.push({[tracking==='duration'?'duration':'reps']:amount,weight:kg,...(rpe==null?{}:{rpe}),...(prescribedRpe==null?{}:{prescribedRpe}),done:true});
+     if(rpe==null)missingRpe++;if(prescribedRpe!=null)prescribedRpeSets++;if(!explicit&&!headerUnit&&fallback&&weight>0)defaults++;
     }
     g.exercises.set(key,e);groups.set(gKey,g);performed++;matches.set(label,match?.name||null);
    }catch(error){errors.push('Row '+(i+1)+': '+error.message);}
@@ -169,8 +170,10 @@
    if(indices[0]!=null)e.sets=indices.map((id,i)=>({id,set:e.sets[i]})).sort((a,b)=>a.id-b.id).map(row=>row.set);
    return e;
   })}));
+  // Targets are context, not part of the performed-work signature. Existing
+  // duplicates stay untouched, even if a new sheet adds different targets.
   const result=duplicates(state.workouts,candidates,catalog);
-  return {kind:'review',candidates,...result,performed,skipped,defaults,missingRpe,matches:[...matches],ignored,
+  return {kind:'review',candidates,...result,performed,skipped,defaults,missingRpe,prescribedRpeSets,matches:[...matches],ignored,
    sameDate:[...new Set(result.novel.filter(w=>(state.workouts||[]).some(x=>x.date===w.date)).map(w=>w.date))]};
  }
  function apply(state,review,{confirmed=false,createId,estimate,now=new Date().toISOString()}={}){
