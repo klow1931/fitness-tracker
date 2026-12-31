@@ -170,5 +170,44 @@
      capacity:capacityRemaining?capacity:null,remainingDays:report.remainingDays,queue:queue.slice(0,12),missed,
      notice:'Observed working-set entries only; unmarked completion and missing effort remain unknown. Exact movement overlap is not prescription completion or a recovery score.'};
  }
- return {inspect,evidence,scheduleMeta,conversation,referenceDate,priorityEvidence};
+ // A missing log is not proof of detraining. Derive a dated observation, then
+ // keep reported absence, saved outcomes and the current prescription separate.
+ function returnReview(state,{asOf,now=new Date().toISOString(),reportedDays=null}={}){
+   if(!Schedule.date(asOf)||!Number.isFinite(Date.parse(now)))throw Error('Choose a valid return date');
+   const cutoff=now<asOf+'T23:59:59.999Z'?now:asOf+'T23:59:59.999Z';
+   const Readiness=typeof module==='object'&&module.exports?require('./decision-readiness'):globalThis.LoadnoteReadiness;
+   const Follow=typeof module==='object'&&module.exports?require('./coach-followthrough'):globalThis.LoadnoteCoachFollowthrough;
+   const Lifecycle=typeof module==='object'&&module.exports?require('./program-lifecycle'):globalThis.LoadnoteProgramLifecycle;
+   const Today=typeof module==='object'&&module.exports?require('./today-training'):globalThis.LoadnoteTodayTraining;
+   const dup=new Set(),seen=new Set();
+   for(const w of state.workouts||[]){const id=String(w.id);if(seen.has(id))dup.add(id);seen.add(id);}
+   const logs=Readiness.workoutsAt(state,asOf,cutoff,false).workouts.filter(w=>w.id&&!dup.has(String(w.id)));
+   const actual=logs.filter(w=>(w.exercises||[]).some(e=>(e.sets||[]).some(s=>s&&s.done!==false&&s.completed!==false&&!s.skipped&&!s.failed&&!s.warmup&&!s.isWarmup&&!['skipped','failed','warmup','incomplete'].includes(s.status)&&s.type!=='warmup'&&(Number(s.reps)>0||Number(s.duration)>0||Number(s.distance)>0))));
+   const last=actual.at(-1)?.date||null,gapDays=last?Math.round((Date.parse(asOf)-Date.parse(last))/86400000):null;
+   const from=last?move(last,1):reportedDays?move(asOf,-reportedDays):null;
+   const rows=Schedule.rows(Schedule.validate(state.scheduledSessions||[]),logs,{asOf,knownAt:cutoff});
+   const counts={skipped:0,unconfirmed:0,cancelled:0,completed:0};
+   for(const r of rows)if(from&&r.date>=from&&r.date<asOf&&Object.hasOwn(counts,r.state))counts[r.state]++;
+   const context=Follow.datedContext(state,{asOf,now:cutoff});
+   const program=context.active?.length===1?context.active[0]:null;
+   const nextRows=rows.filter(r=>r.state==='scheduled'&&r.date>=asOf).sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
+   const nextDay=nextRows[0]?.date,first=nextRows.filter(r=>r.date===nextDay),next=first.length===1?first[0]:null;
+   const selected=Lifecycle.select(state,asOf),phase=selected.selection==='active'?Lifecycle.progress(selected.program,asOf):null;
+   const protectedPhase=!!(selected.selection==='active'&&(selected.program.kind==='meet-cycle'||['deload','peaking','taper'].includes(phase?.phase)))||['testing','deload'].includes(next?.role)||/\b(?:deload|taper|peaking|meet day|test day)\b/i.test(next?.name||'');
+   const ambiguous=context.status==='ambiguous'||selected.status==='ambiguous'||first.length>1||!!(program&&next&&context.next&&next.id!==context.next.id);
+   const week=conversation(state,{asOf}),recovery=priorityEvidence({...state,workouts:logs,coachingReviews:(state.coachingReviews||[]).filter(v=>v.createdAt<=cutoff)},week);
+   let restricted=false;
+   if(state.programmingProfiles?.length){
+     const Profile=typeof module==='object'&&module.exports?require('./programming-profile'):globalThis.LoadnoteProgrammingProfile;
+     const profile=Profile.current(state.programmingProfiles,cutoff)?.context;
+     restricted=!!profile&&(Profile.intakeHold(profile)||profile.intake?.activity==='within-reported-limits'||(next?.prescription?.plannedExercises||[]).some(e=>profile.avoidedExerciseIds.includes(e.exerciseId)));
+   }
+   const conflict=reportedDays!=null&&gapDays!=null&&gapDays<Math.max(1,reportedDays-3);
+   const days=reportedDays??gapDays;
+   const band=days==null?'unknown':days<7?'short':days<14?'one-week':days<21?'two-weeks':days<28?'three-weeks':'four-plus';
+   const relevant=gapDays>=7&&(counts.skipped+counts.unconfirmed)>0&&!counts.completed;
+   return {asOf,last,gapDays,reportedDays,band,counts,from,relevant,conflict,program,ambiguous,protectedPhase,restricted,checkIn:recovery.checkIn,concern:recovery.concern,
+     next:next?{id:next.id,date:next.date,name:next.name,state:'scheduled',performance:Today.sessionContext({...state,workouts:logs},next,asOf)}:null};
+ }
+ return {inspect,evidence,scheduleMeta,conversation,referenceDate,priorityEvidence,returnReview};
 });

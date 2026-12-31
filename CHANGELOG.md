@@ -1,3 +1,7 @@
+# v7.65.0 — Return to training with context
+
+See [7.65.0](docs/releases-v7.65.md) for behavior and validation.
+
 # v7.64.0 — Training context and verified scheduled effort
 
 See [7.64.0](docs/releases-v7.64.md) for behavior and validation.

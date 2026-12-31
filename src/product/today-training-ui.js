@@ -22,7 +22,10 @@
  }
  function performanceLine(active,{upcoming=false}={}){
   const evidence=active?.performanceContext;
-  if(!evidence)return '';
+  let returning=null;
+  try{const r=window.LoadnoteTrainingContinuity?.returnReview(data,{asOf:today()});if(r?.relevant&&active&&(r.ambiguous||r.next?.id===active.id))returning=r;}catch{}
+  const returnLine=returning?'Last saved activity '+returning.gapDays+' days ago; '+returning.counts.skipped+' explicitly skipped, '+returning.counts.unconfirmed+' unconfirmed. Review the return session and recovery before following old targets. Missing logs are not proof of absence.':'';
+  if(!evidence)return returning?'<p class="more-hint" data-return-review>'+esc(returnLine)+'</p>':'';
   const weight=kg=>{
    const value=Number(kg);
    if(!Number.isFinite(value))return 'Load unknown';
@@ -32,8 +35,8 @@
   const convention={'per-hand':' per hand',stack:' on stack',added:' added'}[evidence.loadConvention]||'';
   const dose=(s,rpe)=>weight(s.weightKg)+convention+' × '+(s.minReps!=null&&s.maxReps!=null?s.minReps+'–'+s.maxReps:s.reps)+(rpe!=null?' @'+rpe:'');
   const last=prior?(evidence.previousMatchesTarget?'Last logged comparable set (':'Last logged set (')+esc(prior.date)+'): '+esc(dose(prior,prior.rpe)):'No earlier exact-identity logged set';
-  const recommendation=evidence.recommendation;
-  const label={keep:'Keep the planned load',review:'Review the planned load',insufficient:'Not enough data to adjust'}[recommendation.kind];
+  const recommendation=returning?{kind:'review',reason:returnLine+(returning.restricted?' Your saved training restrictions need review.':'')+(evidence.recommendation.kind==='review'?' '+evidence.recommendation.reason:'')}:evidence.recommendation;
+  const label=returning?'Review your return to training':{keep:'Keep the planned load',review:'Review the planned load',insufficient:'Not enough data to adjust'}[recommendation.kind];
   return '<section class="next-session-card" data-next-session-recommendation="'+esc(recommendation.kind)+'" aria-label="Next-session recommendation">'+
    '<p class="next-session-card-label"><b>'+esc(label)+'</b></p>'+
    (upcoming?'<p class="more-hint">Next scheduled: '+esc(active.name)+' · '+esc(active.date)+'</p>':'')+
