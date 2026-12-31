@@ -1,3 +1,7 @@
+# v7.62.0 — Weekly effort and volume analysis
+
+See [7.62.0](docs/releases-v7.62.md) for behavior and validation.
+
 # v7.61.0 — Review ambiguous effort and possible duplicate imports
 
 See [7.61.0](docs/releases-v7.61.md) for behavior and validation.

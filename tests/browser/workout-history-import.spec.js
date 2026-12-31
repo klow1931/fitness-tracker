@@ -351,3 +351,35 @@ test('bare RPE needs a fresh meaning and corrected re-import defaults to skippin
  expect(await page.evaluate(()=>data.workouts.length)).toBe(3);
  expect(await page.evaluate(id=>data.workouts.find(w=>w.id===id),before.id)).toEqual(before);
 });
+
+test('weekly effort ledger compares imported targets and actuals offline without counting a partial week',async({page,context})=>{
+ await page.clock.install({time:new Date('2026-12-29T15:00:00Z')});
+ await visit(page);
+ const d=await open(page);
+ const sheet=['Date,Exercise,Actual Reps,Actual Weight,Unit,Actual RPE,Prescribed RPE,Status',
+  '2026-12-06,Competition Squat,5,100,kg,7,6.5,Completed',
+  '2026-12-13,Competition Squat,5,105,kg,7,7,Completed',
+  '2026-12-13,Cable Row,12,30,kg,,8,Completed',
+  '2026-12-20,Competition Squat,5,110,kg,,7.5,Completed',
+  '2026-12-27,Competition Squat,1,145,kg,,8,Completed',
+  '2026-12-29,Competition Squat,1,999,kg,,9,Planned'].join('\n');
+ await d.getByLabel('Or paste spreadsheet cells').fill(sheet);
+ await d.getByRole('button',{name:'Preview completed workouts'}).click();
+ await d.getByRole('checkbox').check();await d.getByRole('button',{name:'Add 4 workouts'}).click();
+ await expect(d).not.toBeVisible();
+ await page.evaluate(()=>{LoadnoteWeekStart.set(6);setUnit('kg');showTab('coach');showSubTab('coach','co-chat');});
+ await context.setOffline(true);
+ const before=await page.evaluate(()=>JSON.stringify(data.workouts));
+ async function ask(q){await page.locator('#chat-input').fill(q);await page.locator('#chat-send-btn').click();await expect(page.locator('#chat-send-btn')).toBeEnabled();return page.locator('#chat-messages .assistant').last();}
+ let msg=await ask('Show weekly actual vs prescribed RPE for Competition Squat across my imports');
+ await expect(msg).toContainText('2026-12-06 to 2026-12-12');
+ await expect(msg).toContainText('Target RPE 6.5 (1/1); actual RPE 7 (1/1)');
+ await expect(msg).toContainText('1 heavier, 0 unchanged, 0 lighter');
+ await expect(msg).toContainText('1 target-only; actual unknown');
+ await expect(msg).not.toContainText('2026-12-27');
+ msg=await ask('What about this week?');
+ await expect(msg).toContainText('2026-12-27 to 2026-12-29 (partial)');
+ await expect(msg).toContainText('Target RPE 8 (1/1); actual RPE not recorded (0/1)');
+ await expect(msg).not.toContainText('999');
+ expect(await page.evaluate(()=>JSON.stringify(data.workouts))).toBe(before);
+});
