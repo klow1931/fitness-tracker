@@ -1,9 +1,10 @@
 (function(){
  'use strict';
  const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
- const KINDS=new Set(['conversation-preferences','coach-memory','current-workout','coach-followthrough','starter-plan','saved-starter','beginner-log','profile-review','offline-plan','progress','training-feedback','log-workout','review','calendar','calendar-session','history-record','programming','proposals','check-in','wave','manage','lifecycle','adapt','preferences','guidance','intake','edit-plan','cardio','edit-learning','library','accessory-review','accessory-follow-up','workout-brief','weekly-coaching','primary-follow-up','mappings','custom-programs']);
+ const KINDS=new Set(['nutrition-history','conversation-preferences','coach-memory','current-workout','coach-followthrough','starter-plan','saved-starter','beginner-log','profile-review','offline-plan','progress','training-feedback','log-workout','review','calendar','calendar-session','history-record','programming','proposals','check-in','wave','manage','lifecycle','adapt','preferences','guidance','intake','edit-plan','cardio','edit-learning','library','accessory-review','accessory-follow-up','workout-brief','weekly-coaching','primary-follow-up','mappings','custom-programs']);
  function route(a){if(!a||!KINDS.has(a.kind))return;
   window.LoadnoteCoachCompanionUI?.close?.();document.querySelector('#sp-record-dialog[open]')?.close();
+  if(a.kind==='nutrition-history'){showTab('nutrition');showSubTab('nutrition','nu-history');return;}
   if(a.kind==='conversation-preferences'){window.LoadnoteCoachConversationPreferencesUI?.open(a);return;}
   if(a.kind==='coach-memory'){window.LoadnoteCoachMemoryUI?.open(a);return;}
   if(a.kind==='current-workout'){showTab('workouts');showSubTab('workouts','wo-log');return;}

@@ -21,6 +21,8 @@ assert(scripts.indexOf('src/product/decision-explanation.js')<scripts.indexOf('s
 
 assert(scripts.indexOf('src/product/coach-training-history.js')<scripts.indexOf('src/product/coach-training-conversation.js'));
 assert(scripts.indexOf('src/product/coach-training-conversation.js')<scripts.indexOf('src/product/coach-conversation.js'));
+for(const dependency of ['nutrition-model','decision-readiness','training-week-start'])assert(scripts.indexOf('src/product/'+dependency+'.js')<scripts.indexOf('src/product/coach-nutrition.js'));
+assert(scripts.indexOf('src/product/coach-nutrition.js')<scripts.indexOf('src/product/coach-conversation.js'));
 assert(scripts.indexOf('src/product/programming-profile.js')<scripts.indexOf('src/product/coach-training-profile.js'));
 assert(scripts.indexOf('src/product/coach-training-profile.js')<scripts.indexOf('src/product/coach-conversation.js'));
 assert(scripts.indexOf('src/product/local-coach-models.js')<scripts.indexOf('src/product/local-coach-ai.js'),'Model compatibility policy must load first');

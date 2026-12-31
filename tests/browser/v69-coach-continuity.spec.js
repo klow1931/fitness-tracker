@@ -395,3 +395,29 @@ test('return after a saved training gap aligns Home and offline Coach without ch
  expect(await snapshot()).toBe(before);
  await expect(reply).not.toContainText('Keep the planned load');
 });
+
+test('offline nutrition Coach uses complete nutrient-specific days, bounded follow-up and read-only history navigation',async({page,context},info)=>{
+ const today='2026-12-13';
+ await page.clock.setFixedTime(new Date(today+'T18:00:00Z'));await page.goto('/');await expect(page.locator('#coach-companion-launcher')).toBeVisible();
+ await page.evaluate(async()=>{
+  data.nutrition=[{date:'2026-12-07',complete:true,protein:100,calories:2000},{date:'2026-12-08',complete:true,protein:null,calories:2200},{date:'2026-12-09',complete:false,protein:999,calories:9999},{date:'2026-11-20',complete:true,protein:180,calories:2600}];
+  data.nutritionTargets={protein:150,calories:2500};await persistNow(data);
+ });
+ await page.reload();await expect(page.locator('#coach-companion-launcher')).toBeVisible();
+ const snapshot=()=>page.evaluate(()=>JSON.stringify({nutrition:data.nutrition,targets:data.nutritionTargets,workouts:data.workouts,scheduled:data.scheduledSessions}));
+ const before=await snapshot();
+ await context.setOffline(true);await page.evaluate(()=>{showTab('coach');showSubTab('coach','co-chat')});
+ await ask(page,'How much protein did I average over the last 7 days?');
+ const reply=page.locator('#chat-messages .assistant').last();
+ await expect(reply).toContainText('100 g/day average across 1 complete day');
+ await expect(reply).toContainText('1 complete day(s) lack a reliable protein value');
+ await expect(reply).toContainText('2 complete, 1 partial/unconfirmed, 4 blank/unlogged');
+ await ask(page,'What about the last 28 days?');await expect(reply).toContainText('140 g/day average across 2 complete day');
+ await ask(page,'What about calories?');await expect(reply).toContainText('2266.7 kcal/day average across 3 complete day');
+ await ask(page,'How many calories did I eat this week?');await expect(reply).toContainText('4200 kcal total across 2 complete day');
+ expect(await snapshot()).toBe(before);
+ const action=reply.getByRole('button',{name:'Review nutrition history',exact:true});
+ if(info.project.use.hasTouch)await action.tap();else await action.click();
+ await expect(page.locator('#panel-nutrition')).toBeVisible();await expect(page.locator('[data-panel=nutrition][data-sub=nu-history]')).toBeVisible();
+ expect(await snapshot()).toBe(before);
+});
