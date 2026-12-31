@@ -1,7 +1,7 @@
 const {test,expect}=require('playwright/test');
 const JSZip=require('jszip');
 
-const pasted='Date\tWorkout ID\tExercise\tReps\tWeight\tUnit\tRPE\tStatus\n2025-11-09\tAM\tComp Bench\t5\t185\tlb\t8\tCompleted\n2025-11-09\tAM\tComp Bench\t4\t185\tlb\t\tCompleted\n2025-11-10\tAM\tSquat\t5\t225\tlb\t8\tPlanned';
+const pasted='Date\tWorkout ID\tExercise\tReps\tWeight\tUnit\tActual RPE\tStatus\n2025-11-09\tAM\tComp Bench\t5\t185\tlb\t8\tCompleted\n2025-11-09\tAM\tComp Bench\t4\t185\tlb\t\tCompleted\n2025-11-10\tAM\tSquat\t5\t225\tlb\t8\tPlanned';
 async function visit(page){
  await page.goto('/');await expect(page.locator('.ex-name')).toHaveCount(1);
  await page.locator('#tab-workouts:visible, #mobile-nav [data-tab="workouts"]:visible').click();
@@ -58,7 +58,7 @@ test('Excel first-sheet date serial and labeled unit review locally, while an in
 test('a full 23-week spreadsheet becomes dated training evidence for offline Coach',async({page,context})=>{
  await page.clock.install({time:new Date('2026-11-29T15:00:00Z')});
  await visit(page);
- const rows=['Date,Workout ID,Exercise,Set index,Reps,Weight,Unit,RPE,Status'];
+ const rows=['Date,Workout ID,Exercise,Set index,Reps,Weight,Unit,Actual RPE,Status'];
  for(let week=0;week<23;week++)for(let day=0;day<4;day++){
   const date=new Date(Date.UTC(2026,5,22+week*7+day)).toISOString().slice(0,10);
   for(let set=0;set<20;set++){
@@ -286,4 +286,68 @@ test('reviewed RPE targets survive save, reload and correction; combined volume 
  expect(evidence.source).toBe('Offline Coach · logged training volume and progress');
  expect(evidence.evidence[0].exercises.find(e=>e.name==='Competition Squat').targetEvidence).toEqual({targets:3,paired:2,unknown:1,below:0,at:1,above:1});
  expect(await page.evaluate(()=>JSON.stringify(data.workouts))).toBe(snapshot);
+});
+
+test('bare RPE needs a fresh meaning and corrected re-import defaults to skipping possible duplicates',async({page})=>{
+ await visit(page);
+ const sheet='Date,Workout ID,Exercise,Actual Reps,Actual Weight,Unit,RPE,Status\n2025-11-09,A,Competition Squat,5,100,kg,6.5,Completed';
+ let d=await open(page);
+ const paste=d.getByLabel('Or paste spreadsheet cells');
+ await paste.fill(sheet);
+ await d.getByRole('button',{name:'Preview completed workouts'}).click();
+ await expect(d).toContainText('Choose what the unlabelled RPE column means');
+ await expect(d.getByRole('button',{name:/^Add/})).toHaveCount(0);
+ const meaning=d.getByLabel('What does the RPE column mean?');
+ await expect(meaning).toBeVisible();
+ await meaning.selectOption('actual');
+ await d.getByRole('button',{name:'Preview completed workouts'}).click();
+ await expect(d).toContainText('actual RPE 6.5');
+ await d.getByRole('checkbox').check();
+ // Replacing the source resets semantic approval and disables stale save.
+ await paste.fill(sheet+'\n');
+ await d.getByRole('button',{name:'Preview completed workouts'}).click();
+ await expect(d).toContainText('Choose what the unlabelled RPE column means');
+ await expect(meaning).toHaveValue('');
+ await meaning.selectOption('actual');
+ await d.getByRole('button',{name:'Preview completed workouts'}).click();
+ await d.getByRole('checkbox').check();await d.getByRole('button',{name:'Add 1 workout'}).click();
+ await expect(d).not.toBeVisible();
+ const before=await page.evaluate(()=>data.workouts[0]);
+ expect(before.exercises[0].sets[0].rpe).toBe(6.5);
+ d=await open(page);
+ await d.getByLabel('Or paste spreadsheet cells').fill(sheet+'\n2025-11-10,A,Competition Squat,5,102,kg,7,Completed');
+ await d.getByRole('button',{name:'Preview completed workouts'}).click();
+ await d.getByLabel('What does the RPE column mean?').selectOption('prescribed');
+ await d.getByRole('button',{name:'Preview completed workouts'}).click();
+ await expect(d).toContainText('1 possible duplicate workout(s) will be skipped');
+ await expect(d).toContainText('prescribed RPE 6.5');
+ await expect(d).toContainText('Compare saved effort');
+ await d.getByText('Compare saved effort · A (1 actual, 0 prescribed)',{exact:true}).click();
+ await expect(d).toContainText('actual 6.5, prescribed unknown');
+ const separate=d.getByLabel('This is a separate workout; add it anyway.');
+ await expect(separate).not.toBeChecked();
+ const confirm=d.getByLabel(/I checked these are completed workouts/);
+ await confirm.check();
+ await separate.check();
+ await expect(confirm).not.toBeChecked();
+ await expect(d.getByRole('button',{name:'Add 2 workouts'})).toBeDisabled();
+ await separate.uncheck();
+ await confirm.check();await d.getByRole('button',{name:'Add 1 workout'}).click();
+ await expect(d).not.toBeVisible();
+ const after=await page.evaluate(()=>data.workouts);
+ expect(after).toHaveLength(2);
+ expect(after.find(w=>w.id===before.id)).toEqual(before);
+ expect(after.find(w=>w.date==='2025-11-10').exercises[0].sets[0]).toEqual({reps:5,weight:102,prescribedRpe:7,done:true});
+ // If every row is a potential duplicate, no Add action is enabled by default.
+ d=await open(page);await d.getByLabel('Or paste spreadsheet cells').fill(sheet.replace(',RPE,',',Prescribed RPE,'));
+ await d.getByRole('button',{name:'Preview completed workouts'}).click();
+ await expect(d.getByRole('button',{name:'Add 0 workouts'})).toBeDisabled();
+ await d.getByLabel(/I checked these are completed workouts/).check();
+ await expect(d.getByRole('button',{name:'Add 0 workouts'})).toBeDisabled();
+ await d.getByLabel('This is a separate workout; add it anyway.').check();
+ await expect(d.getByRole('button',{name:'Add 1 workout'})).toBeDisabled();
+ await d.getByLabel(/I checked these are completed workouts/).check();
+ await d.getByRole('button',{name:'Add 1 workout'}).click();await expect(d).not.toBeVisible();
+ expect(await page.evaluate(()=>data.workouts.length)).toBe(3);
+ expect(await page.evaluate(id=>data.workouts.find(w=>w.id===id),before.id)).toEqual(before);
 });

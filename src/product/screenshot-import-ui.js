@@ -513,7 +513,7 @@
      ?'Completed training goes to Workout History under the dates you actually trained. It can inform Coach and Progress. Review only work you performed.'
      :'A future plan goes to Coach → Your program → Custom Program Studio after review. Saving a plan does not record completed workouts or put it on Calendar.';
     help.textContent=history
-     ?'Use the actual date (YYYY-MM-DD) and one performed set per line, e.g. Squat 5 reps @ 225 lb RPE 7. Leave RPE off if unknown. For multiple dates, use the grid or Date and Exercise CSV.'
+     ?'Use the actual date (YYYY-MM-DD) and one performed set per line, e.g. Squat 5 reps @ 225 lb RPE 7. RPE in a performed-set line must be actual reported effort; leave it off if unknown. For prescribed targets or multiple dates, use a reviewed grid or Date and Exercise CSV with explicit RPE columns.'
      :'Include Week 1, a weekday, and lines like Squat 3x5 @ 225 lb RPE 7, or a CSV with Week, Day and Exercise headers.';
    }
    if(receiveCompleted){
