@@ -1,3 +1,7 @@
+# v7.63.0 — Individualized next-block recommendations
+
+See [7.63.0](docs/releases-v7.63.md) for behavior and validation.
+
 # v7.62.0 — Weekly effort and volume analysis
 
 See [7.62.0](docs/releases-v7.62.md) for behavior and validation.
