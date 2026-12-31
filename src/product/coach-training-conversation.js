@@ -194,6 +194,56 @@
   }
   return null;
  }
+ // Explicit reported multi-day gaps, or a Today question with a relevant saved
+ // gap. A question about a single missed session stays in the existing route.
+ function returnAnswer(state,question,{asOf,now=new Date().toISOString(),unit='kg',history=[]}={}){
+  const q=clean(question).toLowerCase();
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(asOf||'')||noRoute(q))return null;
+  const number='(a|one|two|three|four|five|six|seven|eight|nine|ten|\\d{1,3}|a few|several)';
+  const gap=new RegExp("^(?:i (?:missed|skipped|took (?:off )?|have been (?:off|away) (?:for )?|haven't trained (?:in|for) |haven't worked out (?:in|for) |didn't train (?:for )?)|(?:i'm |i am )?returning after )\\s*"+number+"\\s*(weeks?|days?|months?)\\b",'i');
+  let parsed=q.match(gap);
+  // Exclude unrelated absences such as work, nutrition logging and medication.
+  if(parsed&&/^(?: of | from )/.test(q.slice(parsed[0].length))&&!/^(?: of | from )(?:my )?(?:workouts?|training|lifting|exercise|the gym)\b/.test(q.slice(parsed[0].length)))parsed=null;
+  const contextReply=/^(?:i (?:was|had been|am|feel|have been) (?:travel(?:ing|ling)|away|busy|sick|ill|recovered|rested|tired|sore|fatigued)|it was (?:travel|work|a vacation|illness|planned rest)|my (?:sleep|soreness|fatigue) (?:is|was))\b/i.test(q);
+  const anchor=contextReply?(history||[]).filter(t=>t?.role==='user').at(-1)?.content:null;
+  if(!parsed&&anchor){const prior=clean(anchor).toLowerCase();parsed=prior.match(gap);if(parsed&&/^(?: of | from )/.test(prior.slice(parsed[0].length))&&!/^(?: of | from )(?:my )?(?:workouts?|training|lifting|exercise|the gym)\b/.test(prior.slice(parsed[0].length)))parsed=null;}
+  const explicit=!!parsed||/^(?:how (?:should|can) i |what should i do to )(?:get back|return|ease back|restart) (?:into |to )?(?:training|lifting|working out)\b/i.test(q)||/^i (?:haven't trained|haven't worked out|took time off|missed (?:a few|several) weeks)\b/i.test(q);
+  const generic=/^what should i do today[?!.]*$/.test(q);
+  if(!explicit&&!generic)return null;
+  let days=null;
+  if(parsed){const n=parsed[1]==='a'?1:words[parsed[1]]??Number(parsed[1]);if(Number.isFinite(n)&&n>0)days=n*(parsed[2].startsWith('week')?7:parsed[2].startsWith('month')?30:1);}
+  let r;try{r=Continuity.returnReview(state,{asOf,now,reportedDays:days});}catch{return explicit?{text:'I could not validate the saved training and Calendar dates. Review your last training and current plan before restarting. No workout or program changed.',readOnly:true,source:'Offline Coach · return to training',evidence:[],actions:[],intent:{topic:'return-to-training'}}:null;}
+  if(generic&&!r.relevant)return null;
+  const medical=/\b(?:ill|illness|sick|fever|flu|covid|infection|surgery|hospital|unwell)\b/.test(q+' '+(anchor||''));
+  const planned=/\b(?:planned rest|planned break|planned time off|deload|vacation)\b/.test(q+' '+(anchor||''));
+  const label={'short':'short break','one-week':'one-week return','two-weeks':'two-week return','three-weeks':'three-week return','four-plus':'four-or-more-week return',unknown:'return after an uncertain break'}[r.band];
+  const lines=[days!=null?'Welcome back. Let’s review a '+label+' rather than trying to make up everything.':r.gapDays!=null?'Your saved history suggests reviewing a '+label+' if you were actually away.':'Welcome back. Let’s review your return before trying to make up everything.'];
+  if(days!=null)lines.push('You reported '+days+' days away.');
+  if(r.last)lines.push('Last saved workout with activity: '+r.last+' ('+r.gapDays+' days before today). Missing logs do not prove you did not train.');
+  else lines.push('No usable previous saved workout establishes the length of the break.');
+  if(r.from)lines.push('Since '+r.from+' before today: '+r.counts.skipped+' explicitly skipped, '+r.counts.unconfirmed+' outcomes unconfirmed, '+r.counts.cancelled+' cancelled. Unconfirmed is not skipped.');
+  if(r.program)lines.push('Current scheduled program: '+r.program.name+'.');
+  if(r.next&&!r.ambiguous){const n=r.next,p=n.performance;lines.push('Next scheduled session: '+n.name+' on '+n.date+'.');if(p){const weight=v=>String(Math.round(v*(unit==='lb'?2.2046226218:1)*100)/100)+' '+(unit==='lb'?'lb':'kg');const convention={'per-hand':' per hand',stack:' on stack',added:' added'}[p.loadConvention]||'';const dose=(v,rpe)=>weight(v.weightKg)+convention+' × '+(v.minReps!=null&&v.maxReps!=null?v.minReps+'–'+v.maxReps:v.reps)+(rpe!=null?' @ RPE '+rpe:'');lines.push(p.name+' planned: '+dose(p.target,p.target.targetRpe)+(p.previous?'; last logged '+p.previous.date+': '+dose(p.previous,p.previous.rpe):'; no matching prior logged set')+'. This is the saved target, not a return-load recommendation.');}}
+  if(contextReply&&anchor)lines.push('Your latest message is a report, not a saved recovery check-in.');
+  if(r.checkIn)lines.push('Saved recovery check-in '+r.checkIn.date+': sleep '+r.checkIn.sleep+', soreness '+r.checkIn.soreness+', fatigue '+r.checkIn.fatigue+'.');
+  else lines.push('Recent recovery is not established.');
+  if(medical)lines.push('If the break was illness or a medical issue, do not use this log as clearance. If symptoms persist or you are unsure about restarting, seek appropriate clinical guidance before training.');
+  else if(r.restricted)lines.push('Your saved training restrictions require review before choosing exercises or changing the workload. This comparison does not clear those restrictions.');
+  else if(r.conflict)lines.push('There is a more recent workout than the reported break suggests. Confirm whether you trained, imported an older session, or meant time away from a particular lift before changing the plan.');
+  else if(r.ambiguous||r.protectedPhase)lines.push((r.ambiguous?'More than one possible plan or session needs review. ':'The next session or phase is protected. ')+'Review the plan before deciding. Preserve planned recovery and event timing; do not automatically repeat or shift a week.');
+  else if(planned)lines.push('If this was planned rest, preserve the intended recovery and review the next scheduled session rather than treating it as missed training.');
+  else if(r.concern||contextReply&&/\b(?:tired|sore|fatigued|poor sleep)\b/.test(q))lines.push('Reported recovery concerns warrant reviewing the session before adding load or volume.');
+  else if(r.band==='short')lines.push('If it was only a brief interruption and recovery is usual, review continuing the scheduled sequence or moving one missed session if spacing permits.');
+  else if(r.band==='one-week')lines.push('Review continuing or repeating the incomplete week; consider an easier first session rather than stacking missed work. Confirm how warm-ups feel before performing the planned dose.');
+  else if(r.band==='two-weeks')lines.push('Review a reduced first session with fewer working sets and/or easier loads, then reassess logged effort before restoring the original week. Do not automatically jump to the next planned intensity.');
+  else if(r.band==='three-weeks')lines.push('Review a gradual return week with fewer sets and lower effort than the original plan. Build back across multiple sessions only as actual effort and recovery support it.');
+  else if(r.band==='four-plus')lines.push('Review a gradual return block rather than resuming old peak targets. Re-establish current tolerable workload and effort over multiple sessions; old performance does not establish current capacity.');
+  else lines.push('Confirm when you last trained, why you stopped and your recovery before choosing a return approach.');
+  lines.push((contextReply?'Confirm the remaining recovery details before adjusting.':'What caused the break, and how are sleep, soreness and fatigue now?')+' No workout or program changed.');
+  const actions=r.next&&!r.ambiguous?[{kind:'calendar-session',label:'Review '+r.next.name+' · '+r.next.date,sessionId:r.next.id,date:r.next.date,name:r.next.name,state:'scheduled'}]:[{kind:'calendar',label:'Review Calendar'}];
+  actions.push({kind:'check-in',label:'Review recovery check-in'});
+  return {text:lines.join(' '),source:'Offline Coach · return to training',readOnly:true,evidence:[r],actions,intent:{topic:'return-to-training'},followUps:['Which workouts should I prioritize?','Should I repeat this week?']};
+ }
  function answer(state,question,{asOf,unit='kg',history=[]}={}){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(asOf||''))return null;
   const identify=name=>{try{return !!select(state,name,asOf).exerciseId;}catch{return false;}};
@@ -387,5 +437,5 @@
   text+=' Check Decisions or your reviewed plan before changing loads, especially in a deload, taper or peak. No workout or program changed.';
   return response(text,[{...review,comparison:pair,proposal:{direction:p.direction,...(p.amount?{amount:p.amount,unit:p.unit}:{})}}],selected.name,['Why?','Should I keep the same weight?'],[...historyActions,planAction]);
  }
- return {answer};
+ return {returnAnswer,answer};
 });

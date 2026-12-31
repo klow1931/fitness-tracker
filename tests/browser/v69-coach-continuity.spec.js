@@ -369,3 +369,29 @@ test('v7.34 Home insight links a comparable recorded improvement to the actual s
  await expect(record).toContainText('Synthetic Seated Row');
  expect(await page.evaluate(()=>JSON.stringify(data))).toBe(before);
 });
+
+test('return after a saved training gap aligns Home and offline Coach without changing a plan',async({page,context})=>{
+ const fixture=require('../fixtures/coach-training-context');
+ const s=fixture.finalBlock();s.workouts=s.workouts.filter(w=>w.date<'2026-12-06');
+ await page.clock.setFixedTime(new Date('2026-12-17T18:00:00.000Z'));
+ await page.goto('/');await expect(page.locator('#coach-companion-launcher')).toBeVisible();
+ await page.evaluate(async state=>{Object.assign(data,state);await persistNow(data);},s);
+ await page.reload();await expect(page.locator('#coach-companion-launcher')).toBeVisible();
+ await page.evaluate(()=>{showTab('dashboard');renderTodayTraining()});
+ const home=page.locator('#today-training');
+ await expect(home).toContainText('Review your return to training');
+ await expect(home).toContainText('Return block · Week 3 · Day 2');
+ await expect(home).toContainText('unconfirmed');
+ const snapshot=()=>page.evaluate(()=>JSON.stringify({workouts:data.workouts,scheduledSessions:data.scheduledSessions,reviewedPrograms:data.reviewedPrograms}));
+ const before=await snapshot();
+ await context.setOffline(true);
+ await page.evaluate(()=>{showTab('coach');showSubTab('coach','co-chat')});
+ await ask(page,'I missed two weeks of workouts. What should I do today?');
+ const reply=page.locator('#chat-messages .assistant').last();
+ await expect(reply).toContainText('two-week return');
+ await expect(reply).toContainText('Return block · Week 3 · Day 2');
+ await expect(reply).toContainText('Unconfirmed is not skipped');
+ await expect(reply).toContainText('No workout or program changed');
+ expect(await snapshot()).toBe(before);
+ await expect(reply).not.toContainText('Keep the planned load');
+});
