@@ -1,0 +1,8 @@
+# Loadnote v7.62.0 — Weekly effort and volume analysis
+
+Unsigned native build 40265. Based on merged v7.61.0/build 40264 (rollback baseline).
+
+- Ask Offline Coach to show weekly actual versus prescribed RPE or break down volume by week. The answer uses the configured training-week start, excludes the current partial week unless requested, and shows missing history explicitly. Select all saved imports, an individual import or the last completed weeks; long answers show the latest twelve weeks of the requested range.
+- For each exact movement, show explicitly completed strength sets, actual reps, calculable external load × reps, independent target and actual effort ranges and coverage, paired below/at/above counts and missing actuals. Timed, warm-up, skipped, unconfirmed and missing-rep sets cannot inflate completed strength totals. Separate competition movements, close variations and accessories; aggregate categories do not infer matched performance.
+- For adjacent weeks, compare the heaviest set for each shared exact rep/actual-RPE signature, reporting higher, unchanged and lower counts. A target range ramp is not proof of actual effort, adherence, fatigue or strength gains. No recommendations to change the program automatically. Follow-up questions retain requested import scope, movement and date window; recompute from saved data without trusting assistant prose.
+- Regression coverage includes mixed units, target-only and paired effort, partial weeks, gaps, precise identity, separate variations, missing and invalid entries, follow-up reset, read-only evidence, and desktop/mobile Offline Coach. No hosted model or download required. Physical device and branded deployment remain separate.
