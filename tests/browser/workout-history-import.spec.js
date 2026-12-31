@@ -383,3 +383,30 @@ test('weekly effort ledger compares imported targets and actuals offline without
  await expect(msg).not.toContainText('999');
  expect(await page.evaluate(()=>JSON.stringify(data.workouts))).toBe(before);
 });
+
+test('next-block recommendations keep target-only effort unknown and follow exact movements offline',async({page,context})=>{
+ await page.clock.install({time:new Date('2026-12-29T15:00:00Z')});
+ await visit(page);
+ const d=await open(page);
+ const sheet=['Date,Exercise,Actual Reps,Actual Weight,Unit,Actual RPE,Prescribed RPE,Status',
+  '2026-11-29,Competition Squat,5,100,kg,,6.5,Completed',
+  '2026-12-06,Competition Squat,5,105,kg,,7,Completed',
+  '2026-12-13,Competition Squat,5,110,kg,,7.5,Completed',
+  '2026-12-20,Competition Squat,5,115,kg,,8,Completed',
+  '2026-12-20,Competition Bench,5,75,kg,,8,Completed',
+  '2026-12-20,Cable Row,12,30,kg,,9,Completed',
+  '2026-12-27,Competition Squat,1,145,kg,,9,Completed',
+  '2026-12-29,Competition Squat,1,999,kg,,10,Planned'].join('\n');
+ await d.getByLabel('Or paste spreadsheet cells').fill(sheet);
+ await d.getByRole('button',{name:'Preview completed workouts'}).click();
+ await d.getByRole('checkbox').check();await d.getByRole('button',{name:'Add 5 workouts'}).click();await expect(d).not.toBeVisible();
+ await page.evaluate(()=>{LoadnoteWeekStart.set(6);setUnit('kg');showTab('coach');showSubTab('coach','co-chat');});
+ await context.setOffline(true);
+ const before=await page.evaluate(()=>JSON.stringify([data.workouts,data.scheduledSessions,data.customPrograms]));
+ async function ask(q){await page.locator('#chat-input').fill(q);await page.locator('#chat-send-btn').click();await expect(page.locator('#chat-send-btn')).toBeEnabled();return page.locator('#chat-messages .assistant').last();}
+ let msg=await ask('Give me next-block recommendations for squat, bench, deadlift and accessories across my imports');
+ for(const text of ['Next-block review','2026-11-29 to 2026-12-26','Competition Squat','0/4 actual RPE','Target range 6.5 → 8','Review before changing','All accessory work','Cable Row','No workout or program changed'])await expect(msg).toContainText(text);
+ await expect(msg).not.toContainText('Consider increasing');await expect(msg).not.toContainText('145 kg');await expect(msg).not.toContainText('999');
+ msg=await ask('What about bench?');await expect(msg).toContainText('Competition Bench');await expect(msg).toContainText('0/1 actual RPE');await expect(msg).not.toContainText('Competition Squat');
+ expect(await page.evaluate(()=>JSON.stringify([data.workouts,data.scheduledSessions,data.customPrograms]))).toBe(before);
+});
