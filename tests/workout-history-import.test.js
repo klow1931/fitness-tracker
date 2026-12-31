@@ -71,3 +71,27 @@ const JSZip=require('jszip'),{DOMParser}=require('@xmldom/xmldom');
  assert.equal(review.novel[0].exercises[0].sets[0].weight,45);
  console.log('Workout spreadsheet import dates, units, aliases, completed-only confirmation, no-overwrite, PRs, backup, and XLSX passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});
+
+// Prescriptions accompany the completed result, never replace it.
+const targets='Date,Exercise,Actual Reps,Actual Weight,Unit,Actual RPE,Prescribed RPE (not actual),Status\n2026-12-01,Comp Bench,5,80,kg,,6.5,Completed\n2026-12-01,Comp Bench,5,80,kg,8,7,Completed\n2026-12-01,Comp Bench,5,80,kg,8,,Completed\n2026-12-08,Comp Bench,5,90,kg,,9,Planned';
+const targetPreview=decode(targets);
+assert.equal(targetPreview.prescribedRpeSets,2);
+assert.equal(targetPreview.missingRpe,1);
+assert.equal(targetPreview.skipped,1);
+const targetSave=apply(base,targetPreview).state;
+const targetWorkout=targetSave.workouts[0],targetSets=targetWorkout.exercises[0].sets;
+assert.deepEqual(targetSets.map(s=>[s.rpe??null,s.prescribedRpe??null]),[[null,6.5],[8,7],[8,null]]);
+assert.equal(decode(targets.replace(',,6.5,',',,8,'),targetSave).duplicates.length,1);
+assert.deepEqual(apply(targetSave,decode(targets.replace(',,6.5,',',,8,'),targetSave)).state,targetSave);
+assert.match(decode(targets.replace(',,6.5,',',,11,')).errors[0],/Prescribed RPE must be 1–10/);
+assert.throws(()=>decode(targets.replace('Actual RPE,Prescribed RPE (not actual)','Target RPE,Prescribed RPE')),/More than one column/);
+const targetBackup=Integrity.addBackupManifest(targetSave);
+assert.equal(Integrity.verifyBackupManifest(targetBackup).status,'verified');
+assert.deepEqual(targetBackup.workouts[0].exercises[0].sets,targetSets);
+const Session=require('../src/product/workout-session'),Draft=require('../src/product/draft-model');
+const draft={version:3,date:targetWorkout.date,unit:'kg',edit:{id:targetWorkout.id,original:targetWorkout},rows:[{type:'strength',name:'Comp Bench',trackBy:'reps',sets:[{...targetSets[0],rpe:'7',prescribedExercise:'Comp Bench'}]}]};
+const normalized=Draft.normalize(draft),edited=Session.fromDraft(normalized,targetWorkout.id);
+assert.equal(edited.exercises[0].sets[0].prescribedRpe,6.5);
+assert.equal(edited.exercises[0].sets[0].rpe,7);
+assert.equal(Session.fromDraft({...normalized,edit:null},'new').exercises[0].sets[0].prescribedRpe,undefined);
+assert.equal(Session.fromDraft({...normalized,rows:[{...normalized.rows[0],name:'Different movement'}]},targetWorkout.id).exercises[0].sets[0].prescribedRpe,undefined);

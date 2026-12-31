@@ -33,7 +33,7 @@
  }
  function previewText(ex,unit){
   if(ex.type==='cardio')return [ex.duration?ex.duration+' min':'',ex.distance?ex.distance+' '+ex.distanceUnit:'',ex.avgHr?'HR '+ex.avgHr:''].filter(Boolean).join(' · ');
-  return ex.sets.map(s=>(ex.trackBy==='duration'?s.duration+' sec':s.reps+' reps')+' @ '+ number(s.weight*(unit==='lb'?SHIFT:1))+' '+unit+(s.rpe==null?' · no RPE':' · RPE '+s.rpe)).join('; ');
+  return ex.sets.map(s=>(ex.trackBy==='duration'?s.duration+' sec':s.reps+' reps')+' @ '+ number(s.weight*(unit==='lb'?SHIFT:1))+' '+unit+(s.rpe==null?' · no actual RPE':' · actual RPE '+s.rpe)+(s.prescribedRpe==null?'':' · prescribed RPE '+s.prescribedRpe)).join('; ');
  }
  function open({screenshotText,gridText}={}){
   if(!Model()||window.loggerSaving||document.getElementById('workout-history-import-dialog')?.open)return;
@@ -41,7 +41,7 @@
   const title=el('h2','Import completed workouts',{id:'history-import-title'});
   const intro=el('p','Paste rows copied from Google Sheets, or choose an Excel, CSV or TSV file. Nothing leaves this device. Import adds saved workouts and updates derived PRs; it does not change your calendar, programs, or existing workout records.');
   const instructions=el('details',null,{class:'more-details'});
-  instructions.append(el('summary','Spreadsheet format and example'),el('p','Use one row per performed set or cardio activity. Typical headers: Date, Workout ID, Exercise, Set index, Reps, Weight, Unit, RPE and Status. Leave RPE blank if unknown. Weight 0 means no external load. Use a separate Workout ID for separate sessions on the same date; otherwise they are grouped into one workout.'),el('p','Use columns for actual work, not exercise targets. Optional Status marks rows Completed or Skipped. A timed row uses Hold sec instead of Reps. Cardio rows use Type=Cardio with Duration min or Distance and Distance unit.'),el('pre',model.sample,{class:'text-sm whitespace-pre-wrap'}));
+  instructions.append(el('summary','Spreadsheet format and example'),el('p','Use one row per performed set or cardio activity. Typical headers: Date, Workout ID, Exercise, Set index, Reps, Weight, Unit, RPE and Status. Leave actual RPE blank if unknown. Optional Prescribed RPE (or Target RPE) records the explicit target for that performed set separately; it never fills actual effort. Weight 0 means no external load. Use a separate Workout ID for separate sessions on the same date; otherwise they are grouped into one workout.'),el('p','Use columns for actual work, not planned sets, reps or loads. Enter each week’s explicit prescribed RPE on its performed rows; Loadnote does not infer a progression from a starting RPE. Optional Status marks rows Completed or Skipped. A timed row uses Hold sec instead of Reps. Cardio rows use Type=Cardio with Duration min or Distance and Distance unit.'),el('pre',model.sample,{class:'text-sm whitespace-pre-wrap'}));
   const file=el('input',null,{type:'file',id:'history-import-file',class:'input',accept:'.csv,.tsv,.xlsx,text/csv,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
   const fileLabel=el('label','Choose spreadsheet file',{for:file.id});fileLabel.append(file);
   const paste=el('textarea',null,{id:'history-import-paste',class:'input',rows:'5',placeholder:'Date,Exercise,Reps,Weight,Unit,RPE'});
@@ -107,7 +107,8 @@
    const display=currentUnit()==='lb'?'lb':'kg';
    review.append(heading,el('p',result.novel.length+' new workout(s) · '+result.duplicates.length+' exact duplicate(s) skipped · '+result.skipped+' marked unperformed row(s) skipped.'));
    if(result.defaults)review.append(el('p',result.defaults+' loaded set(s) use your selected default weight unit.'));
-   if(result.missingRpe)review.append(el('p',result.missingRpe+' completed set(s) have no RPE. None will be invented.'));
+   if(result.missingRpe)review.append(el('p',result.missingRpe+' completed set(s) have no RPE recorded as actual. None will be invented.'));
+   if(result.prescribedRpeSets)review.append(el('p',result.prescribedRpeSets+' set(s) have a separate prescribed RPE. Targets do not establish actual effort or adherence. Duplicate workouts are not updated.'));
    if(result.ignored.length)review.append(el('p','Ignored columns: '+result.ignored.join(', ')+'. No planned work was imported.'));
    if(result.sameDate.length)review.append(el('p','New workouts on '+result.sameDate.join(', ')+' share a date with existing history but differ in recorded details. Check that they are separate sessions.'));
    const mapping=el('details',null,{class:'more-details'});mapping.append(el('summary','Check exercise names and matches'));const names=el('ul');
@@ -124,7 +125,7 @@
    if(result.novel.length){
     review.append(el('p','Check the dates, exercise matches, and values above. Weights in this preview are shown in your app’s current unit ('+display+').'));
     const agree=el('input',null,{id:'history-import-confirm',type:'checkbox'}),label=el('label',null,{for:agree.id});
-    label.append(agree,document.createTextNode(' I checked these are completed workouts and reviewed dates, lift names and units.'));
+    label.append(agree,document.createTextNode(' I checked these are completed workouts and reviewed dates, lift names, units and any prescribed RPE values.'));
     const save=action('Add '+result.novel.length+' workout'+(result.novel.length===1?'':'s'),'history-import-save',true);
     save.disabled=true;agree.onchange=()=>{save.disabled=!agree.checked;};
     review.append(label,save);

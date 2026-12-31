@@ -1428,3 +1428,31 @@ test('withholds whole substitution cells, parks unresolved loads locally and ans
  expect(await page.evaluate(()=>JSON.stringify(data.workouts))).toBe(before);
  expect(remote.filter(url=>/api\/coach|ocr-worker|traineddata/.test(url))).toEqual([]);
 });
+
+test('reviewed grid imports explicit weekly RPE targets only for performed rows',async({page})=>{
+ await page.getByRole('button',{name:/Import training/}).click();
+ await page.locator('#home-import-choice [data-import-choice=history]').click();
+ await page.getByRole('button',{name:'Paste spreadsheet grid',exact:true}).click();
+ const d=page.getByRole('dialog',{name:'Paste spreadsheet grid',exact:true});
+ await expect(d).toContainText('RPE by week: 6.5 / 7 / 7.5 / 8');
+ const grid=d.getByLabel('Review spreadsheet grid');
+ await grid.fill('Day|Lift|Rep Scheme|Starting Weight|Week 1|Week 2|Week 3|Week 4\n1|Competition Squat|1x5|RPE by week: 6.5 / 7 / 7.5 / 8|205x5|210x5 RPE 7.5||\n1|Row|1x10|RPE 8|40x10|45x10||');
+ await d.getByLabel('Training week starts on').selectOption({label:'Sunday'});
+ await d.getByLabel('Training weekdays in Day order').fill('Sun');
+ await d.getByLabel('Default load unit').selectOption('lb');
+ await d.getByLabel('Sunday of Week 1').fill('2025-11-09');
+ await d.getByRole('button',{name:'Preview spreadsheet'}).click();
+ await expect(d).toContainText('prescribed RPE 6.5; actual unknown');
+ await expect(d).toContainText('prescribed RPE 7');
+ await d.getByLabel(/I checked the exercises/).check();
+ await d.getByRole('button',{name:'Continue to import review'}).click();
+ const h=page.getByRole('dialog',{name:'Import completed workouts',exact:true});
+ await h.getByRole('button',{name:'Preview completed workouts'}).click();
+ await expect(h).toContainText('2 set(s) have a separate prescribed RPE');
+ await expect(h).toContainText('3 completed set(s) have no RPE');
+ await h.getByLabel(/I checked these are completed workouts/).check();
+ await h.getByRole('button',{name:'Add 2 workouts'}).click();
+ await expect.poll(()=>counts(page)).toEqual([2,0,0]);
+ const saved=await page.evaluate(()=>data.workouts.slice().sort((a,b)=>a.date.localeCompare(b.date)).map(w=>w.exercises.map(e=>[e.name,e.sets[0].rpe??null,e.sets[0].prescribedRpe??null])));
+ expect(saved).toEqual([[['Competition Squat',null,6.5],['Row',null,null]],[['Competition Squat',7.5,7],['Row',null,null]]]);
+});

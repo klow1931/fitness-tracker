@@ -1021,3 +1021,26 @@ test('park readable unresolved loads with source units and set indices, never as
  assert.throws(()=>F.saveUnresolvedEvidence(storage,'history',draft.reviewEvidence),/Could not read/);
  assert.equal(values.get('loadnote-screenshot-unresolved-evidence-v1'),'{corrupt');
 });
+
+test('explicit reviewed week targets preserve actual effort and future blanks without guessing from starting RPE',()=>{
+ const grid='Day|Lift|Rep Scheme|Starting Weight|Week 1|Week 2|Week 3|Week 4\n1|Barbell Squat|1x5|RPE by week: 6.5 / 7 / 7.5 / 8|100x5|105x5 RPE 7.5||\n1|Row|1x8|RPE 8|45x8|50x8||\n1|Side Plank|1x:30|RPE by week: 8 / 9 / 10 / 10|:30|:35||';
+ const opts={weekStart:'2026-11-02',dayMap:'Mon',unit:'kg'};
+ const r=convertGrid(grid,'history',opts);
+ const raw=H.textTable(r.value);
+ assert.equal(raw[0].at(-1),'Prescribed RPE');
+ assert.equal(r.count,6);
+ assert.equal(r.weekReview[2].blankCells,3);
+ assert.equal(r.weekReview[3].included,0);
+ assert.match(r.groups[0].lines[0],/prescribed RPE 6.5; actual unknown/);
+ const review=H.preview(raw,{workouts:[],exerciseCatalog:[]},{today:'2026-11-30'});
+ assert.equal(review.kind,'review');
+ assert.equal(review.prescribedRpeSets,4);
+ assert.equal(review.missingRpe,5);
+ assert.deepEqual(review.novel[0].exercises[0].sets,[{reps:5,weight:100,prescribedRpe:6.5,done:true}]);
+ assert.deepEqual(review.novel[1].exercises[0].sets,[{reps:5,weight:105,rpe:7.5,prescribedRpe:7,done:true}]);
+ assert.equal(review.novel[0].exercises[1].sets[0].prescribedRpe,undefined);
+ assert.equal(review.novel[1].exercises[2].sets[0].prescribedRpe,9);
+ assert.throws(()=>convertGrid(grid.replace('6.5 / 7 / 7.5 / 8','6.5 / 7 / 8'),'history',opts),/one prescribed RPE/);
+ assert.throws(()=>convertGrid(grid.replace('6.5 / 7 / 7.5 / 8','6.5 / 7 / 7.5 / 11'),'history',opts),/one prescribed RPE/);
+ assert.equal(convertGrid(grid.replace('6.5 / 7 / 7.5 / 8','- / 7 / 7.5 / 8'),'history',opts).count,6);
+});

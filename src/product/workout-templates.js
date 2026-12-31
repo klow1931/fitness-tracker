@@ -33,7 +33,7 @@
               const done=preserveRpe&&!recordedIncomplete&&(s.done===true||s.completed===true);
               return {reps:s.reps,duration:s.duration,weight:s.weight,rpe:preserveRpe?s.rpe:'',done,
                 showCompletion:!!intentOptions.source||!!intentOptions.restore?.prescription||done||recordedIncomplete,
-                recordedIncomplete};
+                recordedIncomplete,...(preserveRpe&&Number.isFinite(s.prescribedRpe)&&s.prescribedRpe>=1&&s.prescribedRpe<=10?{prescribedRpe:s.prescribedRpe,prescribedExercise:ex.name}:{})};
             })
           });
         }

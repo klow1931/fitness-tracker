@@ -60,6 +60,9 @@
           const set={[measure]:Number(s[measure]),weight:options.template && draft.unit!=='lb'?weight:Math.round(weight*100)/100};
           if(!options.template){
             if(s.rpe!=='' && Number(s.rpe)>=1 && Number(s.rpe)<=10)set.rpe=Number(s.rpe);
+            // Explicit imported set targets survive corrections to actuals,
+            // but cannot follow a substituted exercise or a new workout.
+            if(draft.edit?.original?.historyImport?.kind==='spreadsheet'&&key(s.prescribedExercise)===key(name)&&Number.isFinite(s.prescribedRpe)&&s.prescribedRpe>=1&&s.prescribedRpe<=10&&draft.edit.original.exercises.some(e=>key(e.name)===key(name)&&(e.trackBy||'reps')===trackBy&&e.sets?.some(v=>v.prescribedRpe===s.prescribedRpe)))set.prescribedRpe=s.prescribedRpe;
             // An explicit check is evidence of performed work. Manual unchecked
             // entries still save, but their completion remains unknown. Only an
             // edited record may carry previously recorded negative evidence.

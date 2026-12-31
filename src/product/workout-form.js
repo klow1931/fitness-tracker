@@ -230,6 +230,9 @@
       const row = document.createElement('div');
       row.className = 'logger-set flex gap-2 items-center flex-wrap';
       if(set.recordedIncomplete===true)row.dataset.recordedIncomplete='true';
+      if(Number.isFinite(set.prescribedRpe)&&set.prescribedRpe>=1&&set.prescribedRpe<=10&&set.prescribedExercise){
+        row.dataset.prescribedRpe=String(set.prescribedRpe);row.dataset.prescribedExercise=set.prescribedExercise;
+      }
       const displayWeight = set.weight !== '' && set.weight != null ? toDisplay(set.weight) : '';
       const checkHtml = (data.checklistMode || set.showCompletion || pendingPrescription)
         ? `<input type="checkbox" class="set-done-check" aria-label="Mark set done" title="Mark set done" ${set.done ? 'checked' : ''} />`
@@ -277,7 +280,7 @@
       if (!s) return '—';
       const w = toDisplay(s.weight || 0);
       const u = unitLabel();
-      const rpe = s.rpe ? ` @RPE${s.rpe}` : '';
+      const rpe = (s.rpe ? ` @RPE${s.rpe}` : '')+(Number.isFinite(s.prescribedRpe)&&s.prescribedRpe>=1&&s.prescribedRpe<=10?' (prescribed RPE '+s.prescribedRpe+(s.rpe==null?', actual unknown':'')+')':'');
       if (s.duration > 0 && !(s.reps > 0)) {
         return `${s.duration}s × ${w}${u}${rpe}`;
       }

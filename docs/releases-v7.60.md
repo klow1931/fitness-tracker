@@ -1,0 +1,10 @@
+# Loadnote v7.60.0 — Prescribed effort and complete workload review
+
+Unsigned native build 40263. Based on merged v7.59.0/build 40262 (rollback baseline).
+
+- Completed-workout spreadsheet import accepts explicit Prescribed RPE, Target RPE or Planned RPE columns separately from actual RPE. Review both values before saving. Missing actual effort remains missing, targets never create completed sets or PR evidence, and duplicate workouts stay unchanged.
+- In a reviewed completed-program screenshot or pasted grid, optionally replace a starting-weight/RPE cell with an explicit sequence such as `RPE by week: 6.5 / 7 / 7.5 / 8`, one target per week (use `-` for unknown). Starting RPE alone does not establish later targets. Blank, skipped, unresolved or future cells never become performed work. Review separate target and actual values, including timed sets, before import.
+- Saved-history display, correction and draft recovery retain the optional reviewed effort target on its exact exercise/set; a new or substituted exercise does not inherit it. Backups preserve the field. No existing workout or plan is rewritten.
+- Offline Coach compares actual effort with explicitly imported targets (below, at, above, unknown), recognizes a potentially intentional planned effort rise instead of automatically treating it as fatigue, and still requires genuinely comparable sets, confirmed effort, phase and recovery for recommendations. Target-only work does not become matched-strength or estimated-capacity evidence.
+- Combined squat, bench, deadlift and accessory volume questions now reach the workload review, showing separate competition identities and variations, completed-week scope and the accessory aggregate, rather than being misrouted to strength progress. No tonnage-only programming changes or automatic edits.
+- Regression coverage includes missing/invalid/conflicting targets, future blanks, duplicate safety, actual-versus-prescribed evidence, history edit and draft recovery, and exact offline workload queries. Physical device tests and branded deployment remain separate.

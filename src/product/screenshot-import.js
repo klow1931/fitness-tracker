@@ -690,6 +690,19 @@
   if(!['history','program'].includes(mode))throw Error('Choose Program or Workout History.');
   if(!['lb','kg'].includes(unit))throw Error('Choose the default load unit; explicit units in cells take precedence.');
   const {head,rows,rowLines,continued}=gridRows(value);
+  // A screenshot's starting RPE is not the target for every subsequent
+  // week. Only an explicitly reviewed "RPE by week" sequence supplies it.
+  const weekTargets=new Map();
+  if(mode==='history')for(const row of rows){
+   const target=clean(row[3]);
+   if(!/^RPE by week\b/i.test(target))continue;
+   const pieces=target.replace(/^RPE by week\s*:\s*/i,'').split('/').map(clean);
+   if(!/^RPE by week\s*:/i.test(target)||pieces.length!==head.length-4||pieces.some(v=>v!=='-'&&(!/^\d+(?:\.\d+)?$/.test(v)||Number(v)<1||Number(v)>10))){
+    const message='Grid line '+rowLines.get(row)+': enter one prescribed RPE (1–10) or - for unknown per week, e.g. RPE by week: 6.5 / 7 / 7.5 / 8.';
+    const error=Error(message);error.gridIssues=[{line:rowLines.get(row),column:3,message}];throw error;
+   }
+   weekTargets.set(row,pieces.map(v=>v==='-'?'':v));
+  }
   const aliases={tues:'tue',weds:'wed',thur:'thu',thurs:'thu'};
   const map=dayMap.split(',').map(v=>{const key=clean(v).toLowerCase().replace(/\.$/,'');return fullDays.findIndex((d,i)=>key===d.toLowerCase()||(aliases[key]||key)===weekdays[i]);});
   const maxDay=Math.max(...rows.map(r=>Number(r[0])));
@@ -706,6 +719,7 @@
    if(!/^\d{4}-\d{2}-\d{2}$/.test(weekStart)||!Number.isFinite(+start)||start.toISOString().slice(0,10)!==weekStart||(start.getUTCDay()+6)%7!==weekStartsOn)throw Error('Enter the '+fullDays[weekStartsOn]+' date of Week 1.');
   }
   const fields=mode==='history'?['Date','Exercise','Actual reps','Actual weight','Unit','Actual RPE','Type','Actual hold sec','Cardio minutes']:['Week','Day','Exercise','Sets','Reps','Weight','Unit','RPE','Type','Minutes'];
+  if(mode==='history'&&weekTargets.size)fields.push('Prescribed RPE');
   const results=[],groups=[],warnings=[],issues=[],weekReview=[],reviewEvidence=[],previousLoads=new Map(),previousUnits=new Map();
   for(let w=0;w<head.length-4;w++){
    const summary={week:w+1,sessions:0,included:0,skippedCells:0,skippedEntries:0,blankCells:0,omitted:0,firstIssue:null};
@@ -820,9 +834,10 @@
        previousLoads.set(key,{week:w,count:weights.length,weight:mid});
       }
      }
-     group.lines.push(name+': '+sets.map(x=>x.kind==='timed'?x.sec+' sec':x.kind==='cardio'?x.minutes+' min':x.weight+' '+x.unit+' × '+x.reps+(x.rpe?' @RPE '+x.rpe:'')).join(', '));
+     const targetRpe=weekTargets.get(row)?.[w]||'';
+     group.lines.push(name+': '+sets.map(x=>(x.kind==='timed'?x.sec+' sec':x.kind==='cardio'?x.minutes+' min':x.weight+' '+x.unit+' × '+x.reps+(x.rpe?' @RPE '+x.rpe:''))+(targetRpe&&x.kind!=='cardio'?' (prescribed RPE '+targetRpe+(x.rpe?'':'; actual unknown')+')':'')).join(', '));
      if(mode==='history'){
-      for(const x of sets)results.push([date,name,x.reps||'',x.weight||'',x.unit||'',x.rpe||'',x.kind,x.sec||'',x.minutes||'']);
+      for(const x of sets)results.push([date,name,x.reps||'',x.weight||'',x.unit||'',x.rpe||'',x.kind,x.sec||'',x.minutes||'',...(weekTargets.size?[x.kind==='cardio'?'':targetRpe]:[])]);
      }else{
       // Collapse only consecutive identical targets. Distinct loads stay in order.
       const compact=[];

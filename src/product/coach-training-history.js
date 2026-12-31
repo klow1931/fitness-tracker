@@ -254,6 +254,18 @@
   return {start:shift(asOf,1-7*weeks),end:asOf,label:'Rolling '+weeks+'-week window through today',partial:true};
  }
  const numericEvidence=v=>v==null||v===''||typeof v==='boolean'||!Number.isFinite(Number(v))?null:Number(v);
+ // Explicitly reviewed import targets are context only, never actual effort.
+ const validEffort=v=>Number.isFinite(v)&&v>=1&&v<=10?v:null;
+ const importedTarget=(w,s)=>w.historyImport?.kind==='spreadsheet'?validEffort(s.prescribedRpe):null;
+ function targetEvidence(rows){
+  const targets=rows.filter(r=>r.prescribedRpe!=null),paired=targets.filter(r=>r.rpe!=null);
+  return {targets:targets.length,paired:paired.length,unknown:targets.length-paired.length,
+   below:paired.filter(r=>r.rpe<r.prescribedRpe).length,at:paired.filter(r=>r.rpe===r.prescribedRpe).length,above:paired.filter(r=>r.rpe>r.prescribedRpe).length};
+ }
+ function targetText(t){
+  if(!t.targets)return '';
+  return t.targets+' set(s) with prescribed RPE; '+(t.paired?t.paired+' paired with actual RPE ('+t.below+' below, '+t.at+' at, '+t.above+' above target). ':'')+(t.unknown?t.unknown+' target-only set(s); actual effort unknown. ':'')+'Prescribed RPE is not actual effort or proof of adherence.';
+ }
  function historyTally(workouts,selection=null){
   const total={sessions:0,trainingDays:0,strengthSets:0,reps:0,volumeKg:0,weightedSets:0,holds:0,holdSeconds:0,cardioActivities:0,rpeSets:0,unmarked:0,excluded:0};
   const dates=new Set(),refs=[];
@@ -305,7 +317,7 @@
   const scopeFollow=s=>{const f=follow(s);return f&&/^(?:previous|prior|first|second|third|latest|last|all (?:three |two |four |five )?)\s*(?:blocks?|imports?|screenshots?)(?: together)?$/i.test(f)?s.replace(/\bblocks?\b/i,m=>'imported '+m):null;};
   const scopedFollow=scopeFollow(q);
   if(!mode&&!(focused&&named(focused))&&!scopedFollow)return null;
-  if(Support.health(q)||/\b(?:what if|hypothetical|suppose|build|create|generate|schedule|cancel|delete|replace|swap|save|apply|edit|remember|forget|prescribe)\b/i.test(q))return null;
+  if(Support.health(q)||volumeWord.test(q)||/\b(?:what if|hypothetical|suppose|build|create|generate|schedule|cancel|delete|replace|swap|save|apply|edit|remember|forget|prescribe)\b/i.test(q))return null;
   const fallback='squat bench deadlift';
   if(explicitMode&&(explicit||directLog))return {mode:explicitMode,request:{q,focus:named(q)?q:fallback,effort:false,capacity:false,needs:false}};
   let focus=focused&&named(focused)?focused:mode&&named(q)?q:null,priorMode=null,scopeOverride=explicit?q:scopedFollow,priorExplicit=null;
@@ -322,7 +334,7 @@
    // A clearly named historical performance query or import review is the
    // anchor. Do not hunt past an unrelated question for a convenient topic.
    const perf=performanceRequest(state,s,[]);
-   const imported=importScope(s)&&/\b(?:review|summari[sz]e|summary|compare|progress|how many|show|how did)\b/i.test(s)&&!/\b(?:should i|what if|build|create|draft|schedule|delete|swap|save|apply|edit)\b/i.test(s);
+   const imported=!volumeWord.test(s)&&importScope(s)&&/\b(?:review|summari[sz]e|summary|compare|progress|how many|show|how did)\b/i.test(s)&&!/\b(?:should i|what if|build|create|draft|schedule|delete|swap|save|apply|edit)\b/i.test(s);
    if(perf||imported){
     if((!mode||!explicitMode)&&!priorMode)return null;
     if(scopedFollow&&!importScope(perf?.q||s)&&!priorExplicit)return null;
@@ -358,7 +370,7 @@
    const record=pair?((mode==='evidence'?pair[0].date+' ':'')+fmt(pair[0].kg)+' → '+(mode==='evidence'?pair[1].date+' ':'')+fmt(pair[1].kg)+' for '+pair[0].reps+' rep(s)'+(matched?' at RPE '+pair[0].rpe:'; effort was not matched')+'. '):mode==='evidence'&&latest?(latest.date+' '+fmt(latest.kg)+' × '+latest.reps+' (actual RPE '+(latest.rpe??'unknown')+'). '):'';
    const annotation=g.selectionNote?' '+g.selectionNote:'';
    const signal=({insufficient:g.sets?'No matched rep/actual-RPE pair yet.':'No confirmed strength sets in this scope.',mixed:'Matched comparisons disagree; no consistent direction.', 'higher-matched-load':'Matched performance improved, not a tested max.', 'lower-matched-load':'Lower matched performance warrants review; fatigue and phase are not established.', 'steady-matched-load':'Matched performance is broadly steady.'})[g.verdict]||'';
-   lines.push(g.name+': '+record+signal+annotation+(g.sets&&g.rpeSets<g.sets?' Actual RPE missing on '+(g.sets-g.rpeSets)+'/'+g.sets+' confirmed sets.':''));
+   lines.push(g.name+': '+record+signal+annotation+(g.targetEvidence?' '+targetText(g.targetEvidence):'')+(g.sets&&g.rpeSets<g.sets?' Actual RPE missing on '+(g.sets-g.rpeSets)+'/'+g.sets+' confirmed sets.':''));
   }
   for(const issue of issues)lines.push(issue.text);
   const actions=[...result.actions],followUps=[];let reviewContext=null;
@@ -384,14 +396,14 @@
  function performanceRequest(state,question,history){
   const q=clean(question),liftWords=s=>liftNames.filter(l=>new RegExp('\\b'+l+'\\b','i').test(s));
   const blocked=s=>Support.health(s)||/\b(?:what if|hypothetical|suppose|should i|can i|could i|build|create|draft|write|generate|schedule|cancel|delete|replace|swap|prescribe|save|apply|edit|training max|target weight|next (?:set|week)|checked set|current set)\b/i.test(s);
-  const effort=s=>/\b(?:actual|logged|recorded|my)\s+RPE\b/i.test(s)&&/\b(?:how|review|compare|change\w*|trend|history|progress|missing|recorded|coverage)\b/i.test(s);
+  const effort=s=>/\b(?:actual|logged|recorded|my|prescribed|target|planned)\s+RPE\b/i.test(s)&&/\b(?:how|review|compare|change\w*|trend|history|progress|missing|recorded|coverage)\b/i.test(s);
   const capacity=s=>/\b(?:estimated (?:1rm|one.rep max)|e1rm)\b/i.test(s);
   const progress=s=>/\b(?:stronger|strength (?:progress|gains?|trend)|heavier (?:singles?|weights?|loads?)|performance (?:trend|progress|insights?)|actually improv\w*)\b/i.test(s);
   const contrast=s=>(liftWords(s).length||exactNamed(state,s).length)&&/\b(?:stronger|strength (?:progress|gain)|actual progress)\b/i.test(s)&&/\b(?:prescribed|prescription|heavier|on the bar)\b/i.test(s);
   const hasImports=(state.workouts||[]).some(w=>w.historyImport?.kind==='spreadsheet');
   const dated=s=>/\b(?:last|past|previous|this|current)\s+(?:\d{1,3}\s+)?(?:completed\s+)?(?:training\s+)?weeks?\b/i.test(s);
   const allThree=s=>liftWords(s).length===3&&(hasImports||!!importScope(s)||dated(s));
-  const anchor=s=>!blocked(s)&&(contrast(s)||effort(s)&&(/\b(?:last|past|history|import|imported|weeks?|recorded|logged|changed|trend|coverage)\b/i.test(s))||
+  const anchor=s=>!blocked(s)&&!volumeWord.test(s)&&(contrast(s)||effort(s)&&(/\b(?:last|past|history|import|imported|weeks?|recorded|logged|changed|trend|coverage)\b/i.test(s))||
     (progress(s)||capacity(s))&&(!!importScope(s)||dated(s)||allThree(s)||hasImports&&(liftWords(s).length||exactNamed(state,s).length)&&/\b(?:my|i|me|review|show|compare)\b/i.test(s))||
     allThree(s)&&/\b(?:compare|review|progress|trend)\b/i.test(s));
   const follow=s=>/^(?:what about|and)\s+(?:my |the )?(.+?)[?!.]*$/i.exec(s);
@@ -440,7 +452,7 @@
     const reps=numericEvidence(s.reps),kg=numericEvidence(s.weight),effort=numericEvidence(s.rpe);
     if(!done(s)||!Number.isInteger(reps)||reps<1){group.excluded++;continue;}
     if(s.done!==true&&s.completed!==true){group.unmarked++;continue;}
-    group.rows.push({date:w.date,sessionId:String(w.id),reps,kg:kg!==null&&kg>0?kg:null,rpe:effort!==null&&effort>=1&&effort<=10?effort:null});
+    group.rows.push({date:w.date,sessionId:String(w.id),reps,kg:kg!==null&&kg>0?kg:null,rpe:validEffort(effort),prescribedRpe:importedTarget(w,s)});
    }
    groups.set(id,group);
   }
@@ -480,7 +492,7 @@
   }
   const delta=pair=>pair[1].kg-pair[0].kg,ordered=(a,b)=>b[1].date.localeCompare(a[1].date)||a[0].reps-b[0].reps||a[0].date.localeCompare(b[0].date);
   function review(g){
-   const rows=g.rows,latestSet=rows.at(-1)||null,loaded=rows.filter(r=>r.kg!==null),known=rows.filter(r=>r.rpe!==null),matched=pairs(loaded.filter(r=>r.rpe!==null),r=>r.reps+':'+r.rpe).sort(ordered);
+   const rows=g.rows,targets=targetEvidence(rows),latestSet=rows.at(-1)||null,loaded=rows.filter(r=>r.kg!==null),known=rows.filter(r=>r.rpe!==null),matched=pairs(loaded.filter(r=>r.rpe!==null),r=>r.reps+':'+r.rpe).sort(ordered);
    const comparable=pairs(loaded,r=>String(r.reps)).sort(ordered),dailySingles=new Map();
    for(const r of loaded.filter(r=>r.reps===1))if(!dailySingles.has(r.date)||dailySingles.get(r.date).kg<r.kg)dailySingles.set(r.date,r);
    const singles=[...dailySingles.values()].sort((a,b)=>a.date.localeCompare(b.date)).slice(-6);
@@ -498,7 +510,7 @@
    if(!rows.length){lines.push('No matching completed strength evidence in this scope.');return {name:g.name,id:g.id,sets:0,rpeSets:0,verdict,selectionNote:g.note};}
    if(matched.length)matched[0].forEach(addRef);
    else if(!comparable.length&&latestSet)addRef(latestSet);
-   if(singles.length){lines.push('Top logged singles by date: '+singles.map(r=>r.date+' '+fmt(r.kg)+(r.rpe===null?' (RPE unknown)':' @ RPE '+r.rpe)).join(' → ')+'.');singles.slice(-2).forEach(addRef);}
+   if(singles.length){lines.push('Top logged singles by date: '+singles.map(r=>r.date+' '+fmt(r.kg)+(r.rpe===null?' (RPE unknown)':' @ RPE '+r.rpe)+(r.prescribedRpe!=null?' [prescribed '+r.prescribedRpe+']':'')).join(' → ')+'.');singles.slice(-2).forEach(addRef);}
    if(matched.length){
     const detail=matched.slice(0,3);
     for(const p of detail){lines.push('Same reps and logged RPE: '+p[0].date+' '+fmt(p[0].kg)+' → '+p[1].date+' '+fmt(p[1].kg)+' ('+p[0].reps+' reps @ RPE '+p[0].rpe+').');p.forEach(addRef);}
@@ -508,18 +520,25 @@
     if(p){lines.push('Same-rep observation: '+p[0].date+' '+fmt(p[0].kg)+' → '+p[1].date+' '+fmt(p[1].kg)+' ('+p[0].reps+' reps).');p.forEach(addRef);}
     lines.push('No comparable pair of explicitly completed sets on different dates with the same reps and actual RPE. '+(loaded.length?'Heavier recorded loads can reflect the program prescription or effort, not necessarily a strength gain.':'Positive external loads are also missing.'));
    }
+   if(targets.targets){
+    lines.push(targetText(targets));
+    const targeted=rows.filter(r=>r.prescribedRpe!=null),first=targeted[0].date,last=targeted.at(-1).date;
+    const range=date=>{const values=[...new Set(targeted.filter(r=>r.date===date).map(r=>r.prescribedRpe))].sort((a,b)=>a-b);return values.join('/');};
+    lines.push('Prescribed effort on recorded sets: '+first+' RPE '+range(first)+(last!==first?' → '+last+' RPE '+range(last):'')+'. These are the reviewed targets, not an inferred progression or measured effort.');
+   }
    if(!known.length)lines.push('Actual RPE was not recorded, so effort change cannot be calculated. Prescribed RPE is not actual RPE.');
    else if(request.effort){
-    if(effortPairs.length){const p=effortPairs[0];lines.push('Same load and reps: '+p[0].date+' RPE '+p[0].rpe+' → '+p[1].date+' RPE '+p[1].rpe+' ('+fmt(p[0].kg)+' × '+p[0].reps+'). Effort may change with fatigue or context.');p.forEach(addRef);}
+    if(effortPairs.length){const p=effortPairs[0];const prescribed=p.every(r=>r.prescribedRpe!=null)?' Prescribed RPE '+p[0].prescribedRpe+' → '+p[1].prescribedRpe+'. '+(p[1].prescribedRpe>p[0].prescribedRpe?'A planned effort increase is not by itself evidence of fatigue.':'Compare actual effort against these targets, not just the load.'):' Effort may change with fatigue or context.';lines.push('Same load and reps: '+p[0].date+' RPE '+p[0].rpe+' → '+p[1].date+' RPE '+p[1].rpe+' ('+fmt(p[0].kg)+' × '+p[0].reps+').'+prescribed);p.forEach(addRef);}
     else lines.push('No same-load, same-rep pair with recorded RPE on different dates. Overall average RPE across unlike sets would be misleading.');
    }
    if(request.capacity){if(latestCapacity){lines.push('Latest eligible estimated 1RM: '+fmt(latestCapacity.estimate)+' from '+latestCapacity.date+' '+fmt(latestCapacity.kg)+' × '+latestCapacity.reps+' @ RPE '+latestCapacity.rpe+'. This is an estimate, not a tested maximum.');addRef(latestCapacity);}else lines.push('No valid estimated 1RM: need positive load, 1–12 actual reps and actual RPE 6–10; a submaximal single alone does not estimate capacity.');}
-   return {id:g.id,name:g.name,sets:rows.length,rpeSets:known.length,unmarked:g.unmarked,excluded:g.excluded,verdict,matched,comparable,singles,effortPairs,latestCapacity,latestSet,selectionNote:g.note};
+   return {id:g.id,name:g.name,sets:rows.length,rpeSets:known.length,unmarked:g.unmarked,excluded:g.excluded,verdict,matched,comparable,singles,effortPairs,...(targets.targets?{targetEvidence:targets}:{}),latestCapacity,latestSet,selectionNote:g.note};
   }
   if(request.effort&&!selected.length&&!choices.length){
    const total=historyTally(workouts);
    lines.push(total.rpeSets+'/'+total.strengthSets+' completed strength sets have actual RPE; '+(total.strengthSets-total.rpeSets)+' missing.'+(total.rpeSets?' To compare effort rather than a changing mix of reps and exercises, choose one exact lift.':' Actual RPE was not recorded for any counted strength set, so effort change cannot be calculated. Prescribed RPE is not actual RPE.'));
-   evidence.push({total});
+   const targets=targetEvidence([...groups.values()].flatMap(g=>g.rows));if(targets.targets)lines.push(targetText(targets));
+   evidence.push({total,...(targets.targets?{targetEvidence:targets}:{})});
   }else selected.forEach(g=>evidence.push(review(g)));
   lines.push('To improve confidence, record actual completed reps, load, actual RPE (or leave it blank), and set role (top set vs back-off), technique/variation and training phase. Compare the same exercise, reps and effort on different days. Imported reps confirmed from the prescribed scheme are conditional on that confirmation; blank or unresolved entries are not performed work. No program or workout changed.');
   const text=request.needs?[lines[0],...lines.filter(l=>/multiple separate saved movements match|no confirmed working sets for one competition movement/.test(l)),...evidence.map(g=>g.name?g.name+': '+(g.sets?g.rpeSets+'/'+g.sets+' confirmed strength sets have actual RPE; '+(g.sets-g.rpeSets)+' missing. '+(g.verdict==='insufficient'?'No matched rep/effort comparison yet.':'Comparable sets are available, but phase and technique context still matter.'):'No matching completed strength sets in this scope.'):g.total?g.total.rpeSets+'/'+g.total.strengthSets+' completed strength sets have actual RPE.':''),lines.at(-1)].filter(Boolean).join('\n\n'):lines.join('\n\n');
@@ -542,6 +561,7 @@
   // Retain existing named performance and four-week programming advice routes.
   // Exact count questions (including named movements) use the same tally.
   const directCount=/\b(?:how many|total|count)\b/i.test(q)&&/\b(?:sets?|reps?|workouts?|sessions?|holds?|training days)\b/i.test(q);
+  if(volumeWord.test(q)&&liftNames.every(l=>new RegExp('\\b'+l+'\\b','i').test(q))&&/\baccessor\w*\b/i.test(q))return null;
   const explicitWindow=window&&(/\b(?:this|current|last|previous) (?:completed )?(?:training )?week\b|\b\d{1,3} completed (?:training )?weeks?\b/i.test(q)||directCount);
   if(scope){if(!(countRequest||follow||importedPlan||planComparison))return null;if((specific.length||liftWords)&&!directCount&&!importedPlan)return null;}
   else if(!explicitWindow||!(countRequest||planComparison)||(!directCount&&(specific.length||liftWords)))return null;
@@ -651,6 +671,10 @@
   const improvedRows=recent.filter(r=>comparable(r)&&matches(r,(a,b)=>b.rpe===a.rpe&&b.weight>a.weight+0.5)&&
     !matches(r,(a,b)=>b.rpe===a.rpe&&b.weight<a.weight-0.5));
   const harder=compare(higherEffortRows,()=>true),improved=compare(improvedRows,()=>true);
+  const plannedIncrease=higherEffortRows.filter(r=>r.confirmed&&r.prescribedRpe!=null&&r.rpe<=r.prescribedRpe&&
+    matches(r,(a,b)=>a.confirmed&&sameLoad(a,b)&&a.prescribedRpe!=null&&a.rpe<=a.prescribedRpe&&b.rpe-a.rpe>=1&&b.prescribedRpe-a.prescribedRpe>=b.rpe-a.rpe));
+  if(recent.some(r=>r.confirmed&&r.prescribedRpe!=null&&r.rpe!=null&&r.rpe>r.prescribedRpe))return {direction:'review',signal:'above-prescribed-effort',reason:'Some recent actual RPE exceeded the imported prescribed target. Review the exact sets, recovery and current phase before changing volume.'};
+  if(harder>=2&&plannedIncrease.length===higherEffortRows.length&&!improved)return {direction:'review',signal:'planned-effort-rise',reference:{sessionId:plannedIncrease.at(-1).workoutId,date:plannedIncrease.at(-1).date},reason:'Recorded effort rose alongside explicit prescribed RPE targets on comparable sets and did not exceed them. This may be an intentional effort progression, not evidence to cut volume. Review recovery and the current phase before changing work.'};
   const ref=rows=>({sessionId:rows.at(-1).workoutId,date:rows.at(-1).date});
   const comparableDays=compare(recent,r=>comparable(r)&&matches(r,(a,b)=>sameLoad(a,b)&&Math.abs(a.rpe-b.rpe)<=0.5));
   if(harder>=2&&recent.length>=earlier.length&&!improved)return {direction:'reduce',signal:'higher-effort',reference:ref(higherEffortRows),reason:'On multiple recent days, the same load and reps took at least one more RPE point and set count did not fall. Review removing a small amount of work if this was not a planned hard week.'};
@@ -748,14 +772,14 @@
     const reps=numeric(s.reps),weight=numeric(s.weight),rpe=numeric(s.rpe);
     if(reps===null&&weight===null)continue;
     const confirmed=s.done===true||s.completed===true;if(!confirmed)group.unmarked++;
-    group.rows.push({date:w.date,workoutId:String(w.id),confirmed,reps:Number.isInteger(reps)&&reps>0?reps:null,weight:weight!==null&&weight>=0?weight:null,rpe:rpe!==null&&rpe>=1&&rpe<=10?rpe:null});
+    group.rows.push({date:w.date,workoutId:String(w.id),confirmed,reps:Number.isInteger(reps)&&reps>0?reps:null,weight:weight!==null&&weight>=0?weight:null,rpe:validEffort(rpe),prescribedRpe:importedTarget(w,s)});
    }
    groups.set(key,group);
   }
   const entries=[...groups.values()], access=entries.filter(e=>!e.ambiguous&&(!e.role||['supplemental','assistance','isolation-rehab'].includes(e.role.role)));
   const specificLifts=liftNames.filter(l=>new RegExp('\\b'+l+'\\b','i').test(request.focus));
   const accessories=/\baccessor\w*\b/i.test(request.focus),scopeAll=request.volume&&!accessories&&!specificLifts.length&&!named.length;
-  const selected=[];
+  const selected=[],combined=accessories&&specificLifts.length===3;
   if(!named.length&&specificLifts.length&&/\b(?:front|pause[d]?|incline|decline|sumo|conventional|romanian|dumbbell|safety bar|close grip|box)\b/i.test(request.focus))
    return result(title+' Use the exact saved exercise name for that variation. I will not substitute a competition lift.');
   if(named.length)for(const n of named){
@@ -768,16 +792,19 @@
    const mapped=mappings.filter(r=>r.role==='competition'&&r.competitionLift===lift);
    const candidates=entries.filter(e=>!e.ambiguous&&e.role?.role==='competition'&&e.role.competitionLift===lift&&
     (mapped.length?mapped.some(m=>String(m.exerciseId)===e.id):!e.mapped));
-   if(mapped.length>1||candidates.length>1)selected.push({name:lift,rows:[],unmarked:0,clarify:'Multiple distinct exercises matched. Name the exact lift or confirm its competition mapping.'});
-   else selected.push(candidates[0]||{name:lift,rows:[],unmarked:0});
+   if(mapped.length>1||candidates.length>1){
+    selected.push({name:lift,rows:[],unmarked:0,clarify:'Multiple distinct exercises matched. Name the exact lift or confirm its competition mapping.'});
+    if(combined||scopeAll)selected.push(...candidates.filter(e=>!selected.includes(e)));
+   }else selected.push(candidates[0]||{name:lift,rows:[],unmarked:0,...(combined?{clarify:'No uniquely identified competition movement in this window. Recorded variations, if any, are shown separately.'}:{})});
+   if(combined&&!candidates.length)selected.push(...entries.filter(e=>!e.ambiguous&&e.role?.role==='close-variation'&&e.role.competitionLift===lift&&!selected.includes(e)));
   }
   if(accessories||scopeAll){
    selected.push({name:'All accessory work',aggregate:true,rows:access.flatMap(e=>e.rows),unmarked:access.reduce((n,e)=>n+e.unmarked,0)});
-   selected.push(...access.filter(e=>!selected.includes(e)).sort((a,b)=>b.rows.length-a.rows.length||a.name.localeCompare(b.name)).slice(0,10));
+   if(!combined)selected.push(...access.filter(e=>!selected.includes(e)).sort((a,b)=>b.rows.length-a.rows.length||a.name.localeCompare(b.name)).slice(0,10));
   }
-  if(scopeAll){
-   const variations=entries.filter(e=>e.role?.role==='close-variation');
-   if(variations.length)selected.push({name:'Close lift variations (separate)',aggregate:true,rows:variations.flatMap(e=>e.rows),unmarked:variations.reduce((n,e)=>n+e.unmarked,0)});
+  if(scopeAll||combined){
+   const variations=entries.filter(e=>e.role?.role==='close-variation'&&(!combined||!selected.includes(e)));
+   if(variations.length)selected.push({name:combined?'Other close lift variations (separate)':'Close lift variations (separate)',aggregate:true,rows:variations.flatMap(e=>e.rows),unmarked:variations.reduce((n,e)=>n+e.unmarked,0)});
   }
   if(includeAllMovements)selected.push(...entries.filter(e=>!e.ambiguous&&!selected.includes(e)));
   if(!selected.length)return result(title+' Name the exercise you want to review, or ask for squat, bench, deadlift or accessory volume.');
@@ -794,7 +821,7 @@
    const total=stats(historicalRows);
    const unknown=historicalRows.length-total.rpeSets;
    const noReps=historical?e.rows.filter(r=>r.confirmed&&r.reps===null).length:0;
-   const note=(unknown?' '+unknown+' set(s) missing actual RPE.':'')+(e.unmarked?' '+e.unmarked+' saved set(s) did not retain a completion flag.'+(historical?' Excluded from completed totals.':''):'')+(noReps?' '+noReps+' confirmed entry/entries lack actual reps and are excluded from completed totals.':'');
+   const targetContext=targetEvidence(historicalRows.filter(r=>r.confirmed)),note=(targetContext.targets?' '+targetText(targetContext):'')+(unknown?' '+unknown+' set(s) missing actual RPE.':'')+(e.unmarked?' '+e.unmarked+' saved set(s) did not retain a completion flag.'+(historical?' Excluded from completed totals.':''):'')+(noReps?' '+noReps+' confirmed entry/entries lack actual reps and are excluded from completed totals.':'');
    if(historical){
     let matched=null,sameReps=null;
     if(!e.aggregate){
@@ -813,7 +840,7 @@
     const pair=matched||sameReps;
     lines.push(e.name+': '+tally(total)+' completed recorded work.'+note+(pair?' '+pair[0].date+' '+fmt(pair[0].weight)+' → '+pair[1].date+' '+fmt(pair[1].weight)+' for '+pair[0].reps+' reps'+
       (matched?' at the same logged RPE '+pair[0].rpe+'. '+(pair[1].weight>pair[0].weight?'Logged performance improved in this comparison.':'This comparison does not show a heavier load.'):'; effort did not match or was missing, so no like-for-like trend is established.'):' No like-for-like performance pair in this window.'));
-    evidence.push({name:e.name,total,matched,sameReps});
+    evidence.push({name:e.name,total,matched,sameReps,...(targetContext.targets?{targetEvidence:targetContext}:{})});
    }else{
     const earlier=e.rows.filter(r=>r.date<ranges[2]),recent=e.rows.filter(r=>r.date>=ranges[2]);
     const prior=stats(earlier),latest=stats(recent);
@@ -822,12 +849,13 @@
     lines.push(e.name+': '+tally(prior)+' → '+tally(latest)+'.'+note+
       (decision?' '+({reduce:'Consider reducing',hold:'Keep the same',increase:'Consider increasing',insufficient:'Not enough evidence',review:'Review before changing volume'}[decision.direction])+': '+decision.reason:' Decide per exercise, not from the combined tonnage.'));
     const refs=[...new Map(e.rows.map(r=>[r.workoutId,{sessionId:r.workoutId,date:r.date}])).values()].reverse();
-    evidence.push({name:e.name,prior,latest,decision,unmarked:e.unmarked,aggregate:!!e.aggregate,refs:refs.slice(0,3)});
+    evidence.push({name:e.name,prior,latest,decision,unmarked:e.unmarked,aggregate:!!e.aggregate,refs:refs.slice(0,3),...(targetContext.targets?{targetEvidence:targetContext}:{})});
    }
   }
   if(reviewContext?.checkIn){const c=reviewContext.checkIn;lines.push('Saved check-in '+c.date+': sleep '+c.sleep+', soreness '+c.soreness+', fatigue '+c.fatigue+'. These are reported observations, not a measured recovery score.');}
   if(reviewContext?.fatigueReports)lines.push('Recent logs include '+reviewContext.fatigueReports+' reported fatigue deviation(s).');
-  if(access.length>10&&(accessories||scopeAll))lines.push('Accessory total includes all '+access.length+' exercises; the ten with most logged sets are listed. Ask by exercise name for the rest.');
+  if(combined&&access.length)lines.push('Accessory total includes all '+access.length+' exercises; ask for accessory volume or an exact exercise name for individual recommendations.');
+  else if(access.length>10&&(accessories||scopeAll))lines.push('Accessory total includes all '+access.length+' exercises; the ten with most logged sets are listed. Ask by exercise name for the rest.');
   if(entries.some(e=>e.ambiguous))lines.push('Ambiguous exercise names were excluded; resolve them in Exercises.');
   lines.push(historical?'This is a historical comparison, not a current volume recommendation. No workout or program changed.':'Recommendations use logged sets, comparable work and actual effort, not tonnage alone. Check recovery and planned deloads, tapers or peaks before adjusting. No workout or program changed.');
   const actions=[];

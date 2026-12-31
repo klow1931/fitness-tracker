@@ -1,3 +1,7 @@
+# v7.60.0 — Prescribed effort and complete workload review
+
+See [7.60.0](docs/releases-v7.60.md) for behavior and validation.
+
 # v7.59.0 — Actionable offline coaching follow-through
 
 See [7.59.0](docs/releases-v7.59.md) for behavior and validation.
