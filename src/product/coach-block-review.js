@@ -13,6 +13,32 @@
  const number=x=>typeof x==='number'&&Number.isFinite(x)?x:typeof x==='string'&&x.trim()&&Number.isFinite(Number(x))?Number(x):null;
  const confirmed=s=>s&&(s.done===true||s.completed===true)&&s.done!==false&&s.completed!==false&&!s.skipped&&!s.failed&&!s.warmup&&!s.isWarmup&&s.type!=='warmup'&&!['skipped','failed','warmup','incomplete'].includes(s.status)&&Number.isInteger(number(s.reps))&&number(s.reps)>0;
  const strength=e=>e&&e.type!=='cardio'&&e.type!=='practice'&&e.trackBy!=='duration';
+ // Cardio is saved at exercise level (minutes and explicit distance
+ // units); timed holds are confirmed sets measured in seconds. Neither
+ // contributes to strength volume, target-RPE pairs, or a 1RM trend.
+ const active=v=>v&&v.done!==false&&v.completed!==false&&!v.skipped&&!v.failed&&!v.warmup&&!v.isWarmup&&v.type!=='warmup'&&!['skipped','failed','warmup','incomplete'].includes(v.status);
+ const activity=()=>({cardioEntries:0,cardioMinutes:0,cardioMinutesKnown:0,km:0,mi:0,unknownDistanceUnit:0,timedSets:0,timedSeconds:0});
+ function addActivity(out,w){
+  for(const e of w.exercises||[]){
+   if(!active(e))continue;
+   if(e.type==='cardio'){
+    const minutes=number(e.duration),distance=number(e.distance);
+    if(!(minutes>0||distance>0))continue;
+    out.cardioEntries++;if(minutes>0){out.cardioMinutes+=minutes;out.cardioMinutesKnown++;}
+    if(distance>0){if(['km','mi'].includes(e.distanceUnit))out[e.distanceUnit]+=distance;else out.unknownDistanceUnit++;}
+   }else if(e.trackBy==='duration'&&e.type!=='practice'){
+    for(const set of e.sets||[])if(active(set)&&(set.done===true||set.completed===true)&&number(set.duration)>0){out.timedSets++;out.timedSeconds+=number(set.duration);}
+   }
+  }
+  return out;
+ }
+ function finishActivity(a){return Object.fromEntries(Object.entries(a).map(([k,v])=>[k,round(v)]));}
+ function activityText(a){
+  const parts=[];
+  if(a.cardioEntries)parts.push(a.cardioEntries+' logged cardio '+(a.cardioEntries===1?'activity':'activities')+'; '+(a.cardioMinutesKnown?a.cardioMinutes+' min across '+a.cardioMinutesKnown+' with recorded duration':'duration unknown')+(a.km?' · '+a.km+' km':'')+(a.mi?' · '+a.mi+' mi':'')+(a.unknownDistanceUnit?' · '+a.unknownDistanceUnit+' distance entries with unknown units excluded':''));
+  if(a.timedSets)parts.push(a.timedSets+' confirmed timed set'+(a.timedSets===1?'':'s')+' / '+a.timedSeconds+' s');
+  return parts.join('; ');
+ }
  const tally=()=>({linked:0,skipped:0,unconfirmed:0,cancelled:0,scheduled:0,ambiguous:0});
  const round=x=>Math.round(x*1000)/1000;
  function request(question){
@@ -83,7 +109,7 @@
   const selected=selection(state,query.q,cutoff),catalog=new Map(selected.catalog.map(e=>[String(e.id),e])),targetFor=H.targetResolver(state,workouts,asOf);
   const occupied=new Set(),attributed=new Set(),blocks=[],reviewRows=recoveryRows(state,cutoff);
   for(const p of programs){
-   const counts=tally(),movements=new Map(),reasons={},sessions=[],changes={modified:0,changedIdentity:0,partial:0};
+   const counts=tally(),movements=new Map(),reasons={},sessions=[],otherActivity=activity(),changes={modified:0,changedIdentity:0,partial:0};
    const owned=rows.filter(r=>own(p,r)&&r.date>=from&&r.date<=through);
    for(const r of owned){
     // Unique exact ownership; even overlapping plan date ranges do not double-credit a log.
@@ -94,7 +120,7 @@
     const w=links[0],rev=byId.get(r.id)?.revisions.filter(v=>v.recordedAt<=w?.createdAt).at(-1);
     let valid=false;try{valid=links.length===1&&(idCounts.get(String(w.id))??1)===1&&iso(w.createdAt)&&w.createdAt<=cutoff&&w.date===r.date&&r.status==='scheduled'&&rev?.recordedAt===w.sessionIntent?.schedule?.revisionAt&&rev.context.date===w.date&&rev.context.status==='scheduled'&&JSON.stringify(I.prescription(w.sessionIntent.prescription))===JSON.stringify(rev.context.prescription)&&I.planTiming(rev.context.prescription,w.date,w.sessionIntent.timing)==='before-training';}catch{}
     if(!valid||attributed.has(String(w.id))){counts.ambiguous++;continue;}
-    counts.linked++;attributed.add(String(w.id));sessions.push({id:String(w.id),date:w.date,scheduleId:r.id});
+    counts.linked++;attributed.add(String(w.id));sessions.push({id:String(w.id),date:w.date,scheduleId:r.id});addActivity(otherActivity,w);
     const reason=w.sessionIntent.deviationReason||'none';if(reason!=='none')reasons[reason]=(reasons[reason]||0)+1;
     const planIds=new Set((rev.context.prescription.plannedExercises||[]).filter(strength).map(e=>String(e.exerciseId)));
     let changed=false,actualCount=0,plannedCount=(rev.context.prescription.plannedExercises||[]).filter(strength).reduce((n,e)=>n+(e.sets||[]).length,0);
@@ -137,10 +163,13 @@
    }
    const groups=[...movements.values()].map(g=>({...g,volumeKg:round(g.volumeKg),signatures:[...g.signatures.values()].map(x=>({reps:x.reps,rpe:x.rpe,bestKg:x.bestKg,days:x.dates.size}))}));
    const full=p.startDate>=from&&p.endDate<=through&&p.endDate<asOf&&!p.archived;
-   blocks.push({id:p.id,kind:p.kind,name:p.name,startDate:p.startDate,endDate:p.endDate,status:p.archived?'archived':full?'ended':'partial',counts,adherence:counts.linked+counts.skipped?Math.round(1000*counts.linked/(counts.linked+counts.skipped))/10:null,sets:groups.reduce((n,g)=>n+g.sets,0),paired:groups.reduce((n,g)=>n+g.paired,0),above:groups.reduce((n,g)=>n+g.above,0),actual:groups.reduce((n,g)=>n+g.actual,0),targets:groups.reduce((n,g)=>n+g.targets,0),movements:groups,changes,reasons,recovery,sessions});
+   blocks.push({id:p.id,kind:p.kind,name:p.name,startDate:p.startDate,endDate:p.endDate,status:p.archived?'archived':full?'ended':'partial',counts,adherence:counts.linked+counts.skipped?Math.round(1000*counts.linked/(counts.linked+counts.skipped))/10:null,sets:groups.reduce((n,g)=>n+g.sets,0),paired:groups.reduce((n,g)=>n+g.paired,0),above:groups.reduce((n,g)=>n+g.above,0),actual:groups.reduce((n,g)=>n+g.actual,0),targets:groups.reduce((n,g)=>n+g.targets,0),movements:groups,activity:finishActivity(otherActivity),changes,reasons,recovery,sessions});
   }
   const totals=tally();for(const b of blocks)for(const k of Object.keys(totals))totals[k]+=b.counts[k];
   const outside=workouts.filter(w=>w.date>=from&&w.date<=through&&!attributed.has(String(w.id))).length;
+  const unlinked=workouts.filter(w=>w.date>=from&&w.date<=through&&!w.sessionIntent?.schedule?.id&&w.id&&(w.createdAt==null||Number.isFinite(Date.parse(w.createdAt))&&Date.parse(w.createdAt)<=Date.parse(cutoff))&&(idCounts.get(String(w.id))??1)===1);
+  const independent={workouts:unlinked.length,strengthSets:unlinked.reduce((n,w)=>n+(w.exercises||[]).filter(strength).reduce((m,e)=>m+(e.sets||[]).filter(confirmed).length,0),0),activity:finishActivity(unlinked.reduce(addActivity,activity()))};
+  const linkedActivity=activity();for(const b of blocks)for(const k of Object.keys(linkedActivity))linkedActivity[k]+=b.activity[k];
   const otherCalendar=rows.filter(r=>r.date>=from&&r.date<=through&&!occupied.has(r.id)).length;
   const overlaps=programs.flatMap((p,i)=>programs.slice(i+1).filter(q=>p.startDate<=q.endDate&&q.startDate<=p.endDate).map(q=>[p.name,q.name]));
   const ids=selected.ids.length?selected.ids:!selected.explicit?[...new Set(blocks.flatMap(b=>b.movements.filter(g=>g.id).map(g=>g.id)))].slice(0,3):[];
@@ -155,18 +184,23 @@
    }
    comparisons.push({id,name:catalog.get(id)?.name||'Unidentified',match});
   }
-  return {from,through,asOf,blocks,totals,adherence:totals.linked+totals.skipped?Math.round(1000*totals.linked/(totals.linked+totals.skipped))/10:null,outside,otherCalendar,overlaps,comparisons,selected:{ids,explicit:selected.explicit,accessories:selected.accessories,competitionIds:selected.competitionIds,accessoryIds:selected.accessoryIds,variationIds:selected.variationIds,ambiguities:selected.ambiguities}};
+  return {from,through,asOf,blocks,totals,adherence:totals.linked+totals.skipped?Math.round(1000*totals.linked/(totals.linked+totals.skipped))/10:null,outside,independent,activity:finishActivity(linkedActivity),otherCalendar,overlaps,comparisons,selected:{ids,explicit:selected.explicit,accessories:selected.accessories,competitionIds:selected.competitionIds,accessoryIds:selected.accessoryIds,variationIds:selected.variationIds,ambiguities:selected.ambiguities}};
  }
  function answer(state,question,opts={}){
   const q=request(question);if(!q||!S.date(opts.asOf))return null;
   const reply=(text,evidence=[],actions=[])=>({text,source:'Offline Coach · multi-block programming review',readOnly:true,exactLoggedVolume:true,evidence,actions,followUps:['What should I change next block?','Review my last training block','Compare my last three training blocks'],intent:{topic:'multi-block-programming'}});
   try{
    const r=inspect(state,{...opts,query:q});
-   if(!r.blocks.length)return reply('No verified scheduled program blocks were found for '+r.from+'–'+r.through+'. Review saved programs and Calendar before assigning past workouts to a block. No workout or program changed.',[r],[{kind:'calendar',label:'Review Calendar'}]);
+   if(!r.blocks.length){
+    const i=r.independent,more=activityText(i.activity);
+    return reply('No verified scheduled program blocks were found for '+r.from+'–'+r.through+'. '+i.workouts+' independently saved workout record'+(i.workouts===1?'':'s')+', '+i.strengthSets+' confirmed working set'+(i.strengthSets===1?'':'s')+(more?'; '+more:'')+'. These records are not evidence of program adherence. '+(r.outside>i.workouts?(r.outside-i.workouts)+' other saved workout records could not be assigned to verified blocks. ':'')+'Review saved programs and Calendar before assigning past workouts to a block. No workout or program changed.',[r],[{kind:'calendar',label:'Review Calendar'}]);
+   }
    const c=r.totals,unit=opts.unit==='lb'?'lb':'kg',weight=kg=>Math.round(kg*(unit==='lb'?2.2046226218:1)*10)/10+' '+unit;
    const lines=['Training blocks · '+r.from+'–'+r.through+' ('+r.blocks.length+' reviewed plans). '+c.linked+' verified linked workout records, '+c.skipped+' explicitly skipped, '+c.unconfirmed+' unconfirmed, '+c.cancelled+' cancelled, '+c.scheduled+' pending, '+c.ambiguous+' ambiguous. '+(r.adherence!=null?'Resolved-session adherence '+r.adherence+'% (linked ÷ (linked + skipped)). ':'No resolved-session adherence.')+' Linked workouts may be partial; unconfirmed is not missed.'];
+   const linkedActivityText=activityText(r.activity);if(linkedActivityText)lines.push('Separate linked activity: '+linkedActivityText+'.');
    for(const b of r.blocks){
     const x=b.counts;let detail=b.name+' · '+b.startDate+'–'+b.endDate+' ('+b.status+'): '+x.linked+' linked / '+x.skipped+' skipped / '+x.unconfirmed+' unconfirmed'+(x.cancelled?' / '+x.cancelled+' cancelled':'')+(x.ambiguous?' / '+x.ambiguous+' ambiguous':'')+'; '+b.sets+' confirmed working sets, '+b.actual+' actual RPE, '+b.paired+' comparable prescribed/actual pairs ('+b.above+' above target)'+(b.changes.partial?', '+b.changes.partial+' logs with fewer confirmed strength sets than planned':'')+(b.changes.changedIdentity?', '+b.changes.changedIdentity+' logs with a different movement identity':'')+'. Saved program recovery: '+b.recovery.reported+' reported week(s), '+b.recovery.concerns+' flagged'+(!b.recovery.reported?' (unknown, not clearance)':'')+(b.recovery.approvedReviews?'; '+b.recovery.approvedReviews+' approved review(s), '+b.recovery.approvedTargetEdits+' future session target revisions':'')+'.';
+    const activityDetail=activityText(b.activity);if(activityDetail)detail+=' Other recorded activity: '+activityDetail+'.';
     if(r.selected.explicit&&r.selected.ids.length)detail+=' '+b.movements.filter(g=>r.selected.ids.includes(g.id)).map(g=>g.name+' ('+g.convention+'): '+g.sets+' sets/'+g.reps+' reps, '+weight(g.volumeKg)+' summed load×reps across '+g.weighted+' known-load sets; '+g.actual+' actual RPE, '+g.paired+' paired, '+g.above+' above').join('; ')+'.';
     if(r.selected.accessories){const sum=ids=>b.movements.filter(g=>ids.includes(g.id)).reduce((n,g)=>n+g.sets,0);const other=b.movements.filter(g=>g.id&&![...r.selected.competitionIds,...r.selected.accessoryIds,...r.selected.variationIds].includes(g.id));detail+=' Current role mapping: '+sum(r.selected.accessoryIds)+' confirmed accessory sets, '+sum(r.selected.variationIds)+' close-variation sets, '+other.reduce((n,g)=>n+g.sets,0)+' other identified but unclassified sets.';}
     lines.push(detail);
@@ -175,6 +209,7 @@
    if(r.selected.ambiguities.length)lines.push('Confirm exact movement identity for '+r.selected.ambiguities.join(', ')+'.');
    if(r.overlaps.length)lines.push('Overlapping program dates found; outcomes stay with exact owned sessions and are not combined by date alone.');
    lines.push(r.outside+' other saved workout(s) are not attributed to these blocks; '+r.otherCalendar+' other Calendar session(s) are outside the reviewed scope. Prescribed effort is not actual effort; different variations are separate. Even comparable recorded loads do not establish a verified 1RM change. Reported recovery and recorded adjustments are context, not proof a block caused progress.');
+   if(r.independent.workouts){const other=activityText(r.independent.activity);lines.push('Unlinked workout records: '+r.independent.workouts+'; '+r.independent.strengthSets+' confirmed working sets'+(other?'; '+other:'')+'. Separate from program totals.');}
    const recent=r.blocks.at(-1);
    if(recent.status!=='ended')lines.push('Latest block is partial or archived; do not treat its incomplete workload as a finished block.');
    if(recent.counts.unconfirmed||recent.counts.skipped)lines.push('First priority from '+recent.name+': review '+recent.counts.skipped+' skipped and '+recent.counts.unconfirmed+' unresolved session(s) before adding more planned volume.');

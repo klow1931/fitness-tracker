@@ -39,3 +39,37 @@ let ar=M.inspect(archived,{asOf:'2026-12-07',now:'2026-12-07T22:00:00.000Z',quer
 ar=M.inspect(archived,{asOf:'2026-12-28',now:'2026-12-28T22:00:00.000Z',query:M.request('Review my training blocks')});assert.equal(ar.blocks[0].status,'archived');assert.equal(ar.totals.cancelled,9);assert.equal(ar.totals.linked,3);
 assert.equal(JSON.stringify(s),before);
 console.log('v7.67 exact block ownership, link provenance, skipped/unknown outcomes, comparable effort, substitution, cutoff and no mutation passed.');
+// Mixed activity is counted separately from strength and only on attributed
+// saved logs. Cardio is measured at exercise level, timed holds in seconds.
+// The annual question also works for a lifter with no scheduled programs.
+{
+ const mixed=structuredClone(s),old=mixed.workouts.find(w=>w.id==='old-log');
+ old.exercises.push({name:'Bike',type:'cardio',duration:22.5,distance:4,distanceUnit:'mi',sets:[]},
+  {name:'Walk',type:'cardio',duration:0,distance:2,distanceUnit:'km',sets:[]},
+  {name:'Unspecified distance',type:'cardio',duration:0,distance:3,sets:[]},
+  {name:'Skipped cardio',type:'cardio',duration:99,skipped:true,sets:[]},
+  {name:'Plank',type:'strength',trackBy:'duration',sets:[{duration:30,done:true},{duration:60,done:false},{duration:45,done:true,failed:true},{duration:25}]});
+ let result=Coach.answer(mixed,'Review my training over the past year',opts);
+ assert.deepEqual(result.evidence[0].activity,{cardioEntries:3,cardioMinutes:22.5,cardioMinutesKnown:1,km:2,mi:4,unknownDistanceUnit:1,timedSets:1,timedSeconds:30});
+ assert.equal(result.evidence[0].blocks[0].sets,2);
+ assert.match(result.text,/22.5 min across 1 with recorded duration/);assert.match(result.text,/2 km · 4 mi/);assert.match(result.text,/1 confirmed timed set \/ 30 s/);
+ const free={...old,sessionIntent:undefined,id:'free-actual'},unlinked={workouts:[free],scheduledSessions:[],exerciseCatalog:mixed.exerciseCatalog};
+ result=Coach.answer(unlinked,'Review my training over the past year',opts);
+ assert.equal(result.evidence[0].adherence,null);assert.equal(result.evidence[0].independent.workouts,1);assert.equal(result.evidence[0].independent.activity.timedSets,1);
+ assert.match(result.text,/not evidence of program adherence/);assert.match(result.text,/22.5 min/);
+}
+{
+ const modified=structuredClone(s),linked=modified.workouts.find(w=>w.id==='old-log');
+ linked.createdAt='invalid timestamp';
+ linked.exercises.push({name:'Other Bike',type:'cardio',duration:77,distance:3,distanceUnit:'mi',sets:[]});
+ const report=Coach.answer(modified,'Review my training over the past year',opts).evidence[0];
+ assert.equal(report.totals.ambiguous,1,'invalid linked timestamps must remain ambiguous, not complete');
+ assert.equal(report.activity.cardioEntries,0);
+ const free={workouts:[
+  {id:'distance-only',date:'2026-11-01',exercises:[{name:'Walk',type:'cardio',duration:0,distance:3,distanceUnit:'km',sets:[]}]},
+  {id:'later-import',date:'2026-11-01',createdAt:'2027-01-02T12:00:00Z',exercises:[{name:'Bike',type:'cardio',duration:99,sets:[]}]}
+ ],scheduledSessions:[]};
+ const a=Coach.answer(free,'Review my training over the past year',opts);
+ assert.equal(a.evidence[0].independent.workouts,1);
+ assert.match(a.text,/duration unknown · 3 km/);assert.doesNotMatch(a.text,/99 min/);
+}

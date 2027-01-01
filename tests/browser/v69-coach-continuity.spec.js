@@ -489,3 +489,24 @@ test('v7.68 celebrates a recorded milestone and keeps an unfinished draft first'
  await page.evaluate(()=>{showTab('coach');showSubTab('coach','co-chat');LoadnoteCoachCompanionUI.refresh();});
  await expect(page.locator('#coach-workout-continuity')).toBeVisible();await expect(page.locator('#coach-context-questions')).toContainText('Why this set?');
 });
+
+test('v7.69 annual Coach reports unlinked cardio and timed holds separately from strength offline',async({page,context})=>{
+ await page.clock.setFixedTime(new Date('2026-12-28T22:00:00Z'));await boot(page);
+ await page.evaluate(async()=>{
+  data.scheduledSessions=[];data.reviewedPrograms=[];data.customPrograms=[];
+  data.workouts=[
+   {id:'annual-mixed-a',date:'2026-09-04',createdAt:'2026-09-04T18:00:00.000Z',exercises:[{name:'Bike',type:'cardio',duration:25,distance:4,distanceUnit:'mi',sets:[]},{name:'Plank',type:'strength',trackBy:'duration',sets:[{duration:30,weight:0,done:true},{duration:45,weight:0,done:false}]}]},
+   {id:'annual-mixed-b',date:'2026-11-12',createdAt:'2026-11-12T18:00:00.000Z',exercises:[{name:'Bike',type:'cardio',duration:20,distance:5,distanceUnit:'km',sets:[]},{name:'Goblet Squat',type:'strength',sets:[{weight:20,reps:10,done:true,rpe:7}]}]}
+  ];
+  await persistNow(data);
+ });
+ const before=await page.evaluate(()=>JSON.stringify(data));await context.setOffline(true);
+ await ask(page,'Review my training over the past year');
+ const last=page.locator('#chat-messages .assistant').last();
+ await expect(last).toContainText('2 independently saved workout records, 1 confirmed working set');
+ await expect(last).toContainText('2 logged cardio activities; 45 min across 2 with recorded duration');
+ await expect(last).toContainText('5 km · 4 mi');
+ await expect(last).toContainText('1 confirmed timed set / 30 s');
+ await expect(last).toContainText('not evidence of program adherence');
+ expect(await page.evaluate(()=>JSON.stringify(data))).toBe(before);
+});
