@@ -170,6 +170,15 @@
      capacity:capacityRemaining?capacity:null,remainingDays:report.remainingDays,queue:queue.slice(0,12),missed,
      notice:'Observed working-set entries only; unmarked completion and missing effort remain unknown. Exact movement overlap is not prescription completion or a recovery score.'};
  }
+ // Both strength/timed sets and the logger's exercise-level cardio
+ // observations are actual saved activity. Planned, failed and warmup-only
+ // rows are never enough to establish a return or milestone.
+ const positive=v=>(typeof v==='number'||typeof v==='string'&&v.trim())&&Number.isFinite(Number(v))&&Number(v)>0;
+ const performed=v=>v&&v.done!==false&&v.completed!==false&&!v.skipped&&!v.failed&&!v.warmup&&!v.isWarmup&&!['skipped','failed','warmup','incomplete'].includes(v.status)&&v.type!=='warmup';
+ function hasRecordedActivity(workout){
+   return (workout?.exercises||[]).some(e=>e&&((e.type==='cardio'&&performed(e)&&[e.duration,e.distance].some(positive))||
+     (e.sets||[]).some(s=>performed(s)&&[s.reps,s.duration,s.distance].some(positive))));
+ }
  // A missing log is not proof of detraining. Derive a dated observation, then
  // keep reported absence, saved outcomes and the current prescription separate.
  function returnReview(state,{asOf,now=new Date().toISOString(),reportedDays=null}={}){
@@ -181,8 +190,8 @@
    const Today=typeof module==='object'&&module.exports?require('./today-training'):globalThis.LoadnoteTodayTraining;
    const dup=new Set(),seen=new Set();
    for(const w of state.workouts||[]){const id=String(w.id);if(seen.has(id))dup.add(id);seen.add(id);}
-   const logs=Readiness.workoutsAt(state,asOf,cutoff,false).workouts.filter(w=>w.id&&!dup.has(String(w.id)));
-   const actual=logs.filter(w=>(w.exercises||[]).some(e=>(e.sets||[]).some(s=>s&&s.done!==false&&s.completed!==false&&!s.skipped&&!s.failed&&!s.warmup&&!s.isWarmup&&!['skipped','failed','warmup','incomplete'].includes(s.status)&&s.type!=='warmup'&&(Number(s.reps)>0||Number(s.duration)>0||Number(s.distance)>0))));
+   const logs=Readiness.workoutsAt(state,asOf,cutoff,false).workouts.filter(w=>w.id&&!dup.has(String(w.id))&&(w.createdAt==null||Number.isFinite(Date.parse(w.createdAt))&&Date.parse(w.createdAt)<=Date.parse(cutoff)));
+   const actual=logs.filter(hasRecordedActivity);
    const last=actual.at(-1)?.date||null,gapDays=last?Math.round((Date.parse(asOf)-Date.parse(last))/86400000):null;
    const from=last?move(last,1):reportedDays?move(asOf,-reportedDays):null;
    const rows=Schedule.rows(Schedule.validate(state.scheduledSessions||[]),logs,{asOf,knownAt:cutoff});
@@ -209,5 +218,5 @@
    return {asOf,last,gapDays,reportedDays,band,counts,from,relevant,conflict,program,ambiguous,protectedPhase,restricted,checkIn:recovery.checkIn,concern:recovery.concern,
      next:next?{id:next.id,date:next.date,name:next.name,state:'scheduled',performance:Today.sessionContext({...state,workouts:logs},next,asOf)}:null};
  }
- return {inspect,evidence,scheduleMeta,conversation,referenceDate,priorityEvidence,returnReview};
+ return {inspect,evidence,scheduleMeta,conversation,referenceDate,priorityEvidence,returnReview,hasRecordedActivity};
 });

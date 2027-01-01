@@ -15,6 +15,7 @@
  const OpenDialogue=typeof module==='object'&&module.exports?require('./coach-open-dialogue'):globalThis.LoadnoteCoachOpenDialogue;
  const Flow=typeof module==='object'&&module.exports?require('./coach-conversation-flow'):globalThis.LoadnoteCoachFlow;
  const BlockReview=typeof module==='object'&&module.exports?require('./coach-block-review'):globalThis.LoadnoteCoachBlockReview;
+ const PersonalNext=typeof module==='object'&&module.exports?require('./coach-personal-next'):globalThis.LoadnoteCoachPersonalNext;
  const Nutrition=typeof module==='object'&&module.exports?require('./coach-nutrition'):globalThis.LoadnoteCoachNutrition;
  const TrainingConversation=typeof module==='object'&&module.exports?require('./coach-training-conversation'):globalThis.LoadnoteCoachTrainingConversation;
  const KnowledgeLinks=typeof module==='object'&&module.exports?require('./coach-knowledge-links'):globalThis.LoadnoteCoachKnowledgeLinks;
@@ -229,6 +230,7 @@
   // A supported conversational act can be handled without training evidence.
   // Safety and exact training questions retain their authoritative routes.
   if(!Support.health(raw)&&Support.kind(raw)!=='urgent-support'){
+   const personal=PersonalNext?.answer(state,question,options);if(personal)return personal;
    const nutrition=Nutrition?.answer(state,question,options);if(nutrition)return Communication.present(nutrition,options.preferences);
    const blocks=BlockReview?.answer(state,question,options);if(blocks)return Communication.present(blocks,options.preferences);
    const returnReview=TrainingConversation?.returnAnswer(state,question,options);

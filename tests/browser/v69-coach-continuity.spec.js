@@ -444,3 +444,48 @@ test('offline multi-block review keeps old unresolved sessions separate and open
  await expect(page.locator('#coach-followthrough-dialog')).toContainText('Current strength block');
  expect(await snapshot()).toBe(before);
 });
+
+test('v7.68 Home and Coach share one dated return focus offline, without changing records',async({page,context})=>{
+ await page.clock.setFixedTime(new Date('2026-12-10T18:00:00Z'));await page.setViewportSize({width:320,height:700});await boot(page);
+ await page.evaluate(async()=>{
+  const stamp=d=>d+'T12:00:00.000Z';
+  data.workouts=['2026-11-24','2026-11-25','2026-11-28','2026-12-01'].map((date,i)=>({id:'personal-'+i,date,createdAt:stamp(date),exercises:[{name:'Competition Squat',type:'strength',sets:[{weight:100,reps:5,rpe:7,done:true}]}]}));
+  const prescription=LoadnoteIntent.createPrescription([{name:'Competition Squat',type:'strength',sets:[{weight:100,reps:5,targetRpe:7}]}],{type:'manual'},stamp('2026-12-01'));
+  data.scheduledSessions=[];for(const [id,date] of [['prior','2026-12-03'],['unknown','2026-12-06'],['current','2026-12-10']])data.scheduledSessions=LoadnoteSchedule.create(data.scheduledSessions,{name:'Squat '+id,date,prescription,role:'volume'},{id,now:stamp('2026-12-01')});
+  data.scheduledSessions=LoadnoteSchedule.change(data.scheduledSessions,'prior',{status:'skipped',reason:'Skipped by athlete'},stamp('2026-12-04'));
+  await persistNow(data);document.documentElement.style.fontSize='20px';showTab('dashboard');renderTodayTraining();
+ });
+ const snap=()=>page.evaluate(()=>JSON.stringify({workouts:data.workouts,schedule:data.scheduledSessions,programs:data.reviewedPrograms,food:data.nutrition}));
+ const before=await snap();await context.setOffline(true);
+ const focus=page.locator('#today-training .today-personal-focus');await expect(focus).toHaveCount(1);await expect(focus).toHaveAttribute('data-personal-focus','returning');await expect(focus).toContainText('9 days ago');
+ await expect(page.locator('#today-training [data-today-train]')).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+ const question=focus.getByRole('button',{name:'Review my return to training'});await question.click();
+ await expect(page.locator('#panel-coach')).toBeVisible();await expect(page.locator('#chat-messages .assistant').last()).toContainText('1 explicitly skipped; 1 unconfirmed');
+ await expect(page.locator('#coach-context-questions')).toContainText('Review my return to training');
+ expect(await snap()).toBe(before);
+ // Quick and full Coach preserve identical question choices without polling replacement.
+ expect(await page.locator('#coach-context-questions button').allTextContents()).toEqual(await page.evaluate(()=>LoadnoteCoachCompanionUI.suggestedQuestions()));
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+ await page.evaluate(()=>showTab('dashboard'));await page.locator('#coach-companion-launcher').click();
+ await expect(page.locator('#cc-quick')).toContainText('Review my return to training');
+ await page.locator('#cc-quick').getByRole('button',{name:'Review my return to training',exact:true}).click();
+ await expect(page.locator('#cc-form button')).toBeEnabled();
+ await expect(page.locator('#cc-messages .assistant').last()).toContainText('1 explicitly skipped; 1 unconfirmed');
+ expect(await snap()).toBe(before);
+});
+
+test('v7.68 celebrates a recorded milestone and keeps an unfinished draft first',async({page,context})=>{
+ await page.clock.setFixedTime(new Date('2026-12-10T18:00:00Z'));await boot(page);
+ await page.evaluate(async()=>{
+  data.scheduledSessions=[];data.workouts=['2026-12-04','2026-12-05','2026-12-05','2026-12-08','2026-12-10'].map((date,i)=>({id:'mile-'+i,date,createdAt:date+'T12:00:00.000Z',exercises:[{name:'Competition Bench',type:'strength',sets:[{weight:100,reps:5,done:true}]}]}));
+  await persistNow(data);showTab('dashboard');renderTodayTraining();
+ });
+ const focus=page.locator('#today-training .today-personal-focus');
+ await expect(focus).toHaveAttribute('data-personal-focus','logged');await expect(focus).toContainText('5 saved workouts with recorded work');await expect(focus).toContainText('4 training days recorded');
+ await context.setOffline(true);await focus.getByRole('button').click();await expect(page.locator('#chat-messages .assistant').last()).toContainText('does not prove all planned sets were performed or strength increased');
+ await page.evaluate(()=>{fillWorkoutForm([{name:'Competition Bench',type:'strength',sets:[{weight:100,reps:5,rpe:''}]}],'',false);saveLoggerDraft();showTab('dashboard');renderTodayTraining();});
+ await expect(page.locator('#today-training [data-today-action="resume"]')).toBeVisible();await expect(focus).toHaveCount(0);
+ await page.evaluate(()=>{showTab('coach');showSubTab('coach','co-chat');LoadnoteCoachCompanionUI.refresh();});
+ await expect(page.locator('#coach-workout-continuity')).toBeVisible();await expect(page.locator('#coach-context-questions')).toContainText('Why this set?');
+});

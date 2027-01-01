@@ -244,6 +244,10 @@
  }
  function quickButtons(context){
   const items=context.sportWorkout?['Why this drill?','What is the stop protocol?','Weekly coaching review']:context.liveWorkout?.active?['What’s next?','Why this set?','Review my last checked set',...(context.liveWorkout.checkedStrengthSets>0?['Compare my checked set to last time']:[]),'Any RPE missing?','How did I do last time?']:(window.LoadnoteBeginnerTrainingUI?.questions?.()||['Build a program','Create a workout for today','How did this week go?','App help']);
+  if(!context.sportWorkout&&!context.liveWorkout?.active&&!window.LoadnoteBeginnerTrainingUI?.questions?.()){
+   const focus=window.LoadnoteTodayTrainingUI?.personalFocus?.();
+   if(focus&&focus.kind!=='start')items.splice(1,1,focus.question);
+  }
   if(context.restTimer?.active)items.unshift('How much rest is left?');
   return items;
  }
@@ -298,7 +302,7 @@
    quick.innerHTML=questions.map(text=>`<button type="button" data-cc-q="${esc(text)}">${esc(text)}</button>`).join('');
    quick.querySelectorAll('[data-cc-q]').forEach(button=>button.addEventListener('click',()=>void serialAsk(button.dataset.ccQ)));
   }
-  window.LoadnoteCoachWorkspaceUI?.refresh();
+  window.LoadnoteCoachWorkspaceUI?.refresh(questions);
  }
  function queueRefresh(){if(queued)return;queued=true;requestAnimationFrame(()=>{queued=false;refresh();});}
  function execute(command){
@@ -434,7 +438,7 @@
   }
   const live=companionContext(),command=['health','urgent-support'].includes(safety)?null:Core()?.classifyCommand(text);
   if(command){const reply=execute(command);append(reply,'assistant','Local companion action');refresh();return rememberLocalAction(reply);}
-  let local=null;try{local=window.LoadnoteCoachConversation?.answer(data,text,{asOf:today(),unit:currentUnit(),history,live,intelligence:live.intelligence,preferences:window.LoadnoteCoachConversationPreferencesUI?.current(),memory:window.LoadnoteCoachMemoryUI?.current()});}catch{}
+  let local=null;try{local=window.LoadnoteCoachConversation?.answer(data,text,{asOf:today(),unit:currentUnit(),history,live,intelligence:live.intelligence,hasDraft:window.LoadnoteTodayTrainingUI?.hasDraft?.(),preferences:window.LoadnoteCoachConversationPreferencesUI?.current(),memory:window.LoadnoteCoachMemoryUI?.current()});}catch{}
   const ai=window.LoadnoteLocalCoachAI,localMode=ai?.snapshot().conversationConsent===true;
   let toolReply=false;
   if(!local&&localMode&&ai?.snapshot().status==='ready'&&!safety){
@@ -444,7 +448,7 @@
   let modelUnavailable=false;
   // An optional on-device model must never prevent a deterministic reply.
   // Keep local conversation consent selected during a model failure.
-  if(localMode&&!toolReply&&!local?.exactLoggedVolume&&!local?.planning&&!local?.applicationReview&&local?.source!=='Shared coaching · approved memories'&&!local?.liveDraftReview&&!local?.liveSavedHistoryBridge&&ai.eligible?.(text,local,history)!==false){
+  if(localMode&&!toolReply&&!local?.exactLoggedVolume&&!local?.personalNextStep&&!local?.planning&&!local?.applicationReview&&local?.source!=='Shared coaching · approved memories'&&!local?.liveDraftReview&&!local?.liveSavedHistoryBridge&&ai.eligible?.(text,local,history)!==false){
    try{
     const resolved=window.LoadnoteCoachingLibrary?.query(text,history)||text,cards=window.LoadnoteCoachingLibrary?.retrieve(resolved)||[];
     const context=window.LoadnoteLocalCoachContext?.build(data,{asOf:today(),live,unit:currentUnit()});
