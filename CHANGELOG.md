@@ -1,3 +1,7 @@
+# v7.67.0 — Long-term training block review
+
+See [7.67.0](docs/releases-v7.67.md) for behavior and validation.
+
 # v7.66.0 — Nutrition-aware offline Coach
 
 See [7.66.0](docs/releases-v7.66.md) for behavior and validation.
