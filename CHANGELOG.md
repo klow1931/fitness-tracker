@@ -1,3 +1,7 @@
+# v7.68.0 — Personal daily training focus
+
+See [7.68.0](docs/releases-v7.68.md) for behavior and validation.
+
 # v7.67.0 — Long-term training block review
 
 See [7.67.0](docs/releases-v7.67.md) for behavior and validation.

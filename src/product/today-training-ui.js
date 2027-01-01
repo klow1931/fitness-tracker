@@ -2,7 +2,7 @@
 (function(){
  'use strict';
  const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
- let trainLaunchRequested=false;
+ let trainLaunchRequested=false,focusCache=null;
 
  function loggerDraft(){try{return typeof readLoggerDraft==='function'?readLoggerDraft():null;}catch{return null;}}
  function meaningfulDraftRows(draft){return (draft?.rows||[]).filter(row=>row?.name||(row?.sets||[]).some(set=>set?.reps||set?.duration||set?.weight||set?.rpe));}
@@ -65,6 +65,8 @@
     .train-launch-head h2{margin:.15rem 0 .25rem}
     .next-session-card{display:grid;gap:.3rem;margin:.65rem 0;padding:.7rem .8rem;border:1px solid var(--line,#dce3f0);border-radius:.8rem;color:var(--ink,#182344);background:var(--surface,#fff);background:color-mix(in srgb,var(--surface) 94%,var(--brand) 6%);min-width:0;overflow-wrap:anywhere}
     .next-session-card p{margin:0;line-height:1.45}
+    .today-personal-focus{margin-top:.7rem;padding-top:.65rem;border-top:1px solid var(--border);min-width:0;overflow-wrap:anywhere}
+    .today-personal-focus>button{white-space:normal;max-width:100%;text-align:left}
     .next-session-card-label{font-size:1rem}
     .train-launch-preview{display:grid;gap:.55rem;margin:1rem 0}
     .train-launch-exercise{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:.75rem .85rem;border:1px solid var(--border);border-radius:.8rem;background:var(--surface-soft,#f8fafc)}
@@ -110,6 +112,35 @@
   const belongs=!!(active&&lifecycle?.program&&['phase:','meet:','hypertrophy:','sport:'].some(prefix=>active.id.startsWith(prefix+lifecycle.program.id+':')));
   const lifecycleGate=belongs&&['resolve-overdue','review-week','review-phase','review-programs'].includes(lifecycle.nextAction?.kind);
   return {draft,report,active,lifecycle,belongs,lifecycleGate};
+ }
+ function hasDraft(){
+  try{return !!(loggerDraft()||typeof loggerHasContent==='function'&&loggerHasContent()||typeof workoutEdit!=='undefined'&&workoutEdit||[...document.querySelectorAll('#exercise-rows input')].some(input=>input.validity?.badInput));}catch{return false;}
+ }
+ // Polling quick Coach can refresh every second while the rest timer runs.
+ // Reuse a short-lived readout only for unchanged list references/counts.
+ // Home and an actual question always recompute from current state.
+ function personalFocus({report=null,fresh=false}={}){
+  try{
+   const day=today(),draft=!!(report?.openDraft||hasDraft()),now=Date.now();
+   const sources=['workouts','workoutRevisions','scheduledSessions','coachingReviews','programReviews','customProgramWeeklyReviews','reviewedPrograms','customPrograms','programCancellations','programmingProfiles','trainingBlocks'].map(key=>[data[key],data[key]?.length]);
+   if(!fresh&&focusCache?.state===data&&focusCache.day===day&&focusCache.draft===draft&&now>=focusCache.at&&now-focusCache.at<5000&&
+    sources.every(([ref,length],i)=>ref===focusCache.sources[i][0]&&length===focusCache.sources[i][1]))return focusCache.result;
+   const result=window.LoadnoteCoachPersonalNext?.inspect(data,{asOf:day,hasDraft:draft})||null;
+   focusCache={state:data,day,draft,at:now,sources,result};return result;
+  }catch{return null;}
+ }
+ function renderPersonalFocus(host,report,lifecycleGate){
+  if(report.openDraft||lifecycleGate||window.LoadnoteBeginnerTrainingUI?.questions?.()||host.querySelector('#beginner-first-week'))return;
+  const focus=personalFocus({report,fresh:true});
+  if(!focus||focus.kind==='start'||focus.kind==='draft')return;
+  const section=document.createElement('div');section.className='today-personal-focus';section.dataset.personalFocus=focus.kind;
+  section.innerHTML='<p class="more-hint"><b>'+esc(focus.title)+'</b> · '+esc(focus.detail)+'</p><button type="button" class="btn-secondary" data-personal-question>'+esc(focus.question)+'</button>';
+  section.querySelector('button').onclick=()=>{
+   // Re-read before opening Coach. A newer unfinished draft is never replaced.
+   const current=personalFocus({fresh:true});if(!current)return;
+   showTab('coach');showSubTab('coach','co-chat');void window.LoadnoteCoachCompanionUI?.ask(current.question);
+  };
+  host.append(section);
  }
  function runTrainingAction(action,{sessionId=null,revisionAt=null,sourceId=null}={}){
   if(window.loggerSaving)return false;
@@ -216,10 +247,11 @@
   host.querySelector('[data-today-history]')?.addEventListener('click',()=>{showTab('workouts');showSubTab('workouts','wo-history');});
   host.querySelector('[data-today-calendar]')?.addEventListener('click',()=>showTab('calendar'));
   window.LoadnoteBeginnerFirstWeekUI?.render?.(host,data,{asOf:today(),report,continuity});
+  renderPersonalFocus(host,report,lifecycleGate);
  }
 
  document.addEventListener('click',event=>{if(event.target.closest?.('#tab-workouts,.mobile-nav-btn[data-tab="workouts"]'))requestTrainLauncher();},true);
- window.LoadnoteTodayTrainingUI={action:runTrainingAction};
+ window.LoadnoteTodayTrainingUI={action:runTrainingAction,personalFocus,hasDraft};
  window.renderTodayTraining=render;
  window.renderTrainLauncher=renderTrainLauncher;
  window.openFastStartLogger=openFastStartLogger;

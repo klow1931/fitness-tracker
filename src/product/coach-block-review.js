@@ -188,5 +188,5 @@
    return reply(lines.join('\n\n'),[r],actions);
   }catch{return reply('I could not validate the dated program, Calendar or review history. Review the saved records before comparing blocks. No workout or program changed.',[],[{kind:'calendar',label:'Review Calendar'}]);}
  }
- return {request,inspect,answer};
+ return {request,inspect,answer,recoveryRows};
 });

@@ -22,10 +22,10 @@
   if(['authenticated','anonymous','unavailable'].includes(session.status))signedIn=session.status==='authenticated';
   paint(policy().connection({...environment(),signedIn,loginAvailable:session.loginAvailable===true,availability}));
  }
- function refresh(){
+ function refresh(availableQuestions=null){
   const companion=window.LoadnoteCoachCompanionUI,host=document.getElementById('coach-context-questions');
   if(!companion||!policy()||!host)return;
-  const questions=companion.suggestedQuestions(),key=JSON.stringify(questions);
+  const questions=Array.isArray(availableQuestions)?availableQuestions:companion.suggestedQuestions(),key=JSON.stringify(questions);
   // Polling must not detach a pressed/focused shortcut between pointer events.
   if(host.dataset.questions!==key){
    host.dataset.questions=key;host.replaceChildren();
