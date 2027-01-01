@@ -421,3 +421,26 @@ test('offline nutrition Coach uses complete nutrient-specific days, bounded foll
  await expect(page.locator('#panel-nutrition')).toBeVisible();await expect(page.locator('[data-panel=nutrition][data-sub=nu-history]')).toBeVisible();
  expect(await snapshot()).toBe(before);
 });
+
+test('offline multi-block review keeps old unresolved sessions separate and opens the exact reviewed plan',async({page,context},info)=>{
+ const fixture=require('../fixtures/coach-training-context'),s=fixture.transition();
+ await page.clock.setFixedTime(new Date('2026-10-18T18:00:00.000Z'));await page.goto('/');await expect(page.locator('#coach-companion-launcher')).toBeVisible();
+ await page.evaluate(async state=>{Object.assign(data,state);await persistNow(data);},s);
+ await page.reload();await expect(page.locator('#coach-companion-launcher')).toBeVisible();
+ const snapshot=()=>page.evaluate(()=>JSON.stringify({workouts:data.workouts,scheduled:data.scheduledSessions,reviewed:data.reviewedPrograms,custom:data.customPrograms}));
+ const before=await snapshot();await context.setOffline(true);
+ await page.evaluate(()=>{showTab('coach');showSubTab('coach','co-chat')});
+ await ask(page,'Review my training across my last 12 weeks');
+ const reply=page.locator('#chat-messages .assistant').last();
+ await expect(reply).toContainText('2 reviewed plans');
+ await expect(reply).toContainText('4 verified linked workout records');
+ await expect(reply).toContainText('Old personal program');
+ await expect(reply).toContainText('Current strength block');
+ await expect(reply).toContainText('unconfirmed is not missed');
+ await expect(reply).toContainText('No workout or program changed');
+ const action=reply.getByRole('button',{name:'Review Current strength block',exact:true});
+ if(info.project.use.hasTouch)await action.tap();else await action.click();
+ await expect(page.locator('#coach-followthrough-dialog')).toBeVisible();
+ await expect(page.locator('#coach-followthrough-dialog')).toContainText('Current strength block');
+ expect(await snapshot()).toBe(before);
+});

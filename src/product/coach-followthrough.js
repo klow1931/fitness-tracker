@@ -5,15 +5,17 @@
  const wants=q=>!/\b(?:calories|protein|nutrition|diet|bodyweight|weight loss)\b/i.test(q)&&/\b(?:is (?:my|this) (?:program|plan) working|am i on track|program follow.?through|review (?:my )?program results|what needs (?:to )?chang(?:e|ing) next week|what should (?:we|i) review next|compare (?:my )?plan (?:with|to) results)\b/i.test(q);
 
  const move=(day,n)=>{const d=new Date(day+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
- function programs(state,cutoff){
+ function programs(state,cutoff,{includeArchived=false}={}){
   const Builder=typeof module==='object'&&module.exports?require('./program-builder'):globalThis.LoadnoteBuilder;
   const Cancellation=typeof module==='object'&&module.exports?require('./program-cancellation'):globalThis.LoadnoteProgramCancellation;
-  if((state.programCancellations||[]).some(c=>c.revisions?.some(r=>r.recordedAt>cutoff)))throw Error('Later cancellation history exists.');
-  const other=Lifecycle.programs(state).filter(p=>p.record.scheduledAt<=cutoff&&(!p.record.createdAt||p.record.createdAt<=cutoff));
+  if(!includeArchived&&(state.programCancellations||[]).some(c=>c.revisions?.some(r=>r.recordedAt>cutoff)))throw Error('Later cancellation history exists.');
+  const visibleCancellations=includeArchived?{...state,programCancellations:Cancellation.validate(state.programCancellations||[]).map(c=>({...c,revisions:c.revisions.filter(r=>r.recordedAt<=cutoff)})).filter(c=>c.revisions.length)}:state;
+  const other=Lifecycle.programs(state,{includeCancelled:includeArchived}).filter(p=>p.record.scheduledAt<=cutoff&&(!p.record.createdAt||p.record.createdAt<=cutoff));
   const visible=Schedule.list(Schedule.validate(state.scheduledSessions||[]),cutoff);
-  const built=Builder.validate(state.reviewedPrograms||[]).filter(p=>p.scheduledAt&&p.scheduledAt<=cutoff&&!Cancellation.isCancelled(state,p.id,'reviewed-program')&&visible.some(r=>r.id.startsWith('builder:'+p.id+':')&&r.prescription?.source?.referenceId===p.id)).map(p=>({
+  const built=Builder.validate(state.reviewedPrograms||[]).filter(p=>p.scheduledAt&&p.scheduledAt<=cutoff&&(includeArchived||!Cancellation.isCancelled(state,p.id,'reviewed-program'))&&visible.some(r=>r.id.startsWith('builder:'+p.id+':')&&r.prescription?.source?.referenceId===p.id)).map(p=>({
    id:p.id,kind:'reviewed-program',name:p.config.name,startDate:p.config.startDate,endDate:move(p.config.startDate,27),totalWeeks:4,prefix:'builder:'+p.id+':',record:p}));
-  return [...other,...built];
+  const archived=includeArchived?((typeof module==='object'&&module.exports?require('./custom-program'):globalThis.LoadnoteCustomProgram).validate(state.customPrograms||[])).filter(p=>p.scheduledAt&&p.scheduledAt<=cutoff&&p.replacedBy&&!other.some(x=>x.kind==='custom-program'&&x.id===p.id)).map(p=>({id:p.id,kind:'custom-program',name:p.config.name,startDate:p.config.startDate,endDate:move(p.config.startDate,p.config.weeks*7-1),totalWeeks:p.config.weeks,prefix:'custom:'+p.id+':',record:p})):[];
+  return [...other,...built,...archived].map(p=>includeArchived?{...p,archived:Cancellation.isCancelled(visibleCancellations,p.id,p.kind)||!!(p.record.replacedBy&&p.record.replacedAt<=cutoff)}:p);
  }
  function datedContext(state,{asOf,now=new Date().toISOString(),weekStart=globalThis.LoadnoteWeekStart?.get?.()??0,lastWeek=false,programId=null,programKind=null}={}){
   if(!Schedule.date(asOf)||!Number.isFinite(Date.parse(now)))throw Error('Choose a valid training review date');
