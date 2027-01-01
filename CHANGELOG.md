@@ -1,3 +1,7 @@
+# v7.66.0 — Nutrition-aware offline Coach
+
+See [7.66.0](docs/releases-v7.66.md) for behavior and validation.
+
 # v7.65.0 — Return to training with context
 
 See [7.65.0](docs/releases-v7.65.md) for behavior and validation.
