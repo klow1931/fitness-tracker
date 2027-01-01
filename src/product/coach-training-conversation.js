@@ -196,7 +196,7 @@
  }
  // Explicit reported multi-day gaps, or a Today question with a relevant saved
  // gap. A question about a single missed session stays in the existing route.
- function returnAnswer(state,question,{asOf,now=new Date().toISOString(),unit='kg',history=[]}={}){
+ function returnAnswer(state,question,{asOf,now=new Date().toISOString(),dayEnd,unit='kg',history=[]}={}){
   const q=clean(question).toLowerCase();
   if(!/^\d{4}-\d{2}-\d{2}$/.test(asOf||'')||noRoute(q))return null;
   const number='(a|one|two|three|four|five|six|seven|eight|nine|ten|\\d{1,3}|a few|several)';
@@ -212,7 +212,7 @@
   if(!explicit&&!generic)return null;
   let days=null;
   if(parsed){const n=parsed[1]==='a'?1:words[parsed[1]]??Number(parsed[1]);if(Number.isFinite(n)&&n>0)days=n*(parsed[2].startsWith('week')?7:parsed[2].startsWith('month')?30:1);}
-  let r;try{r=Continuity.returnReview(state,{asOf,now,reportedDays:days});}catch{return explicit?{text:'I could not validate the saved training and Calendar dates. Review your last training and current plan before restarting. No workout or program changed.',readOnly:true,source:'Offline Coach · return to training',evidence:[],actions:[],intent:{topic:'return-to-training'}}:null;}
+  let r;try{r=Continuity.returnReview(state,{asOf,now,dayEnd,reportedDays:days});}catch{return explicit?{text:'I could not validate the saved training and Calendar dates. Review your last training and current plan before restarting. No workout or program changed.',readOnly:true,source:'Offline Coach · return to training',evidence:[],actions:[],intent:{topic:'return-to-training'}}:null;}
   if(generic&&!r.relevant)return null;
   const medical=/\b(?:ill|illness|sick|fever|flu|covid|infection|surgery|hospital|unwell)\b/.test(q+' '+(anchor||''));
   const planned=/\b(?:planned rest|planned break|planned time off|deload|vacation)\b/.test(q+' '+(anchor||''));

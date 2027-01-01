@@ -17,11 +17,11 @@
   const archived=includeArchived?((typeof module==='object'&&module.exports?require('./custom-program'):globalThis.LoadnoteCustomProgram).validate(state.customPrograms||[])).filter(p=>p.scheduledAt&&p.scheduledAt<=cutoff&&p.replacedBy&&!other.some(x=>x.kind==='custom-program'&&x.id===p.id)).map(p=>({id:p.id,kind:'custom-program',name:p.config.name,startDate:p.config.startDate,endDate:move(p.config.startDate,p.config.weeks*7-1),totalWeeks:p.config.weeks,prefix:'custom:'+p.id+':',record:p})):[];
   return [...other,...built,...archived].map(p=>includeArchived?{...p,archived:Cancellation.isCancelled(visibleCancellations,p.id,p.kind)||!!(p.record.replacedBy&&p.record.replacedAt<=cutoff)}:p);
  }
- function datedContext(state,{asOf,now=new Date().toISOString(),weekStart=globalThis.LoadnoteWeekStart?.get?.()??0,lastWeek=false,programId=null,programKind=null}={}){
+ function datedContext(state,{asOf,now=new Date().toISOString(),dayEnd,weekStart=globalThis.LoadnoteWeekStart?.get?.()??0,lastWeek=false,programId=null,programKind=null}={}){
   if(!Schedule.date(asOf)||!Number.isFinite(Date.parse(now)))throw Error('Choose a valid training review date');
-  const cutoff=now<asOf+'T23:59:59.999Z'?now:asOf+'T23:59:59.999Z';
+  const end=Schedule.dayBoundary(asOf,dayEnd),cutoff=now<end?now:end;
   const all=programs(state,cutoff),records=Schedule.validate(state.scheduledSessions||[]),workouts=Readiness.workoutsAt(state,asOf,cutoff,false).workouts;
-  const rows=Schedule.rows(records,workouts,{asOf,knownAt:cutoff});
+  const rows=Schedule.rows(records,workouts,{asOf,knownAt:cutoff,dayEnd:end});
   const I=typeof module==='object'&&module.exports?require('./session-intent'):globalThis.LoadnoteIntent;
   const offset=(new Date(asOf+'T12:00:00Z').getUTCDay()+6)%7,week=move(asOf,-((offset-(Number.isInteger(weekStart)&&weekStart>=0&&weekStart<7?weekStart:0)+7)%7));
   const from=lastWeek?move(week,-7):week,through=lastWeek?move(week,-1):asOf,scheduledThrough=lastWeek?through:move(week,6);
