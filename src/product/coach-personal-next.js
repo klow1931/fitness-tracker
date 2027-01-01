@@ -11,13 +11,13 @@
  });
  const move=(day,n)=>new Date(Date.parse(day+'T12:00:00Z')+n*86400000).toISOString().slice(0,10);
 
- function inspect(state,{asOf,now=new Date().toISOString(),hasDraft=false}={}){
+ function inspect(state,{asOf,now=new Date().toISOString(),dayEnd,hasDraft=false}={}){
   if(!Schedule.date(asOf)||!Number.isFinite(Date.parse(now)))throw Error('Choose a valid training date');
   const result=(kind,title,detail,extra={})=>({kind,title,detail,question:PROMPTS[kind],...extra});
   // Drafts always win; no saved-history claim is made about entered sets.
   if(hasDraft)return result('draft','Your workout is waiting','Resume the unfinished workout before planning another session.');
   now=new Date(now).toISOString();
-  const cutoff=now<asOf+'T23:59:59.999Z'?now:asOf+'T23:59:59.999Z';
+  const end=Schedule.dayBoundary(asOf,dayEnd),cutoff=now<end?now:end;
   const ids=new Map();
   for(const w of state.workouts||[])if(w?.id)ids.set(String(w.id),(ids.get(String(w.id))||0)+1);
   const logs=Readiness.workoutsAt(state,asOf,cutoff,false).workouts.filter(w=>w?.id&&(ids.get(String(w.id))||0)<=1&&(w.createdAt==null||Number.isFinite(Date.parse(w.createdAt))&&Date.parse(w.createdAt)<=Date.parse(cutoff))&&Continuity.hasRecordedActivity(w));
@@ -30,7 +30,7 @@
    resumedLog:gap>=7&&last===asOf?gap:null};
   const count=recent.length+' training day'+(recent.length===1?'':'s')+' recorded in the last 7 days.';
   let r;
-  try{r=Continuity.returnReview(state,{asOf,now:cutoff});}
+  try{r=Continuity.returnReview(state,{asOf,now:cutoff,dayEnd:end});}
   catch{return result('review','Review your training history','I could not verify the saved schedule. Check Calendar before choosing your next session.',{stats});}
   const next=r.next,where=next?next.name+' · '+next.date:null;
   // Only an exact active program's dated, validated report can add to the

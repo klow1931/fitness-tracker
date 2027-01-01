@@ -10,3 +10,7 @@ Version 7.69.0 · unsigned native build 40272.
 ## Recorded validation
 
 The original Astra replay and the three new independent synthetic profiles cover 1,460 simulated days, 48 scheduled programs, 496 workout records, 1,712 confirmed strength sets, 49 timed sets, 92 cardio observations (2,711 recorded minutes), and 1,140 nutrition records. The three new profiles independently check 4,380 nutrient-specific daily window calculations and 12 verified quarterly backups. In clean mobile Chromium profiles, all four year-end JSON backups were verified and imported, reopened with the network disabled, reviewed by offline Coach and preserved a new unfinished workout through another offline reload. These checks establish recorded data and app behavior only, not clinical readiness, strength adaptation or physical-device acceptance.
+
+### Final local-day regression
+
+Annual and current-program reviews, daily focus and return review now use the same explicit local-day boundary and absolute knowledge timestamp as Calendar. Evening activity saved after UTC midnight but before local midnight is included on its displayed training date. Later saves remain unknown until their timestamps, and historical callers without a local boundary retain UTC behavior. Verified linked and independent cardio, daily focus, current-week completion, historical cutoff and the New York local-year rollover offline.

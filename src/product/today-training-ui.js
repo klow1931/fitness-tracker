@@ -20,10 +20,14 @@
   const extra=active.exerciseCount-active.exercises.length;
   return '<details class="today-session-preview"><summary>Planned exercises · '+active.exerciseCount+'</summary><ul role="list">'+rows+'</ul>'+(extra>0?'<p class="more-hint">'+extra+' more in the full workout.</p>':'')+'</details>';
  }
+ function localReviewDate(){
+  const clock=new Date(),dayEnd=new Date(clock.getFullYear(),clock.getMonth(),clock.getDate()+1);dayEnd.setMilliseconds(-1);
+  return {asOf:localDateKey(clock),now:clock.toISOString(),dayEnd:dayEnd.toISOString()};
+ }
  function performanceLine(active,{upcoming=false}={}){
   const evidence=active?.performanceContext;
   let returning=null;
-  try{const r=window.LoadnoteTrainingContinuity?.returnReview(data,{asOf:today()});if(r?.relevant&&active&&(r.ambiguous||r.next?.id===active.id))returning=r;}catch{}
+  try{const r=window.LoadnoteTrainingContinuity?.returnReview(data,localReviewDate());if(r?.relevant&&active&&(r.ambiguous||r.next?.id===active.id))returning=r;}catch{}
   const returnLine=returning?'Last saved activity '+returning.gapDays+' days ago; '+returning.counts.skipped+' explicitly skipped, '+returning.counts.unconfirmed+' unconfirmed. Review the return session and recovery before following old targets. Missing logs are not proof of absence.':'';
   if(!evidence)return returning?'<p class="more-hint" data-return-review>'+esc(returnLine)+'</p>':'';
   const weight=kg=>{
@@ -121,11 +125,11 @@
  // Home and an actual question always recompute from current state.
  function personalFocus({report=null,fresh=false}={}){
   try{
-   const day=today(),draft=!!(report?.openDraft||hasDraft()),now=Date.now();
+   const dated=localReviewDate(),day=dated.asOf,draft=!!(report?.openDraft||hasDraft()),now=Date.now();
    const sources=['workouts','workoutRevisions','scheduledSessions','coachingReviews','programReviews','customProgramWeeklyReviews','reviewedPrograms','customPrograms','programCancellations','programmingProfiles','trainingBlocks'].map(key=>[data[key],data[key]?.length]);
    if(!fresh&&focusCache?.state===data&&focusCache.day===day&&focusCache.draft===draft&&now>=focusCache.at&&now-focusCache.at<5000&&
     sources.every(([ref,length],i)=>ref===focusCache.sources[i][0]&&length===focusCache.sources[i][1]))return focusCache.result;
-   const result=window.LoadnoteCoachPersonalNext?.inspect(data,{asOf:day,hasDraft:draft})||null;
+   const result=window.LoadnoteCoachPersonalNext?.inspect(data,{...dated,hasDraft:draft})||null;
    focusCache={state:data,day,draft,at:now,sources,result};return result;
   }catch{return null;}
  }

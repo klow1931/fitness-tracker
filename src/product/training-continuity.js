@@ -91,9 +91,9 @@
  const working=e=>!!e&&(e.type==='strength'||!e.type)&&e.trackBy!=='duration';
  const recorded=s=>s&&!s.skipped&&!s.warmup&&s.type!=='warmup'&&s.done!==false&&s.completed!==false&&Number.isInteger(Number(s.reps))&&Number(s.reps)>0;
  const confirmed=s=>s.done===true||s.completed===true;
- function priorityEvidence(state,report,{sessionId=null,phaseProtected=false,ambiguous=false,capacity=null,capacityRemaining=false}={}){
+ function priorityEvidence(state,report,{sessionId=null,phaseProtected=false,ambiguous=false,capacity=null,capacityRemaining=false,knownAt=null,dayEnd}={}){
    const {asOf,from,to,destination}=report;
-   const rows=Schedule.rows(state?.scheduledSessions||[],state?.workouts||[],{asOf});
+   const rows=Schedule.rows(state?.scheduledSessions||[],state?.workouts||[],{asOf,knownAt,dayEnd});
    // Include actual current corrected logs, independent or linked, never
    // future records, and avoid interpreting historical gaps as missed work.
    const ids=new Map();for(const w of state.workouts||[]){
@@ -126,7 +126,7 @@
    const recent=logs.filter(w=>w.date>=move(asOf,-6));
    const recentDemand=recent.flatMap(w=>w.movements.map(e=>({...e,date:w.date,workoutId:w.id})));
    const reports=(state.coachingReviews||[]).filter(r=>r?.kind==='weekly'&&Schedule.date(r.asOf)&&r.asOf>=move(asOf,-6)&&r.asOf<=asOf&&
-    typeof r.createdAt==='string'&&Number.isFinite(Date.parse(r.createdAt))&&r.createdAt.slice(0,10)<=asOf&&r.checkIn&&
+    typeof r.createdAt==='string'&&Number.isFinite(Date.parse(r.createdAt))&&(knownAt?Date.parse(r.createdAt)<=Date.parse(knownAt):r.createdAt.slice(0,10)<=asOf)&&r.checkIn&&
     ['unknown','adequate','poor'].includes(r.checkIn.sleep)&&['unknown','usual','elevated'].includes(r.checkIn.soreness)&&['unknown','usual','elevated'].includes(r.checkIn.fatigue))
     .sort((a,b)=>a.asOf.localeCompare(b.asOf)||a.createdAt.localeCompare(b.createdAt));
    const check=reports.at(-1),checkIn=check?{date:check.asOf,sleep:check.checkIn.sleep,soreness:check.checkIn.soreness,fatigue:check.checkIn.fatigue}:null;
@@ -181,9 +181,9 @@
  }
  // A missing log is not proof of detraining. Derive a dated observation, then
  // keep reported absence, saved outcomes and the current prescription separate.
- function returnReview(state,{asOf,now=new Date().toISOString(),reportedDays=null}={}){
+ function returnReview(state,{asOf,now=new Date().toISOString(),dayEnd,reportedDays=null}={}){
    if(!Schedule.date(asOf)||!Number.isFinite(Date.parse(now)))throw Error('Choose a valid return date');
-   const cutoff=now<asOf+'T23:59:59.999Z'?now:asOf+'T23:59:59.999Z';
+   const end=Schedule.dayBoundary(asOf,dayEnd),cutoff=now<end?now:end;
    const Readiness=typeof module==='object'&&module.exports?require('./decision-readiness'):globalThis.LoadnoteReadiness;
    const Follow=typeof module==='object'&&module.exports?require('./coach-followthrough'):globalThis.LoadnoteCoachFollowthrough;
    const Lifecycle=typeof module==='object'&&module.exports?require('./program-lifecycle'):globalThis.LoadnoteProgramLifecycle;
@@ -194,17 +194,17 @@
    const actual=logs.filter(hasRecordedActivity);
    const last=actual.at(-1)?.date||null,gapDays=last?Math.round((Date.parse(asOf)-Date.parse(last))/86400000):null;
    const from=last?move(last,1):reportedDays?move(asOf,-reportedDays):null;
-   const rows=Schedule.rows(Schedule.validate(state.scheduledSessions||[]),logs,{asOf,knownAt:cutoff});
+   const rows=Schedule.rows(Schedule.validate(state.scheduledSessions||[]),logs,{asOf,knownAt:cutoff,dayEnd:end});
    const counts={skipped:0,unconfirmed:0,cancelled:0,completed:0};
    for(const r of rows)if(from&&r.date>=from&&r.date<asOf&&Object.hasOwn(counts,r.state))counts[r.state]++;
-   const context=Follow.datedContext(state,{asOf,now:cutoff});
+   const context=Follow.datedContext(state,{asOf,now:cutoff,dayEnd:end});
    const program=context.active?.length===1?context.active[0]:null;
    const nextRows=rows.filter(r=>r.state==='scheduled'&&r.date>=asOf).sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
    const nextDay=nextRows[0]?.date,first=nextRows.filter(r=>r.date===nextDay),next=first.length===1?first[0]:null;
    const selected=Lifecycle.select(state,asOf),phase=selected.selection==='active'?Lifecycle.progress(selected.program,asOf):null;
    const protectedPhase=!!(selected.selection==='active'&&(selected.program.kind==='meet-cycle'||['deload','peaking','taper'].includes(phase?.phase)))||['testing','deload'].includes(next?.role)||/\b(?:deload|taper|peaking|meet day|test day)\b/i.test(next?.name||'');
    const ambiguous=context.status==='ambiguous'||selected.status==='ambiguous'||first.length>1||!!(program&&next&&context.next&&next.id!==context.next.id);
-   const week=conversation(state,{asOf}),recovery=priorityEvidence({...state,workouts:logs,coachingReviews:(state.coachingReviews||[]).filter(v=>v.createdAt<=cutoff)},week);
+   const week=conversation(state,{asOf}),recovery=priorityEvidence({...state,workouts:logs,coachingReviews:(state.coachingReviews||[]).filter(v=>v.createdAt<=cutoff)},week,{knownAt:cutoff,dayEnd:end});
    let restricted=false;
    if(state.programmingProfiles?.length){
      const Profile=typeof module==='object'&&module.exports?require('./programming-profile'):globalThis.LoadnoteProgrammingProfile;

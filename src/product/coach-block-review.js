@@ -89,9 +89,12 @@
   const custom=CustomReview.validate(state.customProgramWeeklyReviews||[]).filter(r=>r.createdAt<=cutoff).map(r=>({kind:'custom-program',id:r.programId,week:r.week,date:r.through,from:r.from,createdAt:r.createdAt,values:r.checkIn,choices:null,changes:[]}));
   return [...builder,...custom];
  }
- function inspect(state,{asOf,now=new Date().toISOString(),query=request('Review my training blocks')}={}){
+ function inspect(state,{asOf,now=new Date().toISOString(),dayEnd,query=request('Review my training blocks')}={}){
   if(!S.date(asOf)||!iso(now)||!query)throw Error('Choose a valid multi-block review date');
-  const cutoff=now<asOf+'T23:59:59.999Z'?now:asOf+'T23:59:59.999Z';
+  // The displayed date is local, but saved timestamps are absolute. Use
+  // the same explicit end-of-local-day boundary as Calendar; historical
+  // callers without a boundary retain UTC semantics. Never see past now.
+  const end=S.dayBoundary(asOf,dayEnd),cutoff=now<end?now:end;
   const all=Follow.programs(state,cutoff,{includeArchived:true}).filter(p=>p.startDate<=asOf).sort((a,b)=>a.startDate.localeCompare(b.startDate)||a.id.localeCompare(b.id));
   let from,through=asOf,programs=all;
   if(query.mode==='this-year')from=asOf.slice(0,4)+'-01-01';
@@ -104,7 +107,7 @@
   const records=S.validate(state.scheduledSessions||[]),byId=new Map(records.map(r=>[r.id,r])),workouts=R.workoutsAt(state,asOf,cutoff,false).workouts;
   const idCounts=new Map();for(const w of state.workouts||[])if(S.date(w.date)&&w.date<=asOf&&(!w.createdAt||w.createdAt<=cutoff))idCounts.set(String(w.id),(idCounts.get(String(w.id))||0)+1);
   const linked=new Map();for(const w of workouts){const id=w.sessionIntent?.schedule?.id;if(id){if(!linked.has(id))linked.set(id,[]);linked.get(id).push(w);}}
-  const rows=S.rows(records,workouts,{asOf,knownAt:cutoff}),own=(p,r)=>r.id.startsWith(p.prefix)&&r.prescription?.source?.referenceId===p.id;
+  const rows=S.rows(records,workouts,{asOf,knownAt:cutoff,dayEnd:end}),own=(p,r)=>r.id.startsWith(p.prefix)&&r.prescription?.source?.referenceId===p.id;
   programs=programs.filter(p=>p.startDate<=through&&(p.endDate>=from||rows.some(r=>own(p,r)&&r.date>=from&&r.date<=through)));
   const selected=selection(state,query.q,cutoff),catalog=new Map(selected.catalog.map(e=>[String(e.id),e])),targetFor=H.targetResolver(state,workouts,asOf);
   const occupied=new Set(),attributed=new Set(),blocks=[],reviewRows=recoveryRows(state,cutoff);

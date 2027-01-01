@@ -438,7 +438,9 @@
   }
   const live=companionContext(),command=['health','urgent-support'].includes(safety)?null:Core()?.classifyCommand(text);
   if(command){const reply=execute(command);append(reply,'assistant','Local companion action');refresh();return rememberLocalAction(reply);}
-  let local=null;try{local=window.LoadnoteCoachConversation?.answer(data,text,{asOf:today(),unit:currentUnit(),history,live,intelligence:live.intelligence,hasDraft:window.LoadnoteTodayTrainingUI?.hasDraft?.(),preferences:window.LoadnoteCoachConversationPreferencesUI?.current(),memory:window.LoadnoteCoachMemoryUI?.current()});}catch{}
+  let local=null;try{
+   const clock=new Date(),dayEnd=new Date(clock.getFullYear(),clock.getMonth(),clock.getDate()+1);dayEnd.setMilliseconds(-1);
+   local=window.LoadnoteCoachConversation?.answer(data,text,{asOf:localDateKey(clock),now:clock.toISOString(),dayEnd:dayEnd.toISOString(),unit:currentUnit(),history,live,intelligence:live.intelligence,hasDraft:window.LoadnoteTodayTrainingUI?.hasDraft?.(),preferences:window.LoadnoteCoachConversationPreferencesUI?.current(),memory:window.LoadnoteCoachMemoryUI?.current()});}catch{}
   const ai=window.LoadnoteLocalCoachAI,localMode=ai?.snapshot().conversationConsent===true;
   let toolReply=false;
   if(!local&&localMode&&ai?.snapshot().status==='ready'&&!safety){

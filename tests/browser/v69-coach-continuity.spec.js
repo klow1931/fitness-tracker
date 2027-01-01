@@ -510,3 +510,33 @@ test('v7.69 annual Coach reports unlinked cardio and timed holds separately from
  await expect(last).toContainText('not evidence of program adherence');
  expect(await page.evaluate(()=>JSON.stringify(data))).toBe(before);
 });
+
+test.describe('v7.69 local evening boundary',()=>{
+ test.use({timezoneId:'America/New_York'});
+ test('annual Coach and Calendar count linked and independent evening rides before local midnight',async({page,context})=>{
+  await page.clock.setFixedTime(new Date('2027-01-01T01:45:00Z'));await boot(page);
+  await page.evaluate(async()=>{
+   const d='2026-12-31',raw={name:'Synthetic evening program',startDate:'2026-12-28',weeks:1,unit:'kg',rows:[{week:1,day:'Thursday',exercise:'Bike',type:'cardio',minutes:30}]};
+   data.workouts=[];data.scheduledSessions=[];data.customPrograms=[];data.reviewedPrograms=[];
+   let s=LoadnoteCustomProgram.save(data,LoadnoteCustomProgram.build(data,raw),{confirmed:true,id:'evening-program',now:'2026-12-28T12:00:00.000Z'});
+   s=LoadnoteCustomProgram.schedule(s,'evening-program',{now:'2026-12-28T13:00:00.000Z'});Object.assign(data,s);
+   const row=LoadnoteSchedule.list(data.scheduledSessions)[0],ride=(id,createdAt,duration,date=d)=>({id,date,createdAt,exercises:[{name:'Bike',type:'cardio',duration,sets:[]}]});
+   data.workouts=[ride('early','2026-12-31T22:30:00.000Z',10),ride('late','2027-01-01T01:30:00.000Z',25),{...ride('linked','2027-01-01T01:35:00.000Z',30),sessionIntent:{role:row.role,prescription:row.prescription,schedule:{id:row.id,revisionAt:row.revisionAt}}},ride('later','2027-01-01T02:30:00.000Z',99),ride('next-date','2027-01-01T05:00:00.000Z',60,'2027-01-01')];
+   await persistNow(data);
+  });
+  const before=await page.evaluate(()=>JSON.stringify(data));await context.setOffline(true);
+  await page.evaluate(()=>{showTab('calendar');renderSchedule();});
+  await expect(page.locator('#calendar-plan .schedule-row').filter({hasText:'Synthetic evening program'})).toContainText('completed');
+  await page.evaluate(()=>{showTab('dashboard');renderTodayTraining()});
+  expect(await page.evaluate(()=>LoadnoteTodayTrainingUI.personalFocus({fresh:true}).stats.savedWorkouts)).toBe(3);
+  await expect(page.locator('#today-training .today-personal-focus')).toHaveAttribute('data-personal-focus','logged');
+
+  await page.evaluate(()=>{showTab('coach');showSubTab('coach','co-chat')});await ask(page,'Review my training over the past year');
+  let last=page.locator('#chat-messages .assistant').last();
+  await expect(last).toContainText('1 verified linked workout records');await expect(last).toContainText('Separate linked activity: 1 logged cardio activity; 30 min');
+  await expect(last).toContainText('Unlinked workout records: 2; 0 confirmed working sets; 2 logged cardio activities; 35 min');await expect(last).not.toContainText('99 min');
+  await page.clock.setFixedTime(new Date('2027-01-01T05:10:00Z'));await ask(page,'Review my training last year');last=page.locator('#chat-messages .assistant').last();
+  await expect(last).toContainText('1 verified linked workout records');await expect(last).toContainText('Unlinked workout records: 3; 0 confirmed working sets; 3 logged cardio activities; 134 min');
+  expect(await page.evaluate(()=>JSON.stringify(data))).toBe(before);
+ });
+});
