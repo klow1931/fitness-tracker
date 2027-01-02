@@ -1,3 +1,7 @@
+# v7.70.0 — Recognize reported training experiences
+
+See [7.70.0](docs/releases-v7.70.md) for behavior and validation.
+
 # v7.69.0 — Annual multi-lifter validation
 
 See [7.69.0](docs/releases-v7.69.md) for behavior and validation.

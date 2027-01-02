@@ -1,0 +1,30 @@
+[
+  {"id":"reported-effort","turns":[
+    {"question":"My bench felt heavier than expected today.","source":"Offline Coach · reported training experience","terms":["Bench Press","actual RPE"],"milestone":70},
+    {"question":"RPE 9 instead of 7.","source":"Offline Coach · reported training experience","terms":["Bench Press","2 RPE points above","not a verified prescription"],"milestone":70},
+    {"question":"What if that happens again next week?","terms":["Bench Press","hypothetical","effort"],"milestone":71},
+    {"question":"Should I reduce the weight or the sets?","terms":["Bench Press","load","sets","recovery"],"milestone":71},
+    {"question":"Why?","terms":["Bench Press","effort","recovery"],"milestone":71}
+  ]},
+  {"id":"saved-to-hypothetical","turns":[
+    {"question":"What was my last bench press session?","source":"Recorded exercise history","terms":["62.5 kg","RPE 9"],"milestone":69},
+    {"question":"Should I add five pounds next time?","source":"Offline Coach · saved training conversation","terms":["Bench Press","5 lb increase","not supported"],"milestone":69},
+    {"question":"What if my last set was RPE 9 instead?","source":"Offline Coach · saved training conversation","terms":["Bench Press","Hypothetical only","not saved performance"],"milestone":69},
+    {"question":"What if that happens again next week?","terms":["Bench Press","hypothetical","effort"],"milestone":71},
+    {"question":"Should I reduce the weight or sets?","terms":["Bench Press","load","sets","recovery"],"milestone":71}
+  ]},
+  {"id":"movement-correction","turns":[
+    {"question":"How is my bench progress?","source":"Current corrected lift evidence","terms":["Bench Press","2 matching training days"],"milestone":69},
+    {"question":"And squat?","source":"Current corrected lift evidence","terms":["Squat","not mapped"],"milestone":69},
+    {"question":"Actually, I meant deadlift","source":"Current corrected lift evidence","terms":["Deadlift","not mapped"],"milestone":69},
+    {"question":"What does that mean?","terms":["Deadlift","mapping"],"milestone":71},
+    {"question":"How should I adjust next week?","terms":["Deadlift","evidence","review"],"milestone":71}
+  ]},
+  {"id":"nutrition-to-training","turns":[
+    {"question":"How much protein did I eat last week?","source":"Offline Coach · saved nutrition evidence","terms":["150 g","1 complete day","6 blank"],"milestone":69},
+    {"question":"How about the week before?","terms":["140 g","2026-12-14","2026-12-20"],"milestone":72},
+    {"question":"What about calories?","terms":["2100 kcal","2026-12-14","2026-12-20"],"milestone":72},
+    {"question":"Could that be affecting my bench?","terms":["Bench Press","nutrition","caused"],"milestone":72},
+    {"question":"What should I do next?","terms":["nutrition","Bench Press","review"],"milestone":72}
+  ]}
+]
