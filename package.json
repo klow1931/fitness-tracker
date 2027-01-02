@@ -1,6 +1,6 @@
 {
   "name": "loadnote",
-  "version": "7.69.0",
+  "version": "7.70.0",
   "private": true,
   "description": "Loadnote — adaptive strength-training log",
   "scripts": {
@@ -30,7 +30,8 @@
     "build:android:aab": "node scripts/build-android-aab.js",
     "build:android:aab:signed": "node scripts/build-android-aab.js --signed",
     "eval:coach": "node scripts/evaluate-coach.js",
-    "eval:understanding": "node scripts/evaluate-coach-understanding.js"
+    "eval:understanding": "node scripts/evaluate-coach-understanding.js",
+    "eval:conversations": "node scripts/evaluate-coach-conversations.js"
   },
   "dependencies": {
     "@capacitor/android": "^7.4.3",

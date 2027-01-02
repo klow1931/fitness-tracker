@@ -244,6 +244,78 @@
   actions.push({kind:'check-in',label:'Review recovery check-in'});
   return {text:lines.join(' '),source:'Offline Coach · return to training',readOnly:true,evidence:[r],actions,intent:{topic:'return-to-training'},followUps:['Which workouts should I prioritize?','Should I repeat this week?']};
  }
+ // A lifter's report is a transient conversational observation, not a log
+ // entry or a prescribed target. Only explicit, bounded first-person reports
+ // and their immediate numeric clarification qualify; the rest of Coach keeps
+ // its existing routes. Never recover facts from an assistant reply.
+ const reportPattern=/^(?:my |i felt my )(.{1,100}?) (?:felt|seemed) (heavier|harder|tougher|more difficult|easier|lighter)(?: than (expected|planned|usual|normal))?(?: (today|yesterday))?[.!]?$/i;
+ const numericReport=/^(?:my |the )?(?:actual )?rpe (?:was |is )?(\d+(?:\.\d+)?)(?: (?:instead of|vs\.?|versus|rather than) (?:a planned |a target |an? )?(?:rpe )?(\d+(?:\.\d+)?))?[.!]?$/i;
+ const directNumericReport=/^my (.{1,100}?) (?:was|felt like|ended up at) (?:an? )?rpe (\d+(?:\.\d+)?)(?: (?:instead of|vs\.?|versus|rather than) (?:a planned |a target |an? )?(?:rpe )?(\d+(?:\.\d+)?))?(?: (today|yesterday))?[.!]?$/i;
+ const validRpe=value=>typeof value==='string'&&Number.isFinite(Number(value))&&Number(value)>=1&&Number(value)<=10;
+ const reportGuard=q=>!q||noRoute(q)||/\b(?:if|hypothetical|not|never|didn't|don't|wasn't|isn't|and|but|or|versus the|quoted|example|what|why|should|can|could|would)\b/i.test(q)||/[?"“”]/.test(q);
+ function parseReport(raw){
+  const q=clean(raw);if(reportGuard(q))return null;
+  let m=q.match(reportPattern);
+  if(m)return {name:m[1],relative:m[2].toLowerCase(),reference:m[3]?.toLowerCase()||null,day:m[4]?.toLowerCase()||null};
+  m=q.match(directNumericReport);
+  if(m&&validRpe(m[2])&&(!m[3]||validRpe(m[3])))return {name:m[1],actual:Number(m[2]),comparison:m[3]?Number(m[3]):null,day:m[4]?.toLowerCase()||null};
+  m=q.match(/^i (?:missed|failed) (?:a|one) rep on (?:my )?(.{1,100}?)(?: (today|yesterday))?[.!]?$/i);
+  if(m)return {name:m[1],missedRep:true,day:m[2]?.toLowerCase()||null};
+  m=q.match(/^i (?:only )?(?:got|completed|managed) (\d{1,3}) reps?(?: instead of (\d{1,3})(?: reps?)?)? on (?:my )?(.{1,100}?)(?: (today|yesterday))?[.!]?$/i);
+  if(m&&Number(m[1])<=100&&Number(m[1])>0&&(!m[2]||Number(m[2])<=100&&Number(m[2])>0))return {name:m[3],reps:Number(m[1]),referenceReps:m[2]?Number(m[2]):null,day:m[4]?.toLowerCase()||null};
+  return null;
+ }
+ function reportAnswer(state,question,{asOf,now,dayEnd,unit='kg',history=[]}={}){
+  const q=clean(question);if(!/^\d{4}-\d{2}-\d{2}$/.test(asOf||'')||reportGuard(q))return null;
+  let report=parseReport(question),anchorDate=asOf;
+  if(!report){
+   const m=q.match(numericReport);if(!m||!validRpe(m[1])||m[2]&&!validRpe(m[2]))return null;
+   // The previous user turn must itself be a report, not a generic effort
+   // question, a hypothesis, a topic switch or another person's assertion.
+   const anchor=(Array.isArray(history)?history:[]).slice(-8).filter(r=>r?.role==='user').at(-1);
+   const prior=anchor&&parseReport(anchor.content);if(!prior)return null;
+   report={...prior,actual:Number(m[1]),comparison:m[2]?Number(m[2]):null};
+   // UI timestamps belong to the user turn, not the assistant. Without an
+   // original local date, a relative report cannot safely be assigned a day.
+   anchorDate=/^\d{4}-\d{2}-\d{2}$/.test(anchor.localDate||'')&&anchor.localDate<=asOf?anchor.localDate:null;
+  }
+  let selected;
+  try{selected=select(state,report.name,asOf);}catch{return null;}
+  // Do not match non-training reports about work, objects or a different
+  // activity. Unrecognized named strength variations instead get a question.
+  if(selected.clarify&&!/\b(?:bench|squat|deadlift|press|row|curl|pulldown|pull.up|push.up|lunge|extension|raise|fly)\b/i.test(report.name))return null;
+  const source='Offline Coach · reported training experience';
+  const response=(text,details,actions=[],movement=null,followUps=[])=>({text:text+' No workout or program changed.',source,readOnly:true,evidence:[details],actions,intent:{topic:'training-report',movement,kind:report.actual!=null?'reported-effort':report.reps!=null||report.missedRep?'reported-reps':'reported-difficulty'},followUps});
+  if(selected.clarify)return response(selected.clarify+' I will keep your report separate from saved training.',{report:{...report},savedReference:[]});
+  let date=null;
+  if(anchorDate&&report.day==='today')date=anchorDate;
+  if(anchorDate&&report.day==='yesterday'){const d=new Date(anchorDate+'T12:00:00Z');if(Number.isFinite(d.getTime())){d.setUTCDate(d.getUTCDate()-1);date=d.toISOString().slice(0,10);}}
+  let saved=[];
+  // Date and known timestamp constrain reference evidence; a chat report
+  // does not choose among multiple sets. Missing completion stays unknown.
+  // No date means ask rather than borrow a recent saved performance.
+  if(date)try{
+   const cutoff=Date.parse(now||dayEnd||asOf+'T23:59:59.999Z');
+   const rows=Readiness.workoutsAt(state,date,Number.isFinite(cutoff)?new Date(cutoff).toISOString():null,false).workouts.filter(w=>w.date===date);
+   const review=History.inspect({...state,workouts:rows,workoutRevisions:[]},selected,{asOf:date,unit:unit==='lb'?'lb':'kg',withSetEvidence:true});
+   saved=review.sessions.map(r=>({...r,sets:r.sets.filter(s=>s.explicitlyCompleted)})).filter(r=>r.sets.length);
+  }catch{}
+  const label=selected.name,day=date?' on '+date:'',lines=[];
+  if(report.actual!=null){
+   lines.push('You reported '+label+' at RPE '+report.actual+day+(report.comparison!=null?' compared with RPE '+report.comparison:'')+'.');
+   if(report.comparison!=null){const delta=report.actual-report.comparison;lines.push(delta===0?'That matches the effort you described as your reference.':'That is '+Math.abs(delta)+' RPE point'+(Math.abs(delta)===1?'':'s')+' '+(delta>0?'above':'below')+' your reported reference.');}
+   lines.push('That comparison is your report, not a verified prescription or a newly saved set.');
+  }else if(report.missedRep)lines.push('You reported missing a rep on '+label+day+'. I have not recorded that as a failed or incomplete set.');
+  else if(report.reps!=null)lines.push('You reported completing '+report.reps+' reps on '+label+day+(report.referenceReps!=null?' rather than '+report.referenceReps:'')+'. That is a report, not a saved result.');
+  else lines.push('You reported that '+label+' felt '+report.relative+(report.reference?' than '+report.reference:'')+day+'. Let’s check what changed before deciding what to do next.');
+  if(saved.length){const shown=saved.flatMap(r=>r.sets).slice(0,3);lines.push('Separate saved reference for that date: '+shown.map(describe).join(' / ')+'. I have not linked your report to any particular saved set.');}
+  else if(date)lines.push('No explicitly completed saved working set for that exercise and date is available to compare.');
+  if(!date)lines.push('Which session or date was that?');
+  else if(report.actual==null)lines.push(report.missedRep||report.reps!=null?'What were your actual load and RPE, and how many reps were planned? Review the actual completed work before changing the target.':'Was your actual RPE higher or lower than planned, or did you miss any repetitions?');
+  else if(report.comparison!=null&&report.actual>report.comparison)lines.push('Before considering an increase, review the prescribed effort, completed reps, load and recovery. Was this one set or the whole session?');
+  else lines.push('What was the planned effort and were all intended reps completed? Review the plan and recovery before changing the dose.');
+  return response(lines.join(' '),{report:{...report,movement:label,date},savedReference:saved},History.navigationActions(saved),label);
+ }
  function answer(state,question,{asOf,unit='kg',history=[]}={}){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(asOf||''))return null;
   const identify=name=>{try{return !!select(state,name,asOf).exerciseId;}catch{return false;}};
@@ -437,5 +509,5 @@
   text+=' Check Decisions or your reviewed plan before changing loads, especially in a deload, taper or peak. No workout or program changed.';
   return response(text,[{...review,comparison:pair,proposal:{direction:p.direction,...(p.amount?{amount:p.amount,unit:p.unit}:{})}}],selected.name,['Why?','Should I keep the same weight?'],[...historyActions,planAction]);
  }
- return {returnAnswer,answer};
+ return {returnAnswer,reportAnswer,answer};
 });

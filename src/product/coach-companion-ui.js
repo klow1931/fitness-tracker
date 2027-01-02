@@ -425,6 +425,7 @@
   clearDraftSwap();
   append(text,'user');
   const safety=window.LoadnoteCoachSupport?.kind(text);
+  let userTurnDate=null;
   const draftRequest=!['health','urgent-support'].includes(safety)?window.LoadnoteCoachSetReview?.draftRequest(text):null;
   const rememberLocalAction=reply=>{history.push({role:'user',content:text.slice(0,500)},{role:'assistant',content:String(reply||'').slice(0,2000)});if(history.length>24)history.splice(0,history.length-24);return reply;};
   if(draftRequest)return rememberLocalAction(handleDraftRequest(draftRequest));
@@ -440,7 +441,8 @@
   if(command){const reply=execute(command);append(reply,'assistant','Local companion action');refresh();return rememberLocalAction(reply);}
   let local=null;try{
    const clock=new Date(),dayEnd=new Date(clock.getFullYear(),clock.getMonth(),clock.getDate()+1);dayEnd.setMilliseconds(-1);
-   local=window.LoadnoteCoachConversation?.answer(data,text,{asOf:localDateKey(clock),now:clock.toISOString(),dayEnd:dayEnd.toISOString(),unit:currentUnit(),history,live,intelligence:live.intelligence,hasDraft:window.LoadnoteTodayTrainingUI?.hasDraft?.(),preferences:window.LoadnoteCoachConversationPreferencesUI?.current(),memory:window.LoadnoteCoachMemoryUI?.current()});}catch{}
+   userTurnDate=localDateKey(clock);
+   local=window.LoadnoteCoachConversation?.answer(data,text,{asOf:userTurnDate,now:clock.toISOString(),dayEnd:dayEnd.toISOString(),unit:currentUnit(),history,live,intelligence:live.intelligence,hasDraft:window.LoadnoteTodayTrainingUI?.hasDraft?.(),preferences:window.LoadnoteCoachConversationPreferencesUI?.current(),memory:window.LoadnoteCoachMemoryUI?.current()});}catch{}
   const ai=window.LoadnoteLocalCoachAI,localMode=ai?.snapshot().conversationConsent===true;
   let toolReply=false;
   if(!local&&localMode&&ai?.snapshot().status==='ready'&&!safety){
@@ -478,7 +480,7 @@
    let reply=offline;
    if(!reply)try{if(typeof getChatResponse==='function')reply=stripHtml(getChatResponse(text,history));}catch{}
    reply=reply||(localMode?'The local model could not provide a validated reply. I can still help with recorded training evidence and reviewed programming. Which movement or goal should we discuss?':window.Capacitor?.isNativePlatform?.()?'I can answer live workout questions offline. Online Coach is unavailable in this native beta.':'I can explain training or help you talk something through offline. For broader conversation, select Online chat if it is available.');
-   const message=append(reply,'assistant',modelUnavailable?'Built-in coaching · local AI unavailable':(local?.source||(localMode?'Built-in coaching · local AI fallback':'Built-in companion')));attachReply(message,local,text);history.push({role:'user',content:text.slice(0,500)},{role:'assistant',content:reply.slice(0,2000),...(local?.planning?{planning:local.planning}:{})});if(history.length>24)history.splice(0,history.length-24);refresh();return reply;
+   const message=append(reply,'assistant',modelUnavailable?'Built-in coaching · local AI unavailable':(local?.source||(localMode?'Built-in coaching · local AI fallback':'Built-in companion')));attachReply(message,local,text);history.push({role:'user',content:text.slice(0,500),localDate:userTurnDate},{role:'assistant',content:reply.slice(0,2000),...(local?.planning?{planning:local.planning}:{})});if(history.length>24)history.splice(0,history.length-24);refresh();return reply;
   }
   try{
    const snapshot=await client.ask({question:text,context:onlineConversation?{version:'5.6.0',unit:currentUnit()}:coachContext(),history:onlineConversation?onlineHistory.slice(-8):history.slice(-8)});
@@ -496,7 +498,7 @@
     const status=document.createElement('small');
     status.textContent='Online request failed · showing available local guidance';host.append(status);
    }
-   history.push({role:'user',content:text.slice(0,500)},{role:'assistant',content:reply.slice(0,2000),...(local?.planning?{planning:local.planning}:{})});if(history.length>24)history.splice(0,history.length-24);refresh();return reply;
+   history.push({role:'user',content:text.slice(0,500),localDate:userTurnDate},{role:'assistant',content:reply.slice(0,2000),...(local?.planning?{planning:local.planning}:{})});if(history.length>24)history.splice(0,history.length-24);refresh();return reply;
   }
  }
  function open(){ensure();showNextVisitMemory();const panel=document.getElementById('coach-companion-panel'),launcher=document.getElementById('coach-companion-launcher'),backdrop=document.getElementById('coach-companion-backdrop');const modal=document.querySelector('#sp-record-dialog[open]');if(modal){modal.append(panel);if(backdrop)modal.append(backdrop);}panel.hidden=false;if(backdrop)backdrop.hidden=false;launcher.setAttribute('aria-expanded','true');refresh();clearInterval(refreshTimer);refreshTimer=setInterval(refresh,1000);

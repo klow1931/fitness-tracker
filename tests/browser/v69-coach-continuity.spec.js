@@ -540,3 +540,31 @@ test.describe('v7.69 local evening boundary',()=>{
   expect(await page.evaluate(()=>JSON.stringify(data))).toBe(before);
  });
 });
+
+test.describe('v7.70 reported training experience',()=>{
+ test.use({timezoneId:'America/New_York'});
+ test('offline Coach distinguishes a reported RPE from saved performance across midnight and views',async({page,context})=>{
+  await page.clock.setFixedTime(new Date('2027-01-01T04:45:00Z'));await boot(page);
+  await page.evaluate(async()=>{
+   const id='report-test-bench',name='Competition Bench';data.exerciseCatalog.push({id,name,aliases:[]});data.exerciseRoles=LoadnoteReadiness.upsert([],{exerciseId:id,role:'competition',competitionLift:'bench'},{now:'2026-12-25T18:00:00.000Z'});
+   data.workouts=[{id:'report-old',date:'2026-12-31',createdAt:'2027-01-01T04:00:00.000Z',exercises:[{exerciseId:id,name,sets:[{weight:62.5,reps:5,rpe:8,prescribedRpe:7,done:true},{weight:999,reps:5,done:false}]}]},{id:'report-next',date:'2027-01-01',createdAt:'2027-01-01T05:01:00.000Z',exercises:[{exerciseId:id,name,sets:[{weight:100,reps:5,rpe:9,done:true}]}]}];await persistNow(data);
+  });
+  const snapshot=()=>page.evaluate(()=>JSON.stringify({workouts:data.workouts,scheduled:data.scheduledSessions,programs:data.reviewedPrograms,nutrition:data.nutrition}));const before=await snapshot();await context.setOffline(true);
+  await ask(page,'My bench felt heavier than expected today.');let last=page.locator('#chat-messages .assistant').last();await expect(last).toContainText('Competition Bench felt heavier than expected on 2026-12-31');await expect(last).toContainText('actual RPE higher or lower');await expect(last).toContainText('62.5 kg · RPE 8');await expect(last).not.toContainText('999');
+  await page.clock.setFixedTime(new Date('2027-01-01T05:10:00Z'));
+  await page.evaluate(()=>showTab('dashboard'));await page.locator('#coach-companion-launcher').click();await page.locator('#cc-input').fill('RPE 9 instead of 7.');await page.locator('#cc-form button').click();await expect(page.locator('#cc-form button')).toBeEnabled();
+  last=page.locator('#cc-messages .assistant').last();await expect(last).toContainText('Competition Bench at RPE 9 on 2026-12-31');await expect(last).toContainText('2 RPE points above your reported reference');await expect(last).toContainText('not a verified prescription');await expect(last).toContainText('62.5 kg · RPE 8');await expect(last).not.toContainText('100 kg');await expect(last).toContainText('No workout or program changed');expect(await snapshot()).toBe(before);
+  await page.evaluate(()=>{LoadnoteCoachCompanionUI.close();showTab('coach');showSubTab('coach','co-chat')});await expect(page.locator('#chat-messages .assistant').last()).toContainText('2 RPE points above');
+  await ask(page,'What is RPE?');await ask(page,'RPE 9 instead of 7.');last=page.locator('#chat-messages .assistant').last();await expect(last).not.toContainText('2 RPE points above');expect(await snapshot()).toBe(before);
+ });
+ test('reported reps keep exact variation, unconfirmed records and health routes separate',async({page,context})=>{
+  await page.clock.setFixedTime(new Date('2026-12-28T21:00:00Z'));await boot(page);await page.evaluate(async()=>{
+   data.exerciseCatalog.push({id:'incline-probe',name:'Incline Bench Press',aliases:[]},{id:'flat-probe',name:'Flat Bench Press',aliases:[]});
+   // Use the exact existing name rather than allowing duplicate identities.
+   data.exerciseCatalog=data.exerciseCatalog.filter(e=>e.name!=='Incline Bench Press'||e.id==='incline-probe');
+   data.workouts=[{id:'incline-probe-fake',date:'2026-12-28',createdAt:'2026-12-28T18:00:00.000Z',exercises:[{exerciseId:'incline-probe',name:'Incline Bench Press',sets:[{weight:40,reps:5,rpe:8,done:true},{weight:999,reps:5,done:false}]},{exerciseId:'flat-probe',name:'Flat Bench Press',sets:[{weight:90,reps:5,rpe:7,done:true}]}]}];await persistNow(data);
+  });const before=await page.evaluate(()=>JSON.stringify(data.workouts));await context.setOffline(true);
+  await ask(page,'I got 4 reps instead of 5 on my Incline Bench Press today.');let last=page.locator('#chat-messages .assistant').last();await expect(last).toContainText('4 reps on Incline Bench Press');await expect(last).toContainText('rather than 5');await expect(last).toContainText('40 kg');await expect(last).not.toContainText('90 kg');await expect(last).not.toContainText('999');
+  await ask(page,'My bench felt heavier today and my shoulder hurts');last=page.locator('#chat-messages .assistant').last();await expect(last).toContainText('cannot diagnose pain');expect(await page.evaluate(()=>JSON.stringify(data.workouts))).toBe(before);
+ });
+});

@@ -230,6 +230,8 @@
   // A supported conversational act can be handled without training evidence.
   // Safety and exact training questions retain their authoritative routes.
   if(!Support.health(raw)&&Support.kind(raw)!=='urgent-support'){
+   const trainingReport=TrainingConversation?.reportAnswer(state,question,options);
+   if(trainingReport)return Communication.present(trainingReport,options.preferences);
    const personal=PersonalNext?.answer(state,question,options);if(personal)return personal;
    const nutrition=Nutrition?.answer(state,question,options);if(nutrition)return Communication.present(nutrition,options.preferences);
    const blocks=BlockReview?.answer(state,question,options);if(blocks)return Communication.present(blocks,options.preferences);
